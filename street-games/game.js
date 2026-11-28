@@ -9,10 +9,22 @@ function finish(g,distance,label){g.mode='result';g.speed=0;g.vy=0;g.height=0;g.
 function update(g,dt){if(g.paused)return;dt=clamp(dt,0,.05);g.time+=dt;if(g.mode==='run'){g.x+=g.speed*dt;g.speed=Math.max(0,g.speed-CONFIG.drag*dt);if(g.x>CONFIG.line)finish(g,null,'FOUL!');}else if(g.mode==='air'){g.air+=dt;g.x+=g.speed*dt;g.height+=g.vy*dt;g.vy-=CONFIG.gravity*dt;if(g.height<=0){g.height=0;const distance=Math.max(0,(g.x-CONFIG.line)/CONFIG.unitsPerMeter);finish(g,distance,distance<1?'SHORT!':'NICE JUMP!');}}else if(g.mode==='result'){g.resultTime-=dt;if(g.resultTime<=0){if(g.attempt>=CONFIG.attempts)g.mode='complete';else{g.attempt++;g.x=0;g.height=0;g.speed=0;g.lastFoot=null;g.boosted=false;g.boostResult='';g.mode='run';}}}}
 if(typeof module!=='undefined')module.exports={CONFIG,makeGame,step,jump,update};
 if(typeof document!=='undefined'){
-const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');let game=makeGame(),muted=false,audio=null,last=0,shownComplete=false,canvasW=0,canvasH=0,dpr=1;const bg=new Image();bg.src='assets/stadium.webp?v=1';const athleteRig=window.createAthleteRig ? window.createAthleteRig() : null;let record=0;try{record=Number(localStorage.getItem('streetgames-best')||0)}catch(e){}
+const $=id=>document.getElementById(id),canvas=$('canvas'),ctx=canvas.getContext('2d');let game=makeGame(),muted=false,audio=null,last=0,shownComplete=false,canvasW=0,canvasH=0,dpr=1;const bg=new Image();bg.src='assets/stadium.webp?v=1';let athleteRig=null, rigRequested=false;
+// Keep the game usable on slow connections: the heavy optional 3D renderer
+// loads only after START, in order, without blocking the 2D game or its controls.
+function loadOptionalAthlete(){
+ if(rigRequested)return;rigRequested=true;
+ const sources=['vendor/three.min.js?v=147','vendor/GLTFLoader.js?v=147','athlete-rig.js?v=2'];
+ let i=0;
+ function next(){if(i===sources.length){try{athleteRig=window.createAthleteRig?window.createAthleteRig():null}catch(e){console.warn('3D athlete unavailable:',e)}return;}
+  const script=document.createElement('script');script.src=sources[i++];script.onload=next;script.onerror=()=>console.warn('3D athlete failed to load; 2D fallback active.');document.head.appendChild(script);
+ }
+ next();
+}
+let record=0;try{record=Number(localStorage.getItem('streetgames-best')||0)}catch(e){}
 function tone(f,d=.09){if(muted)return;try{audio=audio||new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();let o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime;o.type='triangle';o.frequency.value=f;v.gain.setValueAtTime(.06,t);v.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(v);v.connect(audio.destination);o.start();o.stop(t+d)}catch(e){}}
 function resize(){const r=canvas.getBoundingClientRect();canvasW=r.width;canvasH=r.height;dpr=Math.min(devicePixelRatio||1,2);canvas.width=Math.round(canvasW*dpr);canvas.height=Math.round(canvasH*dpr)}window.addEventListener('resize',resize);
-function start(){game=makeGame();game.mode='run';shownComplete=false;$('pause').textContent='Ⅱ';$('overlay').classList.add('hidden');$('share').hidden=true;tone(520);}
+function start(){loadOptionalAthlete();game=makeGame();game.mode='run';shownComplete=false;$('pause').textContent='Ⅱ';$('overlay').classList.add('hidden');$('share').hidden=true;tone(520);}
 function foot(which){if(step(game,which))tone(which==='left'?260:310,.05)}
 function action(){const old=game.mode;if(jump(game)){tone(old==='run'?620:880,.14)}}
 function bind(id,fn){const el=$(id);el.addEventListener('pointerdown',e=>{e.preventDefault();el.classList.add('pressed');fn()});for(const type of ['pointerup','pointercancel','pointerleave'])el.addEventListener(type,()=>el.classList.remove('pressed'))}
