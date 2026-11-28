@@ -40,9 +40,8 @@ function drawAthlete(x,ground,height,scale){
  const s=scale*1.22, airborne=game.mode==='air', running=game.mode==='run'&&game.speed>4;
  const cycle=running?Math.sin(game.time*(11+game.speed/35)):0;
  // Composite the animated 3D skeleton above the original 2D track.
- if(athleteRig){
+ if(athleteRig && athleteRig.render(game)){
    ctx.save();ctx.fillStyle='rgba(13,24,37,.24)';ctx.beginPath();ctx.ellipse(x,ground,Math.max(7,18*s-height*.08),4*s,0,0,Math.PI*2);ctx.fill();ctx.restore();
-   athleteRig.animate(game);
    const h=165*s,w=h*.75;
    // Orthographic camera's ground line sits about 78% down the rig canvas.
    ctx.drawImage(athleteRig.canvas,x-w*.5,ground-height*scale-h*.80,w,h);return;
