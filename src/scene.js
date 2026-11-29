@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {CFG,COLORS} from './config.js?v=3';
+import {CFG,COLORS} from './config.js?v=4';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;
@@ -17,9 +17,10 @@ export function createScene(canvas){
  const pens=COLORS.map(color=>{
   let g=new T.Group(), barrel=material(color,.27,.12), cap=material(color===COLORS[0]?0x123a86:0x8f2723,.35),metal=material(0xd5d7cd,.25,.8);
   function cyl(r1,r2,len,x,m){let o=new T.Mesh(new T.CylinderGeometry(r1,r2,len,16),m);o.rotation.z=-Math.PI/2;o.position.x=x;o.castShadow=true;g.add(o)}
-  cyl(.075,.075,.85,0,barrel);cyl(.085,.085,.20,-.51,cap);cyl(.075,.007,.17,.51,metal);cyl(.038,.038,.018,-.625,metal);
-  let clip=new T.Mesh(new T.BoxGeometry(.22,.026,.026),metal);clip.position.set(-.38,.083,0);g.add(clip);scene.add(g);return g;
+  cyl(.062,.062,.84,0,barrel);cyl(.067,.067,.22,-.53,cap);cyl(.006,.055,.22,.53,metal);cyl(.035,.035,.012,-.638,metal);
+  let clip=new T.Mesh(new T.BoxGeometry(.22,.015,.015),metal);clip.position.set(-.38,.067,0);g.add(clip);scene.add(g);return g;
  });
+ const targetMarker=new T.Mesh(new T.RingGeometry(.085,.12,24),new T.MeshBasicMaterial({color:0x7fffe2,transparent:true,opacity:.9,side:T.DoubleSide,depthWrite:false}));targetMarker.rotation.x=-Math.PI/2;targetMarker.position.y=.14;targetMarker.visible=false;scene.add(targetMarker);function setTarget(p){targetMarker.visible=!!p;if(p)targetMarker.position.set(p.x,.14,p.z)}
  // Original illustrated hand, chroma-keyed into a transparent plane on the table.
  const texture=new T.TextureLoader().load('./assets/hand.png');texture.colorSpace=T.SRGBColorSpace;
  const hand=new T.Mesh(new T.PlaneGeometry(2.1,1.15),new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:T.DoubleSide}));hand.rotation.x=-Math.PI/2;hand.renderOrder=3;scene.add(hand);
@@ -31,5 +32,5 @@ export function createScene(canvas){
  const plane=new T.Plane(new T.Vector3(0,1,0),0),raycaster=new T.Raycaster(),v=new T.Vector2(),hit=new T.Vector3();
  function point(e){const r=canvas.getBoundingClientRect();v.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height)*2+1);raycaster.setFromCamera(v,camera);return raycaster.ray.intersectPlane(plane,hit)?hit.clone():null;}
  let handAnchor=new T.Vector3();function render(bodies,phase,striker,angle,pull,flick,entry=1){for(let i=0;i<2;i++){pens[i].position.copy(bodies[i].position);pens[i].quaternion.copy(bodies[i].quaternion)}hand.visible=phase==='flick'||(phase==='moving'&&flick>0);if(phase==='flick')handAnchor.copy(bodies[striker].position);if(hand.visible)updateHand({position:handAnchor},angle,pull,flick,entry);const aiming=['aim','thinking','aiAim','gauge','flick'].includes(phase);let target=new T.Vector3(0,9,8),look=new T.Vector3(0,0,0);if(aiming){let p=bodies[striker].position;target.set(p.x*.10-Math.cos(angle)*.25,8.8,7.9-Math.sin(angle)*.25);look.set(p.x*.10,0,p.z*.10)}camera.position.lerp(target,.025);camera.lookAt(look);let age=(performance.now()-impactAt)/240;impact.visible=impactAt>0&&age<1;impact.material.opacity=Math.max(0,1-age);impact.scale.setScalar(1+age*1.5);renderer.render(scene,camera)}
- return {renderer,scene,camera,point,render,setPrediction,flash};
+ return {renderer,scene,camera,point,render,setPrediction,flash,setTarget};
 }

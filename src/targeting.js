@@ -1,0 +1,5 @@
+import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=4';import {predictTrace} from './physics.js?v=4';import {regionAt} from './tricks.js?v=4';
+export function targetPoint(body,t){const local=new C.Vec3(Math.max(-1,Math.min(1,t))*CFG.pen.length*.40,0,0),v=body.quaternion.vmult(local);return {x:body.position.x+v.x,z:body.position.z+v.z,region:regionAt(local.x)}}
+export function selectTarget(pens,striker,t,power=.75){let p=targetPoint(pens[1-striker],t),b=pens[striker].position,base=Math.atan2(p.z-b.z,p.x-b.x),best=null;for(let i=-6;i<=6;i++){let angle=base+i*.025,trace=predictTrace(pens,striker,angle,power),hit=trace.impacts.find(h=>h.kind==='pen');if(!hit)continue;let distance=Math.hypot(hit.x-p.x,hit.z-p.z);if(!best||distance<best.distance)best={angle,distance,trace};}return {...p,angle:best?.angle??base,matched:!!best};}
+
+export function targetParameter(body,p){let offset=new C.Vec3(p.x-body.position.x,0,p.z-body.position.z);let local=body.quaternion.conjugate().vmult(offset);return {t:Math.max(-1,Math.min(1,local.x/(CFG.pen.length*.4))),side:Math.abs(local.z),along:Math.abs(local.x)};}
