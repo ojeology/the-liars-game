@@ -1,4 +1,4 @@
-import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=6';import {createForecaster} from './physics.js?v=6';import {regionAt} from './tricks.js?v=6';
+import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=7';import {createForecaster} from './physics.js?v=7';import {regionAt} from './tricks.js?v=7';
 const targetForecaster=createForecaster();
 export function targetPoint(body,t){const local=new C.Vec3(Math.max(-1,Math.min(1,t))*CFG.pen.length*.40,0,0),v=body.quaternion.vmult(local);return {x:body.position.x+v.x,z:body.position.z+v.z,region:regionAt(local.x)}}
 export function selectTarget(pens,striker,t,power=.75){let p=targetPoint(pens[1-striker],t),b=pens[striker].position,base=Math.atan2(p.z-b.z,p.x-b.x),best=null;for(let i=-6;i<=6;i++){let angle=base+i*.025,trace=targetForecaster.run(pens,striker,angle,power,null,{stopOnPen:true,limit:720}),hit=trace.impacts.find(h=>h.kind==='pen');if(!hit)continue;let distance=Math.hypot(hit.x-p.x,hit.z-p.z);if(!best||distance<best.distance)best={angle,distance,trace};}return {...p,angle:best?.angle??base,matched:!!best};}

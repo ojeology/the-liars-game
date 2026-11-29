@@ -4,11 +4,15 @@ A Nigerian schoolyard-inspired Player vs Computer game. Normal matches are first
 
 ## Play
 
-A coin toss chooses the first striker. Drag the table to aim, use fine-angle buttons, or choose CAP/BODY/TIP. Touch a position on the opposing biro for finer targeting. Tap **VIEW**, then drag to orbit or pinch / use + and − to zoom; **↺** resets and **AIM** returns to shot control. Only the camera moves. Tap the oscillating power gauge to start and again to commit the flick.
+A coin toss chooses the first striker. Drag the table to aim: the mint reticle follows the actual touched table point, including empty space and rails. Drag directly over the opposing biro to choose a region, use fine-angle buttons, or choose CAP/BODY/TIP. The last valid point is retained if a ray temporarily misses the table plane. Tap **VIEW**, then drag to orbit or pinch / use + and − to zoom; **↺** resets and **AIM** returns to shot control. Only the camera moves. Tap the oscillating power gauge to start and again to commit the flick.
 
-The light line is the striker's simulated centre path; the coral line is the opponent after contact. White rings mark pen contacts, amber rings mark rail contacts, and teal rings mark the forecast end. Red-orange rings indicate a possible exit. Before locking power the forecast assumes 75%; after timing it uses the actual selected power and aim bias. **It is an estimate**, not a guarantee: small changes in contact and round state can change glancing outcomes. Paths are based on a reusable isolated Cannon-es world, processed over animation frames; previewing never steps the real world.
+The light line is the striker's simulated centre path; the mint ring is the independently controlled aim point; the coral line is the opponent after contact. White rings mark pen contacts, amber rings mark rail contacts, and teal rings mark the forecast end. Red-orange rings indicate a possible exit. While recalculating, a direction-only cue or a partial path is clearly labelled and never presented as a complete forecast. Holding the finger still allows the full simulation to complete before release. Before locking power the forecast assumes 75%; after timing it uses the actual selected power and aim bias. **It is an estimate**, not a guarantee: small changes in contact and round state can change glancing outcomes. Paths are based on a reusable isolated Cannon-es world, processed over animation frames; previewing never steps the real world.
 
 Each decision has 15 seconds and the five-second warning from 0.5. A timeout cancels the action and gives the opponent two complete consecutive moves. The clock does not run during flick and movement animations. Stability is not health: impacts and spin lower it, rest restores it; it changes rotational damping only. The existing elimination and scoring rules are unchanged.
+
+## Hypnotic Zone
+
+The zone is presentation only, with no change to physics or aim. It activates when the player holds a cap or tip target steady for at least 1.2 seconds **and** the completed 75% isolated forecast reports pen contact. A quiet outer ring marks focus; moving aim or losing the forecast immediately ends it. If the eventual real collision matches the intended region, the actual precision feedback includes ZONE PRECISION. Timing bias and actual physics can still cause a miss.
 
 ## Level 1 progression
 
@@ -29,4 +33,4 @@ A versioned `localStorage` record is used for progress. Storage failures leave t
 
 Run `python3 -m http.server 8000` and open `http://localhost:8000/`. Relative paths are GitHub Pages compatible. Three.js r160 and Cannon-es 0.20.0 are bundled with MIT licenses under `vendor/`.
 
-Run `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`, `node tests/master.mjs`, `node tests/turns.mjs`, `node tests/danger.mjs`, `node tests/forecast.mjs`, and `node tests/progress.mjs`. `tests/calibrate.mjs` is a developer-only power measurement; its output is also recorded in `tests/calibration-results.txt`.
+Run `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`, `node tests/master.mjs`, `node tests/turns.mjs`, `node tests/danger.mjs`, `node tests/forecast.mjs`, `node tests/progress.mjs`, and `node tests/aim-preview.mjs`. `tests/browser-aim-preview.cjs` exercises continuous emulated touch, forecast, orbit and zone in Chromium; it requires Playwright and a running local server, with optional `BIRO_TEST_URL`. `tests/calibrate.mjs` is a developer-only power measurement; its output is also recorded in `tests/calibration-results.txt`.

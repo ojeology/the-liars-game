@@ -1,4 +1,4 @@
-import {CFG} from './config.js?v=6';
+import {CFG} from './config.js?v=7';
 // Deadline uses wall-clock milliseconds; only armed during decision phases.
 export class TurnManager{
  constructor(seconds=CFG.turnSeconds){this.seconds=seconds;this.reset()}
