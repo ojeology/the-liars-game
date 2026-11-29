@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {Hypnose,entirelyInside,HEADMASTER_ZONE as zone} from '../src/hypnose.js?v=10';import {createPhysics,place} from '../src/physics.js?v=10';import {TurnManager} from '../src/turns.js?v=10';
+import assert from 'node:assert/strict';import {Hypnose,entirelyInside,HEADMASTER_ZONE as zone} from '../src/hypnose.js?v=11';import {createPhysics,place} from '../src/physics.js?v=11';import {TurnManager} from '../src/turns.js?v=11';
 let {pens}=createPhysics();place(pens[0],2,0,0);place(pens[1],-2,0,0);let z=new Hypnose();assert.deepEqual(z.update(pens,0),[]);
 place(pens[0],zone.radius-.05,0,0);assert.equal(entirelyInside(pens[0]),false,'centre inside but barrel protrudes');assert.deepEqual(z.update(pens,0),[]);
 place(pens[0],0,0,0);assert.equal(entirelyInside(pens[0]),true);assert.deepEqual(z.update(pens,0),[0]);assert(z.active(0));assert.equal(z.angle(0,.4),.4+Math.PI);assert.equal(z.angle(1,.4),.4);z.update(pens,6,1);assert.equal(z.remaining[0],8);z.update(pens,3,0);assert.equal(z.remaining[0],5);z.update(pens,5,0);assert(!z.active(0));assert.deepEqual(z.update(pens,2,0),[]);
