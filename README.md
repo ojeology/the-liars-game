@@ -1,114 +1,17 @@
-# The Liar's Game — Episode 1: ROOM 412
+# BIRO FLICK 0.1
 
-A cinematic, mobile-first psychological deception game set in Victoria Island, Lagos. Static site (HTML/CSS/JS), no framework, no build step, no backend.
+A local two-player, first-to-two tabletop biro flick game. No accounts, server, or online multiplayer. Start each round with a random coin toss for the first starter (later rounds alternate starters); the other player places their biro. Drag anywhere on the table to aim from your biro toward the pointer, adjust power, and hold and release the flick button. If neither pen exits, the turn alternates. A biro exiting any rail gap loses the round; if both exit in the same physics step, the round is replayed without a point. Pass the device between players. Best in landscape.
 
-## Live / Deploy
+## Run and deploy
 
-- **Repo:** https://github.com/ojeology/the-liars-game
-- **GitHub Pages:** deploy from `main` branch, `/ (root)` (already configured).
-- **Live URL:** https://ojeology.github.io/the-liars-game/
+Serve the folder using `python3 -m http.server 8000` and visit `http://localhost:8000/`. ES modules require a web server. Push these files to a GitHub Pages publishing branch; all asset paths are relative and work at a repository subpath. Three.js and cannon-es are locally bundled in `vendor/` with their licenses. No CDN required.
 
-### Run locally
-```bash
-cd liars-game
-python3 -m http.server 8080
-# open http://localhost:8080
-```
+## Implementation
 
-## Project Structure
+- Three.js rendering, simple procedural biro, hand and environment; cannon-es rigid bodies with box-shaped pen collision proxies, gravity, contact friction, damping and rail collisions.
+- `src/config.js`: tunable table, biro and power settings, turn-rule hook; `physics.js`: world and predictive simulation; `scene.js`: procedural visuals and hand; `match.js`: round state; `main.js`: input, loop and UI.
+- The dashed line runs a separate copy of the same physics and predicts the striker centre, including contacts and banks; it omits the opponent path and can diverge slightly due to settling, simulation time limits and precision. It is guidance, not a guaranteed outcome.
+- The hand is intentionally stylised, not a motion-captured hand. Its finger prepares before an impulse; sound and abilities/hazards are not implemented. No branded assets are used. Physical phones have not been tested.
+- The renderer caps pixel ratio at 1.5, uses simple geometry and one shadow light. Performance still depends on device/GPU. Future playtest priorities: tune mass, power, friction and openings; refine hand animation and accessibility; add optional sound and further biro configurations.
 
-```
-.
-├── index.html            # Game shell/screens
-├── style.css             # Cinematic mobile-first styles, Ken Burns, FX
-├── game.js               # Data-driven engine (scene runner, audio, voice, save)
-├── story.js              # ALL episode content (EPISODES.room412)
-├── assets/
-│   ├── images/           # WebP scene images (max ~1080px wide, <150KB target)
-│   └── audio/            # SFX placeholders (.wav)
-├── tests/
-│   └── test_logic.mjs     # Automated logic/graph tests (node)
-├── IMAGE_PROMPTS.md      # Character sheet + every required image prompt/filename
-├── VOICE_SCRIPT.md       # Every spoken line, speaker, filename, delivery direction
-├── README.md
-└── .nojekyll
-```
-
-## How the Game Engine Works
-
-- `game.js` is a data-driven scene runner. It reads `EPISODES.room412` from `story.js`.
-- Supported scene types: `title`, `dialogue`, `inspection`, `rules_card`, `decision`, `failure_sequence`, `ending`, `game_over`, `win`.
-- **Dialogue:** typewriter text, tap to advance, skip button, speech bubbles with speaker tags/tails, narration caption box, per-line SFX, browser TTS voice.
-- **Inspection:** Act 1 clue hub; player must inspect all clues before continuing. Inspected clues are tracked in state.
-- **Decisions:** 3 choices, shuffled visual order, 8-second countdown, low-time tension (last 3s: red pulse, shake, heartbeat), timeout = contextual failure. Correctness is attached to choice objects, not visual order.
-- **Failure system:** wrong/timeout does not instantly end; engine routes to `failure_sequence` with `failTagScenes` (including `timeout`), plays 2-4 scenes, then `game_over`.
-- **Win:** only the full correct 6-choice sequence reaches the ending/win screen.
-
-## How to Add Episode 2
-
-1. In `story.js`, add `EPISODES.room413 = { id, title, subtitle, startScene, scenes: {...} }` following the same schema.
-2. Add new images to `assets/images/` and prompts to `IMAGE_PROMPTS.md`.
-3. Add/extend voice lines in `VOICE_SCRIPT.md`.
-4. Update `GAME_ID` in `game.js` (or add a level-select screen) to load the new episode.
-5. Keep scene IDs stable and ensure every decision has exactly 1 correct choice and contextual failure branches (including timeout).
-6. Run `node tests/test_logic.mjs` (adapt test to target episode) and verify exactly one winning path.
-
-## How to Add Scenes and Decisions
-
-- **Scene:** add an object under `EPISODES.<id>.scenes` with a unique key. Reference it via `next`, `nextCorrect`, or `nextWrong`.
-- **Decision:** `type: "decision"`, `id`, `prompt`, `image`, `timerSeconds`, `choices: [{text, correct, failTag}]`, `nextCorrect`, `nextWrong`.
-- **Failure sequence:** `type: "failure_sequence"`, `failTagScenes: { <failTag>: [line,...], timeout: [line,...] }`, `next: "game_over"`. Each branch should have 2-4 scenes and end with the narrative reveal/caught moment.
-- Validate all refs: `node tests/test_logic.mjs`.
-
-## How to Replace Images
-
-- Replace files in `assets/images/` (keep filenames or update story refs).
-- Use WebP, portrait 9:16, max ~1080px wide, target <150KB.
-- Follow prompts in `IMAGE_PROMPTS.md`. Do not bake text into images.
-- Current build uses development placeholders; replace with final art for production polish.
-
-## How to Replace Character Voices
-
-- Browser TTS is used by default (`speechSynthesis`) with character profiles in `game.js` (`Voice.profileFor`).
-- For pre-generated voices, create audio files per `VOICE_SCRIPT.md` naming and extend the engine to play clip files by line/filename (map in a `VOICE_MAP` similar to `AUDIO_MAP`).
-- Keep voice style consistent: Tunde warm/nervous, Amara controlled/restrained, Kemi lively, Mr. Bassey hesitant, Security stern.
-
-## How to Replace Sound Effects
-
-- Replace files in `assets/audio/` or update `AUDIO_MAP` in `game.js`.
-- Current SFX: `knock.wav` (door knock), `door_handle.wav`, `phone_buzz.wav`, `keycard_beep.wav`, `heartbeat.wav`, plus legacy placeholders.
-
-## How Checkpoints Work
-
-- Progress saved in `localStorage` key `liars_game_room412_v1`.
-- State stores: current scene, checkpoint scene, decisions, inspected clues, failed decision, completion.
-- On correct decision, checkpoint advances to the next setup scene.
-- On failure, **Retry from last checkpoint** clears failed decision state and resumes at checkpoint.
-- Refreshing preserves valid progress.
-
-## Where a Future Rewarded-Ad SDK Would Connect
-
-- `game.js`, function `watchAdToContinue()`.
-- Look for `AD SDK INTEGRATION POINT` comment.
-- Current behavior: placeholder delay, then `resumeFromCheckpoint()`. Replace with rewarded ad SDK callback; on reward call `resumeFromCheckpoint()`.
-
-## Testing
-
-Run logic/graph tests:
-```bash
-node tests/test_logic.mjs
-```
-
-The test validates: scene refs, 6 decisions, 3 choices each, exactly 1 correct, timeout/failTag branches, 2-4 failure scenes, all 12 wrong choices lead to game over, all 6 timeouts lead to game over, and exactly one winning path across all choice combinations (including timeout combinations).
-
-## GitHub Pages Deployment
-
-- Static files at repo root. `.nojekyll` included.
-- GitHub Pages configured: **Deploy from branch**, `main`, `/ (root)`.
-- After pushing to `main`, Pages rebuilds automatically. Verify the live URL loads Episode 1.
-
-## Notes / Limitations
-
-- Images are development placeholders (WebP). Replace using `IMAGE_PROMPTS.md` for final cinematic art.
-- Voices use browser/device TTS; quality varies by device. `VOICE_SCRIPT.md` is provided for pre-generated voice production.
-- No real ads, accounts, payments, analytics, or backend services.
+Vendored Three.js r160 and cannon-es 0.20.0 are MIT licensed; see `vendor/`.
