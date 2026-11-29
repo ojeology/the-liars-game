@@ -1,4 +1,4 @@
-import {CFG} from './config.js?v=4';
+import {CFG} from './config.js?v=5';
 export function gaugePosition(seconds){const p=((seconds/CFG.gauge.cycleSeconds)%1+1)%1;return p<.5?p*2:(1-p)*2;}
 export function gaugePower(position){return position>=CFG.gauge.perfect?1:Math.max(0,Math.min(1,position));}
 

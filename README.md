@@ -1,28 +1,27 @@
-# BIRO FLICK 0.4
+# BIRO FLICK 0.5
 
-A Nigerian schoolyard-inspired Player vs Computer game. First to two rounds wins. No accounts, multiplayer service, shop or backend.
+A Nigerian schoolyard-inspired Player vs Computer game, first to two rounds. No backend, paid features or online multiplayer.
 
-## Play
+## Controls
 
-The coin toss decides who starts. A human defender may drag the blue biro to a legal starting place. Aim by dragging on the table or using the fine angle buttons. Pick CAP, BODY or TIP, or touch a point along the opponent's biro to choose a finer target. The target ring represents the requested location; the other ring represents the simulated contact. Target selection searches a small set of angles at 75% power, but does not guarantee a hit. You can still aim freely and attempt banks.
+Toss for the first striker. The human defender may position their blue pen. Drag the table to aim, use fine-angle arrows, or select CAP/BODY/TIP. Press **VIEW** and drag to orbit and tilt; pinch or tap +/− to zoom, ↺ resets the view, and **AIM** returns the canvas to targeting. The table and world-space shot angle do not rotate with the camera. The guideline uses the same rigid-body simulation at an estimated 75% until power is selected.
 
-Tap **Start power** and then **Stop** as the side gauge moves. The full 0–100% range scales physical impulse; the tiny top zone gives perfect 100%. Above 80%, a non-perfect stop adds a small deterministic angular bias (up to 0.012 radians), whose sign depends on whether the gauge is rising or falling. A perfect stop has no bias. The final displayed path and actual flick use exactly the same adjusted angle. The initial forecast assumes 75%; after stopping it uses the selected power. High power also creates physical danger from rebounds and exits, never automatic punishment.
+Start the oscillating power gauge and tap again to commit the shot. The marker is not draggable. Full power produces a much larger impulse; near-maximum non-perfect timing produces a small deterministic aim deviation, displayed in the final prediction. Perfect timing has no deviation. Rail gaps and corner openings are larger than 0.4; exit still requires the full collider to leave the table, or the biro to fall below it.
 
-Stability is not health: nothing happens at zero except increased vulnerability to rotation. Hard contacts and sustained spin reduce it; after 0.7 seconds genuinely settled, it recovers at 5 percentage points per second. It resets each round. It changes angular damping from 0.55 at 100% to 0.22 at 0%, not mass or arbitrary movement. The CPU uses the same bodies, damping, power gauge, rules and impulse. Its Normal AI simulates direct shots at three body regions and mirrored-rail candidates at three powers, weighs target movement and proximity to exits against self-elimination, and adds modest timing/aim error.
+Each active decision has 15 seconds, including CPU thinking and gauge selection. A five-second warning appears. Confirming a position completes the defender's placement action; stopping the power gauge commits the flick. Animation and physics resolution do not use the timer. Expiry cancels the uncommitted action and awards the other side two consecutive complete shots; after both, normal alternating turns resume. A round ending cancels any remaining bonus. If a bonus player also times out, the other side receives a fresh two-shot penalty. At the start of a round, an idle human defender times out to the current striker; their last legal placement is retained. Opening the menu ends the match, not pauses it.
 
-Tap the fullscreen icon to request fullscreen and landscape lock when supported; browsers may refuse. Portrait remains playable; mute is in the header.
+Tap the fullscreen icon to request fullscreen and landscape lock where supported; browsers may refuse. Mute is in the header. Stability is not health: impacts and spin lower it, rest restores it, and its effect is limited to rotational damping. Round starts reset stability. Existing audio, hand animation and trick-shot notifications remain.
 
-## Engineering / limitations
+## Physics and calibration
 
-- `src/physics.js`: Cannon-es rigid bodies with three aligned box colliders approximating the slimmer barrel, cap and tapered front. Centre of mass is at the centre of the symmetric compound approximation; Cannon calculates inertia from the compound bounding box, not a measured real-world pen. Contact-point impulses and angular momentum are engine-calculated. Friction against the tabletop is modelled as centre-applied drag to keep the initial path straight. Pen/rail contact friction remains active.
-- Forecasts use separate physics worlds and copy position, velocity, rotation and angular damping. Centre paths are drawn through simulated contact points with rings on contact surfaces, and stop at a biro or second rail contact. Curved motion after an impact is simplified into straight segments. Dynamic stability changes after a predicted collision are not fully simulated, so later legs are estimates, not guarantees.
-- `stability.js` is independent per biro; `tricks.js` recognises Bank Master, Double Rail (different rail sides), Precision Strike, Tip Spin, Chain Reaction, Power Shot and Perfect Control from contacts, impact location, spin and power. There is no extra score. Consecutive contact equations are debounced. Recognition uses the first contact in a collision and may miss some borderline or multi-point impacts.
-- `targeting.js`, `ai.js` and `gauge.js` are independent modules. A future offline challenge can supply fixed pen states and use shot logs, but no daily challenge, leaderboard, sharing or replay has been implemented.
-- `audio.js` produces original synthetic collision transients based on contact velocity, with a cooldown and mute. The existing AI-generated hand illustration is moved as a single image, not individually articulated.
-- Camera preserves the large landscape view and separate power strip. Prediction/AI search run on the main thread and may pause on slower phones. Fullscreen and orientation-lock support varies. Real Android device performance and touch have not been verified.
+Power is `3.1 * (0.35*p + 0.65*p*p)` impulse in world units for `p` in [0,1]; pen mass is 0.18. 50% produces initial speed 5.81 and 100% 17.22 world units/s. The high-speed 3D engine step is now 1/240 second to reduce tunnelling; damping, centred table drag, compound pen collisions and rail restitution remain physical. Higher power does not guarantee an elimination. Three aligned box shapes approximate the pens, rather than exact cylindrical surface geometry.
 
-## Run / deploy
+Prediction clones the physical state and uses the same power curve, rails and substep. It draws simplified segments through simulated contacts, up to two rail contacts or a pen contact. Later movement and changes to stability damping may differ. AI compares target regions, bank shots and four power levels, using the same physics, with imperfect aim and timing. On slow devices synchronous predictive searches may cause noticeable pauses.
 
-`python3 -m http.server 8000` then open `http://localhost:8000/`. All paths are relative for GitHub Pages. Three.js r160 and Cannon-es 0.20.0 are bundled and MIT licensed; see `vendor/`.
+The rendered hand is still a single translated illustrated image, not independently animated fingers. Collision sounds are original synthesized placeholders. Fullscreen, orientation lock, pinch gestures and performance have not been verified on a physical Android device.
 
-Tests: `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`, `node tests/master.mjs`. Controlled comparisons do not establish perfect prediction in every possible state.
+## Run, deploy and tests
+
+Serve with `python3 -m http.server 8000`, then visit `http://localhost:8000/`. The site uses relative asset paths and is suitable for GitHub Pages. Three.js r160 and Cannon-es 0.20.0 are bundled under MIT licenses in `vendor/`.
+
+Run `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`, `node tests/master.mjs`, `node tests/turns.mjs`, `node tests/danger.mjs`, and `node tests/calibrate.mjs`. The calibration prints measured velocities, distances, spin, rail contacts, exits and settling for repeatable shots; it is developer-only and not accessible through the game UI. World units are game units, not measured real-world metres.
