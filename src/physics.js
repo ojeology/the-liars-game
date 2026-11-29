@@ -1,4 +1,4 @@
-import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=8';
+import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=9';
 export function createPhysics(){
  const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});world.allowSleep=true;world.solver.iterations=16;world.defaultContactMaterial.friction=CFG.pen.friction;world.defaultContactMaterial.restitution=CFG.pen.restitution;const tableMat=new C.Material('table'),penMat=new C.Material('pen');world.addContactMaterial(new C.ContactMaterial(tableMat,penMat,{friction:0,restitution:0}));
  const solid=(x,y,z,hx,hy,hz,kind)=>{const b=new C.Body({mass:0,shape:new C.Box(new C.Vec3(hx,hy,hz)),position:new C.Vec3(x,y,z)});b.gameKind=kind;if(kind==='rail')b.railSide=Math.abs(x)>CFG.halfX-.01?(x>0?'right':'left'):(z>0?'far':'near');if(kind==='table')b.material=tableMat;world.addBody(b);return b};
