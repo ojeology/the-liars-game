@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.js';
-import {CFG,COLORS} from './config.js?v=7';
+import {CFG,COLORS} from './config.js?v=8';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=8';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;
@@ -13,6 +13,12 @@ export function createScene(canvas){
  // Exit markings are visual only; openings still use the physical rail geometry.
  const exitMat=new T.MeshBasicMaterial({color:0xe9b66c,transparent:true,opacity:.5,side:T.DoubleSide});
  for(const sign of [-1,1]){for(const axis of [0,1]){const m=new T.Mesh(new T.PlaneGeometry(CFG.railGap*1.8,.035),exitMat);m.rotation.x=-Math.PI/2;if(axis===0)m.position.set(0,.025,sign*(CFG.halfZ-.12));else{m.rotation.z=Math.PI/2;m.position.set(sign*(CFG.halfX-.12),.025,0)}scene.add(m)}}
+ // Headmaster's chalk seal: a physical danger area, not a pocket or collider.
+ const zoneRing=new T.Mesh(new T.RingGeometry(HZ.radius-.045,HZ.radius,48),new T.MeshBasicMaterial({color:0xd6a3ef,transparent:true,opacity:.72,side:T.DoubleSide,depthWrite:false}));zoneRing.rotation.x=-Math.PI/2;zoneRing.position.set(HZ.x,.025,HZ.z);scene.add(zoneRing);
+ const zoneInner=new T.Mesh(new T.RingGeometry(HZ.radius*.54,HZ.radius*.56,40),new T.MeshBasicMaterial({color:0xd6a3ef,transparent:true,opacity:.35,side:T.DoubleSide,depthWrite:false}));zoneInner.rotation.x=-Math.PI/2;zoneInner.position.set(HZ.x,.026,HZ.z);scene.add(zoneInner);
+ const sealCanvas=document.createElement('canvas');sealCanvas.width=256;sealCanvas.height=128;const sc=sealCanvas.getContext('2d');sc.fillStyle='#e8c9f7';sc.font='bold 50px sans-serif';sc.textAlign='center';sc.fillText('HM',128,62);sc.font='bold 18px sans-serif';sc.fillText('HYPNOSE',128,92);const sealTexture=new T.CanvasTexture(sealCanvas);sealTexture.colorSpace=T.SRGBColorSpace;const seal=new T.Mesh(new T.PlaneGeometry(.7,.35),new T.MeshBasicMaterial({map:sealTexture,transparent:true,opacity:.72,depthWrite:false,side:T.DoubleSide}));seal.rotation.x=-Math.PI/2;seal.position.set(HZ.x,.03,HZ.z);scene.add(seal);
+ // Pencil-like exercise-book rules on the wooden apron, away from the play field.
+ for(let i=0;i<6;i++)box(.42,.008,.012,-3.9+i*.095,-.185,2.59,edge);
  // Metal feet and soft ground plane.
  for(const x of [-3.7,3.7])for(const z of [-1.9,1.9])box(.32,1.15,.32,x,-1.05,z,wood);
  box(45,.2,45,0,-1.75,0,dark);

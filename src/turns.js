@@ -1,9 +1,9 @@
-import {CFG} from './config.js?v=7';
+import {CFG} from './config.js?v=8';
 // Deadline uses wall-clock milliseconds; only armed during decision phases.
 export class TurnManager{
- constructor(seconds=CFG.turnSeconds){this.seconds=seconds;this.reset()}
+ constructor(seconds=CFG.turnSeconds,humanSeconds=seconds===CFG.turnSeconds?CFG.humanTurnSeconds:seconds){this.seconds=seconds;this.humanSeconds=humanSeconds;this.reset()}
  reset(){this.owner=null;this.deadline=null;this.bonusOwner=null;this.bonusRemaining=0;this.timeouts=0}
- start(player,now){this.owner=player;this.deadline=now+this.seconds*1000}
+ start(player,now){this.owner=player;this.deadline=now+(player===0?this.humanSeconds:this.seconds)*1000}
  remaining(now){return this.deadline===null?null:Math.max(0,(this.deadline-now)/1000)}
  expired(now){return this.deadline!==null&&now>=this.deadline}
  commit(){this.deadline=null;this.owner=null}
