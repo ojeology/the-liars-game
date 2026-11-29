@@ -1,4 +1,4 @@
-import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=5';
+import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=6';
 export function createPhysics(){
  const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});world.allowSleep=true;world.solver.iterations=16;world.defaultContactMaterial.friction=CFG.pen.friction;world.defaultContactMaterial.restitution=CFG.pen.restitution;const tableMat=new C.Material('table'),penMat=new C.Material('pen');world.addContactMaterial(new C.ContactMaterial(tableMat,penMat,{friction:0,restitution:0}));
  const solid=(x,y,z,hx,hy,hz,kind)=>{const b=new C.Body({mass:0,shape:new C.Box(new C.Vec3(hx,hy,hz)),position:new C.Vec3(x,y,z)});b.gameKind=kind;if(kind==='rail')b.railSide=Math.abs(x)>CFG.halfX-.01?(x>0?'right':'left'):(z>0?'far':'near');if(kind==='table')b.material=tableMat;world.addBody(b);return b};
@@ -27,3 +27,23 @@ export function predict(pens,striker,angle,power){return predictTrace(pens,strik
 
 // Express contact in the struck biro's own longitudinal coordinates.
 export function contactLocalX(body,contact){const offset=contact.bi===body?contact.ri:contact.rj;return body.quaternion.conjugate().vmult(offset).x;}
+
+// Reusable, isolated outcome forecast. The live world is never stepped or modified.
+// Supports target movement after a collision and the same 0.45 s exit resolution window.
+export function createForecaster(){
+ const sim=createPhysics();let capture=null;
+ for(const body of sim.pens)body.addEventListener('collide',e=>{if(!capture||e.body.gameKind==='table')return;let other=e.body,speed=Math.abs(e.contact.getImpactVelocityAlongNormal());if(other.gameKind==='pen'){
+  if(body.playerId!==0)return;capture.stability?.impact(0,speed,capture.time);capture.stability?.impact(1,speed,capture.time);
+  if(!capture.hit){let striker=sim.pens[capture.striker],c=e.contact,offset=c.bi===striker?c.ri:c.rj;capture.hit={kind:'pen',x:striker.position.x+offset.x,z:striker.position.z+offset.z};capture.impacts.push(capture.hit);capture.hitAt=capture.time;}
+ }else if(other.gameKind==='rail'){capture.stability?.impact(body.playerId,speed*.5,capture.time);if(body.playerId===capture.striker&&capture.time-capture.lastRail>.2){let c=e.contact,offset=c.bi===body?c.ri:c.rj;capture.impacts.push({kind:'rail',x:body.position.x+offset.x,z:body.position.z+offset.z});capture.lastRail=capture.time;}}});
+ function begin(source,striker,angle,power,stability=null,options={}){
+  let w=sim.world;w.collisionMatrix.reset();w.collisionMatrixPrevious.reset();w.time=0;w.stepnumber=0;w.accumulator=0;w.broadphase.dirty=true;cloneState(source,sim.pens);for(const b of sim.pens){b.force.setZero();b.torque.setZero();b.aabbNeedsUpdate=true;}
+  capture={striker,stability,time:0,hit:null,hitAt:null,impacts:[],lastRail:-1};let paths=sim.pens.map(b=>[{x:b.position.x,z:b.position.z}]);let out=[false,false],firstExit=null,rest=0,finished=false,index=0,done=false,limit=options.limit??1440;launch(sim.pens[striker],angle,power);
+  function step(budget=72){if(done)return null;for(let n=0;n<budget&&index<limit;n++,index++){w.step(CFG.step);capture.time+=CFG.step;stability?.step(sim.pens,CFG.step);if(options.stopOnPen&&capture.hit){finished=true;break}if(index%12===0)for(let j=0;j<2;j++)paths[j].push({x:sim.pens[j].position.x,z:sim.pens[j].position.z});for(let j=0;j<2;j++)if(!out[j]&&eliminated(sim.pens[j])){out[j]=true;if(firstExit===null)firstExit=capture.time}if(firstExit!==null&&capture.time-firstExit>.45){finished=true;break}rest=settled(sim.pens)?rest+CFG.step:0;if(firstExit===null&&rest>CFG.stillDuration){finished=true;break}}
+   if(!finished&&index<limit)return null;done=true;for(let j=0;j<2;j++){let b=sim.pens[j],p=paths[j].at(-1);if(Math.hypot(p.x-b.position.x,p.z-b.position.z)>.02)paths[j].push({x:b.position.x,z:b.position.z});}const result={paths,impacts:capture.impacts,hit:!!capture.hit,out,finished,power,striker};capture=null;return result;
+  }return {step};
+ }
+ function run(source,striker,angle,power,stability=null,options={}){return begin(source,striker,angle,power,stability,options).step(options.limit??1440)}
+
+ return {run,begin};
+}

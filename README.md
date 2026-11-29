@@ -1,27 +1,32 @@
-# BIRO FLICK 0.5
+# BIRO FLICK — Level 1
 
-A Nigerian schoolyard-inspired Player vs Computer game, first to two rounds. No backend, paid features or online multiplayer.
+A Nigerian schoolyard-inspired Player vs Computer game. Normal matches are first to two rounds. No account, online leaderboard, monetisation or backend.
 
-## Controls
+## Play
 
-Toss for the first striker. The human defender may position their blue pen. Drag the table to aim, use fine-angle arrows, or select CAP/BODY/TIP. Press **VIEW** and drag to orbit and tilt; pinch or tap +/− to zoom, ↺ resets the view, and **AIM** returns the canvas to targeting. The table and world-space shot angle do not rotate with the camera. The guideline uses the same rigid-body simulation at an estimated 75% until power is selected.
+A coin toss chooses the first striker. Drag the table to aim, use fine-angle buttons, or choose CAP/BODY/TIP. Touch a position on the opposing biro for finer targeting. Tap **VIEW**, then drag to orbit or pinch / use + and − to zoom; **↺** resets and **AIM** returns to shot control. Only the camera moves. Tap the oscillating power gauge to start and again to commit the flick.
 
-Start the oscillating power gauge and tap again to commit the shot. The marker is not draggable. Full power produces a much larger impulse; near-maximum non-perfect timing produces a small deterministic aim deviation, displayed in the final prediction. Perfect timing has no deviation. Rail gaps and corner openings are larger than 0.4; exit still requires the full collider to leave the table, or the biro to fall below it.
+The light line is the striker's simulated centre path; the coral line is the opponent after contact. White rings mark pen contacts, amber rings mark rail contacts, and teal rings mark the forecast end. Red-orange rings indicate a possible exit. Before locking power the forecast assumes 75%; after timing it uses the actual selected power and aim bias. **It is an estimate**, not a guarantee: small changes in contact and round state can change glancing outcomes. Paths are based on a reusable isolated Cannon-es world, processed over animation frames; previewing never steps the real world.
 
-Each active decision has 15 seconds, including CPU thinking and gauge selection. A five-second warning appears. Confirming a position completes the defender's placement action; stopping the power gauge commits the flick. Animation and physics resolution do not use the timer. Expiry cancels the uncommitted action and awards the other side two consecutive complete shots; after both, normal alternating turns resume. A round ending cancels any remaining bonus. If a bonus player also times out, the other side receives a fresh two-shot penalty. At the start of a round, an idle human defender times out to the current striker; their last legal placement is retained. Opening the menu ends the match, not pauses it.
+Each decision has 15 seconds and the five-second warning from 0.5. A timeout cancels the action and gives the opponent two complete consecutive moves. The clock does not run during flick and movement animations. Stability is not health: impacts and spin lower it, rest restores it; it changes rotational damping only. The existing elimination and scoring rules are unchanged.
 
-Tap the fullscreen icon to request fullscreen and landscape lock where supported; browsers may refuse. Mute is in the header. Stability is not health: impacts and spin lower it, rest restores it, and its effect is limited to rotational damping. Round starts reset stability. Existing audio, hand animation and trick-shot notifications remain.
+## Level 1 progression
 
-## Physics and calibration
+The progress panel records completed normal matches, wins, opponent eliminations, direct and bank hits, precision, one-flick eliminations, comebacks, win streak and fewest shots in a skill-based win. Mastery points come from verified hits, bank shots, precision and player-caused eliminations; simply starting a match gives none. Ranks are Beginner, Class Rep, Prefect, Senior Prefect and School Champion. Achievements are unlocked from actual physical contacts and results.
 
-Power is `3.1 * (0.35*p + 0.65*p*p)` impulse in world units for `p` in [0,1]; pen mass is 0.18. 50% produces initial speed 5.81 and 100% 17.22 world units/s. The high-speed 3D engine step is now 1/240 second to reduce tunnelling; damping, centred table drag, compound pen collisions and rail restitution remain physical. Higher power does not guarantee an elimination. Three aligned box shapes approximate the pens, rather than exact cylindrical surface geometry.
+The daily challenge is a separate **single-round** fixed setup chosen deterministically by UTC date. You start; eliminate the computer with your own physical hit within three human flicks. The computer still takes normal turns. A self-elimination by the computer does not count as your success. Complete or fail, then replay as often as you wish. Daily completion and best flick count are stored locally, not globally verified. There is no leaderboard. The 15-second rule remains active in this mode.
 
-Prediction clones the physical state and uses the same power curve, rails and substep. It draws simplified segments through simulated contacts, up to two rail contacts or a pen contact. Later movement and changes to stability damping may differ. AI compares target regions, bank shots and four power levels, using the same physics, with imperfect aim and timing. On slow devices synchronous predictive searches may cause noticeable pauses.
+A versioned `localStorage` record is used for progress. Storage failures leave the game playable in memory; corrupt JSON is backed up before a new save when possible, and newer-version records are not overwritten. Clearing browser data or switching devices removes access to that local progress. No server backup exists.
 
-The rendered hand is still a single translated illustrated image, not independently animated fingers. Collision sounds are original synthesized placeholders. Fullscreen, orientation lock, pinch gestures and performance have not been verified on a physical Android device.
+## Engineering / known limitations
 
-## Run, deploy and tests
+- `physics.js` retains the compound Cannon-es bodies, physical rails, 1/240 s step and nonlinear impulse. `createForecaster` runs an independent reusable world, follows both biros past contact, applies a copy of stability and checks exits. It draws sampled, simplified centre paths; later motion is sensitive to small numerical differences and is not a promise. The isolated predictor is budgeted in small chunks per frame. Target searches and AI still run synchronously and may pause on slower devices.
+- `scene.js` retains orbit/pinch and the original single-image hand, with a brighter table, opening markings, two-colour forecast and small collision sparks. The hand is not independently finger-animated. No continuous page or camera shake is used. Sound effects are original synthesized placeholders.
+- `progress.js` holds the local store, daily setup, match event tracker and ranks. `tricks.js` recognises physical events; some multi-point collisions may be classified from the first contact only. `main.js` connects match and challenge events to UI.
+- Landscape is preferred; portrait has a fitted fallback. Fullscreen/orientation support varies by browser. The upgrade has not been tested on a physical Android phone, and smoothness there cannot be guaranteed.
 
-Serve with `python3 -m http.server 8000`, then visit `http://localhost:8000/`. The site uses relative asset paths and is suitable for GitHub Pages. Three.js r160 and Cannon-es 0.20.0 are bundled under MIT licenses in `vendor/`.
+## Run / deploy / tests
 
-Run `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`, `node tests/master.mjs`, `node tests/turns.mjs`, `node tests/danger.mjs`, and `node tests/calibrate.mjs`. The calibration prints measured velocities, distances, spin, rail contacts, exits and settling for repeatable shots; it is developer-only and not accessible through the game UI. World units are game units, not measured real-world metres.
+Run `python3 -m http.server 8000` and open `http://localhost:8000/`. Relative paths are GitHub Pages compatible. Three.js r160 and Cannon-es 0.20.0 are bundled with MIT licenses under `vendor/`.
+
+Run `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`, `node tests/master.mjs`, `node tests/turns.mjs`, `node tests/danger.mjs`, `node tests/forecast.mjs`, and `node tests/progress.mjs`. `tests/calibrate.mjs` is a developer-only power measurement; its output is also recorded in `tests/calibration-results.txt`.
