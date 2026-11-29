@@ -97,51 +97,51 @@
   },
   {
     "power": 0.85,
-    "initial": 13.21,
-    "pre": 13.02,
-    "opponentAfter": 9.25,
+    "initial": 14.9,
+    "pre": 14.69,
+    "opponentAfter": 11.35,
     "distance": [
-      1.62,
-      4.86
+      1.31,
+      4.83
     ],
     "displacement": [
-      1.62,
-      4.86
+      1.31,
+      4.83
     ],
     "spin": [
-      0.54,
-      1.18
+      0.68,
+      1.45
     ],
     "rails": 0,
     "out": [
       false,
       true
     ],
-    "settle": "exit at 0.80s"
+    "settle": "exit at 0.56s"
   },
   {
     "power": 1,
-    "initial": 17.22,
-    "pre": 17.05,
-    "opponentAfter": 11.66,
+    "initial": 27.78,
+    "pre": 27.61,
+    "opponentAfter": 19.03,
     "distance": [
-      2.18,
+      2.32,
       4.83
     ],
     "displacement": [
-      2.18,
+      2.32,
       4.83
     ],
     "spin": [
-      0.6,
-      1.49
+      0.97,
+      2.43
     ],
     "rails": 0,
     "out": [
       false,
       true
     ],
-    "settle": "exit at 0.54s"
+    "settle": "exit at 0.29s"
   }
 ]
-GLANCING {"power":1,"initial":17.22,"pre":17.05,"opponentAfter":8.35,"distance":[5.9,4.1],"displacement":[5.47,4.04],"spin":[7.97,19.59],"rails":8,"out":[true,false],"settle":"exit at 1.67s"}
+GLANCING {"power":1,"initial":27.78,"pre":27.61,"opponentAfter":13.78,"distance":[6,4.33],"displacement":[5.42,3.49],"spin":[20.26,30.74],"rails":8,"out":[true,false],"settle":"exit at 0.73s"}

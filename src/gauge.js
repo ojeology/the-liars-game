@@ -1,5 +1,6 @@
-import {CFG} from './config.js?v=9';
+import {CFG} from './config.js?v=10';
 export function gaugePosition(seconds){const p=((seconds/CFG.gauge.cycleSeconds)%1+1)%1;return p<.5?p*2:(1-p)*2;}
+export function humanGaugePower(position){return position>=.90?1:Math.max(0,Math.min(1,position));}
 export function gaugePower(position){return position>=CFG.gauge.perfect?1:Math.max(0,Math.min(1,position));}
 
 // Near-maximum non-perfect timing introduces a tiny deterministic directional bias.

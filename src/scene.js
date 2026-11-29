@@ -1,5 +1,5 @@
-import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=9';
-import {CFG,COLORS} from './config.js?v=9';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=9';
+import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=10';
+import {CFG,COLORS} from './config.js?v=10';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=10';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;
@@ -24,10 +24,17 @@ export function createScene(canvas){
  box(45,.2,45,0,-1.75,0,dark);
  const stripe=material(0xd4a95e);for(const x of [-3,3]){let m=new T.Mesh(new T.RingGeometry(.04,.075,14),stripe);m.rotation.x=-Math.PI/2;m.position.set(x,.008,0);scene.add(m)}
  const pens=COLORS.map(color=>{
-  let g=new T.Group(), barrel=material(color,.22,.16), cap=material(color===COLORS[0]?0x123a86:0x8f2723,.35),metal=material(0xd5d7cd,.25,.8);
-  function cyl(r1,r2,len,x,m){let o=new T.Mesh(new T.CylinderGeometry(r1,r2,len,16),m);o.rotation.z=-Math.PI/2;o.position.x=x;o.castShadow=true;g.add(o)}
-  cyl(.062,.062,.84,0,barrel);cyl(.067,.067,.22,-.53,cap);cyl(.006,.055,.22,.53,metal);cyl(.035,.035,.012,-.638,metal);
-  let clip=new T.Mesh(new T.BoxGeometry(.22,.015,.015),metal);clip.position.set(-.38,.067,0);g.add(clip);scene.add(g);return g;
+  const g=new T.Group(),blue=color===COLORS[0];
+  const plastic=new T.MeshStandardMaterial({color:blue?0x2d75d5:0xe94740,roughness:.25,metalness:.08});
+  const cap=material(blue?0x174899:0xa42328,.27,.05),metal=material(0xc7cdd0,.18,.8),ink=material(blue?0x193254:0x742727,.52),shine=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.55,depthWrite:false});
+  function cyl(r1,r2,len,x,m,n=20){let o=new T.Mesh(new T.CylinderGeometry(r1,r2,len,n),m);o.rotation.z=-Math.PI/2;o.position.x=x;o.castShadow=true;g.add(o);return o}
+  // Long transparent-looking barrel with a darker ink core and glossy highlight.
+  cyl(.059,.059,.79,-.005,plastic);cyl(.065,.065,.23,-.52,cap);cyl(.071,.071,.018,-.404,metal);
+  cyl(.012,.055,.20,.50,metal);cyl(.006,.014,.035,.618,ink);cyl(.055,.055,.018,.398,cap);
+  let inkLine=new T.Mesh(new T.BoxGeometry(.63,.009,.009),ink);inkLine.position.set(.02,.058,0);g.add(inkLine);
+  let highlight=new T.Mesh(new T.BoxGeometry(.61,.006,.01),shine);highlight.position.set(.02,.060,.021);g.add(highlight);
+  let clip=new T.Mesh(new T.BoxGeometry(.23,.014,.018),metal);clip.position.set(-.50,.071,0);g.add(clip);let capEnd=new T.Mesh(new T.BoxGeometry(.018,.018,.052),metal);capEnd.position.set(-.628,.023,0);g.add(capEnd);
+  scene.add(g);return g;
  });
  const targetMarker=new T.Mesh(new T.RingGeometry(.085,.12,24),new T.MeshBasicMaterial({color:0x7fffe2,transparent:true,opacity:.9,side:T.DoubleSide,depthWrite:false}));targetMarker.rotation.x=-Math.PI/2;targetMarker.position.y=.14;targetMarker.visible=false;targetMarker.renderOrder=5;targetMarker.material.depthTest=false;scene.add(targetMarker);const focusRing=new T.Mesh(new T.RingGeometry(.17,.19,32),new T.MeshBasicMaterial({color:0xfad778,transparent:true,opacity:.7,side:T.DoubleSide,depthTest:false,depthWrite:false}));focusRing.rotation.x=-Math.PI/2;focusRing.visible=false;focusRing.renderOrder=4;scene.add(focusRing);function setTarget(p){targetMarker.visible=!!p;if(p){targetMarker.position.set(p.x,.14,p.z);focusRing.position.set(p.x,.14,p.z)}else focusRing.visible=false}function setFocus(active){focusRing.visible=!!active&&targetMarker.visible}
  // Original illustrated hand, chroma-keyed into a transparent plane on the table.
@@ -38,11 +45,18 @@ export function createScene(canvas){
  let guide=new T.Group();scene.add(guide);
  function setPrediction(trace){guide.userData.whiteLine=false;guide.userData.redLine=false;while(guide.children.length){let obj=guide.children[0];guide.remove(obj);obj.geometry.dispose();obj.material.dispose()}if(!trace)return;
   const paths=trace.paths||[trace.points],striker=trace.striker??0;
-  function ribbon(points,color,width,fade){points=simplifyPath(points);if(!points||points.length<2)return;let vertices=[];for(let i=0;i<points.length-1;i++){let a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);if(len<.015)continue;let nx=-dz/len*width,nz=dx/len*width,y=.042;vertices.push(a.x+nx,y,a.z+nz,a.x-nx,y,a.z-nz,b.x+nx,y,b.z+nz, b.x+nx,y,b.z+nz,a.x-nx,y,a.z-nz,b.x-nx,y,b.z-nz)}if(!vertices.length)return;let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));let mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,opacity:fade,depthWrite:false}));guide.add(mesh)}
-  let white=paths[striker]||paths[0],red=paths[1-striker];ribbon(white,0xffffff,.026,.97);guide.userData.whiteLine=(white?.length||0)>1;if(trace.paths&&trace.hit){ribbon(red,0xff493f,.031,.95);guide.userData.redLine=!!red&&red.some(p=>Math.hypot(p.x-red[0].x,p.z-red[0].z)>.015)}if(!guide.userData.redLine&&red?.length){const p=red[0];ribbon([{x:p.x-.12,z:p.z},{x:p.x+.12,z:p.z}],0xff493f,.031,.95);guide.userData.redLine=true}
-  function ring(p,color,r=.14){if(!p)return;let x=Math.max(-CFG.halfX,Math.min(CFG.halfX,p.x)),z=Math.max(-CFG.halfZ,Math.min(CFG.halfZ,p.z));let circle=new T.Mesh(new T.RingGeometry(r*.65,r,24),new T.MeshBasicMaterial({color,transparent:true,opacity:.9,side:T.DoubleSide,depthWrite:false}));circle.rotation.x=-Math.PI/2;circle.position.set(x,.055,z);guide.add(circle)}
-  ring(paths[striker]?.[0],0xffffff,.09);if(trace.paths&&!trace.hit)ring(paths[1-striker]?.[0],0xff493f,.095);for(const h of trace.impacts||[])ring(h,h.kind==='pen'?0xffffff:0xffc86a,.13);
-  if(trace.paths&&!trace.provisional&&trace.finished!==false){ring(paths[striker]?.at(-1),trace.out[striker]?0xff805f:0x89e7ca,.12);if(trace.hit)ring(paths[1-striker]?.at(-1),trace.out[1-striker]?0xff805f:0x89e7ca,.15)}
+  function ribbon(points,color,width,fade){points=simplifyPath(points,.07);if(!points||points.length<2)return;let vertices=[];for(let i=0;i<points.length-1;i++){let a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);if(len<.015)continue;let nx=-dz/len*width,nz=dx/len*width,y=.042;vertices.push(a.x+nx,y,a.z+nz,a.x-nx,y,a.z-nz,b.x+nx,y,b.z+nz, b.x+nx,y,b.z+nz,a.x-nx,y,a.z-nz,b.x-nx,y,b.z-nz)}if(!vertices.length)return;let geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));let mesh=new T.Mesh(geo,new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,opacity:fade,depthWrite:false}));guide.add(mesh)}
+  const hit=(trace.impacts||[]).find(h=>h.kind==='pen');let white=paths[striker]||paths[0],red=paths[1-striker];
+  // A pool-style approach guide ends at the first real simulated contact; avoid
+  // the distracting long squiggle after impact. Preserve any prior rail banks.
+  if(hit&&Number.isFinite(hit.time)&&Number.isFinite(hit.centerX)){let count=Math.max(1,Math.floor(hit.time/(CFG.step*12))+1);white=white.slice(0,count);white.push({x:hit.x,z:hit.z})}
+  ribbon(white,0xffffff,.042,1);guide.userData.whiteLine=(white?.length||0)>1;
+  let redPreview=[];if(trace.paths&&trace.hit&&red?.length){let start=red[0];redPreview.push(start);for(let i=1;i<red.length;i++){let v=red[i];if(Math.hypot(v.x-start.x,v.z-start.z)<.035)continue;redPreview.push(v);if(Math.hypot(v.x-start.x,v.z-start.z)>=1.65)break}if(redPreview.length>1){ribbon(redPreview,0xff443e,.045,1);guide.userData.redLine=true}}
+  // A short red indicator means stationary / pending; it is not a forecast.
+  if(!guide.userData.redLine&&red?.length){const p=red[0];ribbon([{x:p.x-.32,z:p.z+.18},{x:p.x+.32,z:p.z+.18}],0xff443e,.045,1);guide.userData.redLine=true}
+  function ring(p,color,r=.14){if(!p)return;let x=Math.max(-CFG.halfX,Math.min(CFG.halfX,p.x)),z=Math.max(-CFG.halfZ,Math.min(CFG.halfZ,p.z));let circle=new T.Mesh(new T.RingGeometry(r*.73,r,24),new T.MeshBasicMaterial({color,transparent:true,opacity:.95,side:T.DoubleSide,depthWrite:false}));circle.rotation.x=-Math.PI/2;circle.position.set(x,.055,z);guide.add(circle)}
+  if(hit)ring(hit,0xffffff,.13);for(const h of trace.impacts||[])if(h.kind==='rail'&&h.player===striker&&(!hit||h.time<hit.time))ring(h,0xffc86a,.10);
+  if(trace.paths&&!hit&&!trace.provisional&&trace.finished!==false)ring(paths[striker]?.at(-1),trace.out[striker]?0xff805f:0x89e7ca,.10);
  }
  function updateHand(body,angle,pull,flick,entry){hand.visible=true;hand.material.opacity=entry;let offset=1.05+pull*.28-flick*.25+(1-entry)*.8;hand.position.set(body.position.x-Math.cos(angle)*offset,.16,body.position.z-Math.sin(angle)*offset);hand.rotation.set(-Math.PI/2,0,-angle);}
  // Explicit view mode: the camera orbits the fixed table; world aim is untouched.
