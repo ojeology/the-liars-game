@@ -1,17 +1,23 @@
-# BIRO FLICK 0.1
+# BIRO FLICK 0.2
 
-A local two-player, first-to-two tabletop biro flick game. No accounts, server, or online multiplayer. Start each round with a random coin toss for the first starter (later rounds alternate starters); the other player places their biro. Drag anywhere on the table to aim from your biro toward the pointer, adjust power, and hold and release the flick button. If neither pen exits, the turn alternates. A biro exiting any rail gap loses the round; if both exit in the same physics step, the round is replayed without a point. Pass the device between players. Best in landscape.
+A Nigerian schoolyard-style Player vs Computer biro-flicking prototype. First to two round wins. No online play or backend.
 
-## Run and deploy
+## Play
 
-Serve the folder using `python3 -m http.server 8000` and visit `http://localhost:8000/`. ES modules require a web server. Push these files to a GitHub Pages publishing branch; all asset paths are relative and work at a repository subpath. Three.js and cannon-es are locally bundled in `vendor/` with their licenses. No CDN required.
+A random animated coin toss decides the first striker: heads is you, tails is the computer. When defending at the start of a round, drag your blue biro to a clear position and confirm. Drag on the table to aim (or use the fine adjustment buttons). Tap **Start power**, then tap **Stop** as the vertical marker oscillates. Only the narrow top band gives perfect power. The locked value controls the impulse; an illustrated hand approaches and flicks. The computer aims and times shots too. If no pen exits, the turn alternates. Each round starts with alternating strikers. Both out within the exit-resolution window is a draw and the round is replayed.
 
-## Implementation
+Tap the fullscreen icon to request fullscreen and landscape lock when supported; browsers may deny either. Portrait remains playable. Mute is available in the header.
 
-- Three.js rendering, simple procedural biro, hand and environment; cannon-es rigid bodies with box-shaped pen collision proxies, gravity, contact friction, damping and rail collisions.
-- `src/config.js`: tunable table, biro and power settings, turn-rule hook; `physics.js`: world and predictive simulation; `scene.js`: procedural visuals and hand; `match.js`: round state; `main.js`: input, loop and UI.
-- The dashed line runs a separate copy of the same physics and predicts the striker centre, including contacts and banks; it omits the opponent path and can diverge slightly due to settling, simulation time limits and precision. It is guidance, not a guaranteed outcome.
-- The hand is intentionally stylised, not a motion-captured hand. Its finger prepares before an impulse; sound and abilities/hazards are not implemented. No branded assets are used. Physical phones have not been tested.
-- The renderer caps pixel ratio at 1.5, uses simple geometry and one shadow light. Performance still depends on device/GPU. Future playtest priorities: tune mass, power, friction and openings; refine hand animation and accessibility; add optional sound and further biro configurations.
+## Run / deploy
 
-Vendored Three.js r160 and cannon-es 0.20.0 are MIT licensed; see `vendor/`.
+`python3 -m http.server 8000` then visit `http://localhost:8000/`. Use a web server for ES modules. Push to a GitHub Pages publishing branch; asset URLs are relative. Vendored Three.js r160 and Cannon-es 0.20.0 are MIT licensed; see `vendor/`.
+
+## Implementation and limits
+
+- `src/config.js`: adjustable diagonal starts, pen characteristics, table, gauge and rules. `physics.js`: rigid bodies, rails, substeps, identity, exit checks and forecast. Visual and physical pen axes match. An exit requires the entire rotated collider to pass an edge, or a fall below the table. A short window permits near-simultaneous exits.
+- `src/match.js`: match/score state; `gauge.js`: triangle-wave timing and narrow perfect zone; `ai.js`: direct and mirrored-rail shot candidates simulated with the same physics, imperfect aim, and timed gauge. AI simulations assume an estimated power and are not exhaustive.
+- `src/scene.js`: table, camera, 3D pens and an original AI-generated transparent 2D hand illustration. The hand is a single image translated and faded during the flick, not individually articulated fingers. `audio.js` uses original synthesized placeholder tones, gated by collision speed. `main.js` controls input and flow.
+- The guideline predicts the striker centre at an estimated power, not the full silhouette or opponent trajectory; actual timing and contacts can differ. The physics pen is a box proxy, not an exact cylinder. No sound samples, special abilities, branded items, purchases or hazards are included. No physical Android test is claimed.
+- Camera pixel ratio is capped at 1.5. AI simulations run on the main thread and may cause a brief pause on slower devices. Future work: independently animated hand frames, richer licensed/original audio, physical-device profiling and more opponent playtesting.
+
+Tests: `node tests/physics.mjs` and `node tests/upgrade.mjs`.
