@@ -74,3 +74,6 @@
 #finaleCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}#finaleCaption{display:none}.cinematic #finaleCaption{display:block;position:absolute;z-index:5;bottom:8%;left:50%;transform:translateX(-50%);color:#ffe6a4;font-size:clamp(12px,2vw,20px);font-weight:1000;letter-spacing:.12em;text-shadow:0 3px 6px #000;white-space:nowrap}#skipFinale{position:absolute;right:14px;top:14px;z-index:7;border:1px solid #fff9;border-radius:8px;background:#102a27d9;color:#fff;padding:9px 14px;font-size:11px;font-weight:900}.cinematic .resultCard,.cinematic .confetti{visibility:hidden}@media(prefers-reduced-motion:reduce){#finaleCanvas,#finaleCaption{display:none!important}}
 @media(orientation:landscape) and (min-width:721px){#aimControls{bottom:6px}}
 @media(orientation:landscape) and (max-width:720px){.character-dock.player-dock:not(.in-result):not(.in-match){bottom:110px}}
+
+/* Compact independent sound controls for small screens. */
+.headerBtns #musicMute,.headerBtns #effectsMute{font-size:10px;font-weight:800;width:30px;letter-spacing:0}

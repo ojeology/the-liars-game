@@ -27,7 +27,7 @@ Local progression records real matches, wins, direct/bank/precision hits, player
 - **Complete:** Headmaster mark, OFF GUARD warning, eight-second reversed shots for either side, forecast reversal, round reset and re-entry handling.
 - **Complete:** local rank, achievements, match summary/rematch and deterministic local daily records.
 - **Clarification:** no prior active shield/defence or Headmaster boss encounter exists in the available code/history; this is a Headmaster-controlled table hazard, not a newly invented shield or full boss fight. Real physics collisions and strategic shots remain the attack mechanics.
-- **Limitations:** AI and optional target search can synchronously cost time on slower devices. The preview is computed in batches and can temporarily be partial; high-spin glancing outcomes can diverge. Quiet background music and round-result sounds are procedural and can be muted; the hand is a single illustration, not a finger rig. Physical Android/iOS testing has not been performed.
+- **Limitations:** AI and optional target search can synchronously cost time on slower devices. The preview is computed in batches and can temporarily be partial; high-spin glancing outcomes can diverge. Background music and effects are synthesized, with separate MUSIC and SFX toggles plus master mute; the hand is a single illustration, not a finger rig. Physical Android/iOS testing has not been performed.
 
 ## Run and test
 
