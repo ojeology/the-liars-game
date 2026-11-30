@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {TurnManager} from '../src/turns.js?v=11';
+import assert from 'node:assert/strict';import {TurnManager} from '../src/turns.js?v=12';
 for(let a of [0,1]){let t=new TurnManager();t.start(a,1000);let end=1000+(a===0?20000:15000);assert.equal(t.remaining(11000),a===0?10:5);assert(!t.expired(end-1));assert(t.expired(end));assert.equal(t.timeout(),1-a);assert.equal(t.bonusRemaining,2);t.start(1-a,16000);t.commit();assert.equal(t.finishMove(1-a),1-a);assert.equal(t.bonusRemaining,1);t.start(1-a,18000);t.commit();assert.equal(t.finishMove(1-a),a);assert.equal(t.bonusRemaining,0);assert.equal(t.bonusOwner,null);t.start(a,20000);t.commit();assert.equal(t.finishMove(a),1-a);assert.equal(t.timeout(),null);t.reset();assert.equal(t.remaining(1),null)}
 // Timeout during a bonus move transfers a fresh penalty rather than duplicating moves.
 let t=new TurnManager();t.start(0,0);t.timeout();t.start(1,15000);t.timeout();assert.equal(t.bonusOwner,0);assert.equal(t.bonusRemaining,2);console.log('20s human and 15s CPU deadlines, both timeout directions, exactly two moves, reset, nested timeouts passed');
