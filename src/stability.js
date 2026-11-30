@@ -1,4 +1,4 @@
-import {CFG} from './config.js?v=17';
+import {CFG} from './config.js?v=18';
 // Not health: lowers rotational damping only. Impacts/rotation drain; genuine rest recovers.
 export class Stability{
  constructor(){this.reset()}

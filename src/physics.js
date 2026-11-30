@@ -1,4 +1,4 @@
-import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=17';
+import * as C from '../vendor/cannon.js';import {CFG} from './config.js?v=18';
 export function createPhysics(){
  const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});world.allowSleep=true;world.solver.iterations=16;world.defaultContactMaterial.friction=CFG.pen.friction;world.defaultContactMaterial.restitution=CFG.pen.restitution;const tableMat=new C.Material('table'),penMat=new C.Material('pen');world.addContactMaterial(new C.ContactMaterial(tableMat,penMat,{friction:0,restitution:0}));
  const solid=(x,y,z,hx,hy,hz,kind)=>{const b=new C.Body({mass:0,shape:new C.Box(new C.Vec3(hx,hy,hz)),position:new C.Vec3(x,y,z)});b.gameKind=kind;if(kind==='rail')b.railSide=Math.abs(x)>CFG.halfX-.01?(x>0?'right':'left'):(z>0?'far':'near');if(kind==='table')b.material=tableMat;world.addBody(b);return b};
@@ -16,6 +16,16 @@ export function setBend(body,bend=0){
  body.bend=bend;body.updateMassProperties();body.updateBoundingRadius();body.aabbNeedsUpdate=true;body.wakeUp();
 }
 export function place(body,x,z,angle=0){body.position.set(x,CFG.pen.radius+.008,z);body.quaternion.setFromEuler(0,angle,0);body.velocity.set(0,0,0);body.angularVelocity.set(0,0,0);body.force.set(0,0,0);body.torque.set(0,0,0);body.wakeUp();}
+// Clamp the *rotated physical AABB*, not the centre, to the inner rail faces.
+// A tiny clearance avoids starting overlapped with a rail or off the table.
+export function placeInside(body,x,z,angle,other=null,keepContact=false){
+ const limitX=CFG.halfX-CFG.railThickness/2-.004,limitZ=CFG.halfZ-CFG.railThickness/2-.004;
+ body.updateAABB();const old=body.aabb,contact=keepContact?{left:Math.abs(old.lowerBound.x+limitX)<.012,right:Math.abs(old.upperBound.x-limitX)<.012,near:Math.abs(old.lowerBound.z+limitZ)<.012,far:Math.abs(old.upperBound.z-limitZ)<.012}:{};
+ const oldPosition=body.position.clone(),oldQuaternion=body.quaternion.clone();place(body,x,z,angle);body.updateAABB();const a=body.aabb;
+ let dx=contact.left?-limitX-a.lowerBound.x:contact.right?limitX-a.upperBound.x:0,dz=contact.near?-limitZ-a.lowerBound.z:contact.far?limitZ-a.upperBound.z:0;if(a.lowerBound.x+dx< -limitX)dx=-limitX-a.lowerBound.x;if(a.upperBound.x+dx>limitX)dx+=limitX-(a.upperBound.x+dx);if(a.lowerBound.z+dz< -limitZ)dz=-limitZ-a.lowerBound.z;if(a.upperBound.z+dz>limitZ)dz+=limitZ-(a.upperBound.z+dz);
+ body.position.x+=dx;body.position.z+=dz;body.aabbNeedsUpdate=true;
+ if(other&&Math.hypot(body.position.x-other.position.x,body.position.z-other.position.z)<1.6){body.position.copy(oldPosition);body.quaternion.copy(oldQuaternion);body.aabbNeedsUpdate=true;return false}return true;
+}
 export function impulseForPower(power){const n=Math.max(0,Math.min(1,power));return CFG.impulseMin+(CFG.impulseMax-CFG.impulseMin)*(.35*n+.65*n*n)+1.9*Math.pow(Math.max(0,(n-.75)/.25),2)}
 export function launch(body,angle,power){const p=impulseForPower(power);body.wakeUp();body.applyImpulse(new C.Vec3(Math.cos(angle)*p,0,Math.sin(angle)*p),new C.Vec3(0,0,0));}
 // Eliminate only when the whole rotated collision box is off a table edge, or has fallen below it.
