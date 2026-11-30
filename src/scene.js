@@ -1,11 +1,13 @@
-import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=13';
-import {CFG,COLORS} from './config.js?v=13';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=13';
+import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=14';
+import {CFG,COLORS} from './config.js?v=14';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=14';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;
  const camera=new T.PerspectiveCamera(42,1,.1,100);camera.position.set(0,9,8);camera.lookAt(0,0,0);
  scene.add(new T.HemisphereLight(0xd9f1dc,0x425943,2.15));const sun=new T.DirectionalLight(0xffe6bb,2.3);sun.position.set(-4,9,5);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.camera.left=-7;sun.shadow.camera.right=7;sun.shadow.camera.top=6;sun.shadow.camera.bottom=-6;sun.shadow.bias=-.0003;scene.add(sun);
  const material=(c,rough=.7,metal=0)=>new T.MeshStandardMaterial({color:c,roughness:rough,metalness:metal});const felt=material(0x2b795b,.9),wood=material(0x593321),edge=material(0xc09558,.5,.2),dark=material(0x0d2421);
+ // A subtly worn school-desk grain: decorative only, never part of physics.
+ const grain=document.createElement('canvas');grain.width=256;grain.height=128;const gx=grain.getContext('2d');gx.fillStyle='#a77a51';gx.fillRect(0,0,256,128);for(let i=0;i<35;i++){let y=(i*43)%128;gx.strokeStyle=i%3?'rgba(68,37,21,.12)':'rgba(255,220,166,.12)';gx.lineWidth=i%4===0?2:1;gx.beginPath();gx.moveTo(0,y);gx.bezierCurveTo(70,y+3,160,y-3,256,y+1);gx.stroke()}const grainMap=new T.CanvasTexture(grain);grainMap.colorSpace=T.SRGBColorSpace;wood.map=grainMap;wood.color.set(0xb68b68);wood.needsUpdate=true;
  function box(w,h,d,x,y,z,m){const mesh=new T.Mesh(new T.BoxGeometry(w,h,d),m);mesh.position.set(x,y,z);mesh.receiveShadow=true;mesh.castShadow=true;scene.add(mesh);return mesh;}
  box(9.15,.45,5.35,0,-.43,0,wood);box(8.8,.035,5,0,-.018,0,felt);
  // Rail mesh dimensions match the collision boxes and their six exit gaps.
