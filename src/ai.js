@@ -1,4 +1,4 @@
-import {CFG} from './config.js?v=12';import {createPhysics,cloneState,launch,eliminated,settled} from './physics.js?v=12';import {targetPoint} from './targeting.js?v=12';
+import {CFG} from './config.js?v=13';import {createPhysics,cloneState,launch,eliminated,settled} from './physics.js?v=13';import {targetPoint} from './targeting.js?v=13';
 // Normal: compare controlled/aggressive shots at three regions and two mirrored rail paths.
 // Every option is rolled out with the same bodies, current damping and exit checks.
 export function chooseShot(pens,striker,random=Math.random){let a=pens[striker].position,b=pens[1-striker].position;let aims=[-.75,0,.75].map(t=>{let p=targetPoint(pens[1-striker],t);return Math.atan2(p.z-a.z,p.x-a.x)});for(const side of [-1,1])aims.push(Math.atan2(2*side*CFG.halfZ-b.z-a.z,b.x-a.x));let best=null;
