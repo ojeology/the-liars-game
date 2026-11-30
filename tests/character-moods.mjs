@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {characterMood} from '../src/character.js';
+assert.equal(characterMood(0,'aim',0,null,[0,0],null,0),'neutral');
+assert.equal(characterMood(0,'aim',0,null,[1,0],null,0),'leading');
+assert.equal(characterMood(1,'aim',0,null,[1,0],null,0),'trailing');
+assert.equal(characterMood(0,'aim',0,null,[0,1],null,0),'trailing');
+assert.equal(characterMood(1,'aim',0,null,[0,1],null,0),'leading');
+let hit={striker:0,defender:1,until:1000};
+assert.equal(characterMood(0,'moving',0,null,[0,0],hit,100),'hit');
+assert.equal(characterMood(1,'moving',0,null,[0,0],hit,100),'startled');
+assert.equal(characterMood(1,'moving',0,null,[0,0],hit,1100),'neutral');
+assert.equal(characterMood(0,'matchover',0,1,[0,2],hit,100),'sad');
+assert.equal(characterMood(1,'matchover',0,1,[0,2],hit,100),'celebrate');
+console.log('score, actual-contact and result reactions passed');

@@ -37,10 +37,12 @@ Run `node tests/physics.mjs`, `node tests/aiming.mjs`, `node tests/upgrade.mjs`,
 
 ## Animated schoolyard player
 
-A small non-interactive 3D portrait uses the same Quaternius skinned character and authored animations from the earlier Summer/Street Games prototype. Two separate characters represent you (blue, left) and Tom (red, right); the active player reacts to a flick and both respond to a result. It is cosmetic, does not intercept table gestures, and does not replace the existing hand or physics. Reduced-motion settings use an idle pose. If the optional character fails to load, the game remains playable.
+A small non-interactive 3D portrait uses the same Quaternius skinned character and authored animations from the earlier Summer/Street Games prototype. Two separate characters represent you (blue, left) and Tom (red, right). They pace between turns, react briefly to real pen contact, and use celebratory or sad animation when the score puts them ahead or behind. Their reactions are cosmetic and do not control physics. It is cosmetic, does not intercept table gestures, and does not replace the existing hand or physics. Reduced-motion settings use an idle pose. If the optional character fails to load, the game remains playable.
 
 The character model is Casual Male from Quaternius' Ultimate Animated Character Pack, CC0 1.0: https://quaternius.com/packs/ultimatedanimatedcharacter.html . `vendor/GLTFLoader.js` and `vendor/utils/BufferGeometryUtils.js` are from Three.js r160 (MIT; see vendor license).
 
 Fine aim: tap − or + to rotate the aim slightly. The white and red paths and Tom’s landing marker use the selected simulated guide power while aiming; selected shooting power and glancing collisions can change the actual result. The path recalculates as the aim changes; partial paths do not claim a final landing.
 
-When a match or daily challenge ends, the real winner and loser appear in a full-screen result scene, with the winner’s mighty biro and the loser’s broken pen and tears. Round results continue to use the compact celebration.
+When a match or daily challenge ends, the real winner and loser appear in a full-screen result scene, with a 3D biro attached to the winner’s animated hand and a broken biro and tears for the loser. Round results continue to use the compact celebration.
+
+Character actions reuse the locally hosted Quaternius authored Walk, Victory, Defeat, PickUp and RecieveHit clips. Animation transitions blend, and the reduced-motion setting suppresses looping motion.

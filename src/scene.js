@@ -1,5 +1,5 @@
-import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=15';
-import {CFG,COLORS} from './config.js?v=15';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=15';
+import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=16';
+import {CFG,COLORS} from './config.js?v=16';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=16';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;

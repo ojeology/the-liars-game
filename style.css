@@ -66,3 +66,4 @@
 /* Keep the character renderer's native 4:5 aspect ratio in result scenes. */
 .character-dock.in-match canvas{width:auto;height:100%;max-width:100%;aspect-ratio:4/5;object-fit:contain}
 @media(orientation:portrait){.character-dock.in-match{top:9vh!important;height:min(52vh,57.5vw)}}
+.character-dock.in-match .match-props{display:none}
