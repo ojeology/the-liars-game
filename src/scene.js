@@ -1,5 +1,5 @@
-import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=20';
-import {CFG,COLORS} from './config.js?v=20';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=20';
+import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=21';
+import {CFG,COLORS} from './config.js?v=21';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=21';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;
@@ -30,7 +30,7 @@ export function createScene(canvas){
   const plastic=new T.MeshStandardMaterial({color:blue?0x2d75d5:0xe94740,roughness:.25,metalness:.08});
   const cap=material(blue?0x174899:0xa42328,.27,.05),metal=material(0xc7cdd0,.18,.8),ink=material(blue?0x193254:0x742727,.52),shine=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.55,depthWrite:false});
   // Separate halves rotate around the middle to match the rigid compound body.
-  const left=new T.Group(),right=new T.Group();g.add(left,right);g.userData.halves=[left,right];
+  g.userData.plastic=plastic;const left=new T.Group(),right=new T.Group();g.add(left,right);g.userData.halves=[left,right];
   function cyl(parent,r1,r2,len,x,m,n=20){let o=new T.Mesh(new T.CylinderGeometry(r1,r2,len,n),m);o.rotation.z=-Math.PI/2;o.position.x=x;o.castShadow=true;parent.add(o);return o}
   cyl(left,.059,.059,.395,-.2025,plastic);cyl(right,.059,.059,.395,.1925,plastic);cyl(left,.065,.065,.23,-.52,cap);cyl(left,.071,.071,.018,-.404,metal);
   cyl(right,.012,.055,.20,.50,metal);cyl(right,.006,.014,.035,.618,ink);cyl(right,.055,.055,.018,.398,cap);
@@ -81,5 +81,6 @@ export function createScene(canvas){
  let handAnchor=new T.Vector3();function render(bodies,phase,striker,angle,pull,flick,entry=1){for(let i=0;i<2;i++){pens[i].position.copy(bodies[i].position);pens[i].quaternion.copy(bodies[i].quaternion);pens[i].userData.halves[0].rotation.y=-(bodies[i].bend||0)/2;pens[i].userData.halves[1].rotation.y=(bodies[i].bend||0)/2}hand.visible=phase==='flick'||(phase==='moving'&&flick>0);if(phase==='flick')handAnchor.copy(bodies[striker].position);if(hand.visible)updateHand({position:handAnchor},angle,pull,flick,entry);const h=orbitState.radius*Math.sin(orbitState.elevation),r=orbitState.radius*Math.cos(orbitState.elevation);const target=new T.Vector3(Math.sin(orbitState.azimuth)*r,h,Math.cos(orbitState.azimuth)*r);camera.position.lerp(target,.12);camera.lookAt(0,0,0);let az=Math.atan2(camera.position.x,camera.position.z),fit=baseZoom*(1-.56*Math.abs(Math.sin(az)));if(Math.abs(camera.zoom-fit)>.002){camera.zoom=fit;camera.updateProjectionMatrix()}let age=(performance.now()-impactAt)/240;impact.visible=impactAt>0&&age<1;impact.material.opacity=Math.max(0,1-age);impact.scale.setScalar(1+age*1.5);sparks.visible=impact.visible;sparks.material.opacity=Math.max(0,1-age);if(sparks.visible){let arr=sparksGeo.attributes.position.array;for(let i=0;i<6;i++){let a=i*Math.PI/3;arr[i*3]=Math.cos(a)*age*.3;arr[i*3+1]=age*.08;arr[i*3+2]=Math.sin(a)*age*.3}sparksGeo.attributes.position.needsUpdate=true}renderer.render(scene,camera)}
  function project(x,z){camera.updateMatrixWorld();let v=new T.Vector3(x,0,z).project(camera),r=canvas.getBoundingClientRect();return {x:r.left+(v.x+1)*r.width/2,y:r.top+(1-v.y)*r.height/2}}
  function guideState(){return {reticleVisible:targetMarker.visible,focusVisible:focusRing.visible,guideObjects:guide.children.length,whiteLine:!!guide.userData.whiteLine,redLine:!!guide.userData.redLine,opponentEnd:guide.userData.opponentEnd,opponentPrevious:guide.userData.opponentPrevious}}
- return {renderer,scene,camera,point,render,setPrediction,flash,setTarget,setFocus,orbit,zoom,resetView,getView,settleView,project,guideState};
+ function setPenColor(color){pens[0].userData.plastic.color.set(color)}
+ return {renderer,scene,camera,point,render,setPenColor,setPrediction,flash,setTarget,setFocus,orbit,zoom,resetView,getView,settleView,project,guideState};
 }

@@ -77,3 +77,6 @@
 
 /* Compact independent sound controls for small screens. */
 .headerBtns #musicMute,.headerBtns #effectsMute{font-size:10px;font-weight:800;width:30px;letter-spacing:0}
+
+/* Pen Vault */
+.vaultCard{max-height:90dvh;overflow:auto;max-width:590px}.vaultCard h3{font-size:11px;letter-spacing:.13em;color:#e4c282;margin:16px 0 8px}.vaultPens{display:grid;gap:7px;text-align:left}.vaultPen{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid #ffffff30;border-radius:10px;padding:9px;background:#ffffff0d;color:#fff;width:100%;cursor:pointer}.vaultPen:disabled{opacity:.55;cursor:not-allowed}.vaultPen.equipped{border-color:#f6cf7c;background:#f6cf7c19}.vaultPen i{width:38px;height:9px;border-radius:6px;flex:none;box-shadow:inset 0 -2px #0004}.vaultPen span{display:grid;gap:2px}.vaultPen b{font-size:13px}.vaultPen small{font-size:11px;color:#e0e2d8}.vaultColors{display:flex;justify-content:center;gap:10px;flex-wrap:wrap}.vaultColor{width:30px;height:30px;border:2px solid #fff6;border-radius:50%;cursor:pointer}.vaultColor[aria-pressed="true"]{outline:2px solid #f6cf7c;outline-offset:2px}#vaultSelected{font-size:11px;color:#f6cf7c}

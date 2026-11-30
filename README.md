@@ -49,3 +49,6 @@ Character actions reuse the locally hosted Quaternius authored Walk, Victory, De
 
 ## Match finale
 The result plays a short, skippable 3D classroom scene with uniformed characters and a small animated audience: the winner takes the losing biro, breaks it, throws its pieces, then dances with a mighty biro while the loser sits and cries over the pieces. This is decorative and never alters match physics. The result card follows; reduced-motion preferences skip the sequence.
+
+## Pen Vault
+Open PEN VAULT from the main menu. Classroom Classic is available immediately; win a match to unlock Power Striker (+8% shot impulse) and complete a daily challenge to unlock Quiet Scholar (−6% shot impulse for a gentler touch). Select an unlocked pen and choose a barrel colour; the vault is saved locally on this device. A pen’s multiplier is included in the trajectory guide as well as the actual shot. Custom colours are cosmetic. Pen collection and progress are device-local, not an account or PvP inventory.
