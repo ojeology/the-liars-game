@@ -20,7 +20,7 @@ export function createCharacter(canvas,actor=0){
  const status={ready:false,clip:'',mood:'neutral',owner:actor,error:null};
  function cylinder(r1,r2,length,mat){return new T.Mesh(new T.CylinderGeometry(r1,r2,length,12),mat)}
  function makePen(color,length=1.05){const group=new T.Group(),barrel=new T.MeshStandardMaterial({color,roughness:.3,metalness:.25}),silver=new T.MeshStandardMaterial({color:0xd6dfe2,roughness:.24,metalness:.65}),dark=new T.MeshStandardMaterial({color:0x1b344a,roughness:.32});const body=cylinder(.055,.055,length,barrel);group.add(body);let cap=cylinder(.065,.065,.20,dark);cap.position.y=length/2-.1;group.add(cap);let point=cylinder(.055,.005,.19,silver);point.position.y=-length/2-.09;group.add(point);const shine=cylinder(.006,.006,length*.65,silver);shine.position.set(.051,0,0);group.add(shine);return group}
- new GLTFLoader().load('assets/schoolyard-player.glb?v=16',g=>{
+ new GLTFLoader().load('assets/schoolyard-player.glb?v=17',g=>{
   const model=modelRef=g.scene;let bounds=new T.Box3().setFromObject(model),size=new T.Vector3(),center=new T.Vector3();bounds.getSize(size);bounds.getCenter(center);
   if(!size.y)throw Error('Character has no height');let scale=1.85/size.y;model.scale.setScalar(scale);model.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
   model.traverse(o=>{if(o.isMesh&&o.material){if((o.material.name||'').toLowerCase()==='shirt'){o.material=o.material.clone();shirt=o.material}if((o.material.name||'').toLowerCase()==='pants'){o.material=o.material.clone();o.material.color.set('#233a53')}}});
