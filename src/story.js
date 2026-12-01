@@ -1,6 +1,6 @@
 import * as T from '../vendor/three.js';
 import {GLTFLoader} from '../vendor/GLTFLoader.js';
-import {applySchoolUniform} from './uniform.js?v=24';
+import {applySchoolUniform} from './uniform.js?v=25';
 // A self-contained classroom introduction, using the same animated pupil as gameplay.
 export function createStory(canvas,caption,skipButton){
  let renderer,actors=[],running=false,started=0,last=0,done=null,serial=0,loaded=null,index=0,challenged=false;
@@ -11,7 +11,7 @@ export function createStory(canvas,caption,skipButton){
  // Open exercise books, chalkboard details and bright classroom windows.
  const paper=mat(0xe7dec0),blue=mat(0x3f7a8a),red=mat(0xb94d38);for(let x of [-5.1,5.1]){box(1.6,1.7,.08,x,4.25,-4.86,blue);box(.08,1.7,.1,x,4.25,-4.78,wood);box(1.6,.08,.1,x,4.25,-4.78,wood)}box(1.1,.6,.09,4.5,2.5,-4.84,paper);for(let i=0;i<3;i++)box(.8,.025,.1,4.5,2.65-i*.13,-4.78,red);
  const desks=[];for(let i=0;i<4;i++){let x=-3.6+i*2.4,z=-1.4;box(1.6,.13,1.0,x,1,z,wood);for(let a of [-.64,.64])for(let b of [-.36,.36])box(.09,1,.09,x+a,.5,z+b,wood);let pen=new T.Mesh(new T.CylinderGeometry(.025,.025,.65,10),i%2?metal:mat(0xce4c40));pen.rotation.z=Math.PI/2;pen.position.set(x,1.1,z+.13);scene.add(pen);box(.52,.035,.38,x-.28,1.09,z-.1,paper);desks.push({x,z})}
- const loader=new GLTFLoader();function actor(id){return new Promise((resolve,reject)=>loader.load('assets/schoolyard-player.glb?v=24',g=>{let model=g.scene,b=new T.Box3().setFromObject(model),size=new T.Vector3(),center=new T.Vector3();b.getSize(size);b.getCenter(center);let sc=1.75/size.y;model.scale.setScalar(sc);model.position.set(-center.x*sc,-b.min.y*sc,-center.z*sc);applySchoolUniform(model,id===0?0:1);let root=new T.Group();root.add(model);scene.add(root);let mixer=new T.AnimationMixer(model),actions={};g.animations.forEach((c,i)=>{c.uuid='story'+id+'-'+i;actions[c.name]=mixer.clipAction(c)});resolve({root,mixer,actions,clip:''})},undefined,reject))}
+ const loader=new GLTFLoader();function actor(id){return new Promise((resolve,reject)=>loader.load('assets/schoolyard-player.glb?v=25',g=>{let model=g.scene,b=new T.Box3().setFromObject(model),size=new T.Vector3(),center=new T.Vector3();b.getSize(size);b.getCenter(center);let sc=1.75/size.y;model.scale.setScalar(sc);model.position.set(-center.x*sc,-b.min.y*sc,-center.z*sc);applySchoolUniform(model,id===0?0:1);let root=new T.Group();root.add(model);scene.add(root);let mixer=new T.AnimationMixer(model),actions={};g.animations.forEach((c,i)=>{c.uuid='story'+id+'-'+i;actions[c.name]=mixer.clipAction(c)});resolve({root,mixer,actions,clip:''})},undefined,reject))}
  function play(a,name){if(a.clip===name)return;let next=a.actions[name]||a.actions.Idle,old=a.actions[a.clip];if(!next)return;next.reset();next.setLoop(T.LoopRepeat,Infinity);if(old&&old!==next)old.crossFadeTo(next,.3,false);next.play();a.clip=name}
  function ensure(){if(!renderer){renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'low-power'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.25));renderer.outputColorSpace=T.SRGBColorSpace}if(!loaded)loaded=Promise.all([0,1,2,3,4].map(actor)).then(a=>(actors=a));return loaded}
  function end(){serial++;if(!running&&!done)return;running=false;canvas.parentElement.hidden=true;let cb=done;done=null;cb?.()}
