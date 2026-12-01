@@ -23,7 +23,7 @@ Local progression records real matches, wins, direct/bank/precision hits, player
 ## Implementation checklist
 
 - **Complete:** 3D elongated biro rigid bodies, rails/openings, friction/spin, pen/rail sounds, impact and exit feedback; original illustrated flicking hand.
-- **Complete:** touch drag and +/− fine aiming plus automatic oscillating power gauge and separate SHOOT, persistent reticle, isolated two-biro simulation forecast with simplified pool-style guides, orbit/zoom/reset, human 20s and CPU 15s, existing timeout/turn/scoring rules.
+- **Complete:** touch-drag aiming plus automatic oscillating power gauge and separate SHOOT, persistent reticle, isolated two-biro simulation forecast with simplified pool-style guides, orbit/zoom/reset, human 20s and CPU 15s, existing timeout/turn/scoring rules.
 - **Complete:** Headmaster mark, OFF GUARD warning, eight-second reversed shots for either side, forecast reversal, round reset and re-entry handling.
 - **Complete:** local rank, achievements, match summary/rematch and deterministic local daily records.
 - **Clarification:** no prior active shield/defence or Headmaster boss encounter exists in the available code/history; this is a Headmaster-controlled table hazard, not a newly invented shield or full boss fight. Real physics collisions and strategic shots remain the attack mechanics.
@@ -41,7 +41,7 @@ A small non-interactive 3D portrait uses the same Quaternius skinned character a
 
 The character model is Casual Male from Quaternius' Ultimate Animated Character Pack, CC0 1.0: https://quaternius.com/packs/ultimatedanimatedcharacter.html . `vendor/GLTFLoader.js` and `vendor/utils/BufferGeometryUtils.js` are from Three.js r160 (MIT; see vendor license).
 
-Fine aim: tap − or + to rotate the aim slightly. The white and red paths and Tom’s landing marker use the selected simulated guide power while aiming; selected shooting power and glancing collisions can change the actual result. The path recalculates as the aim changes; partial paths do not claim a final landing.
+Fine aim: start a drag near the reticle for smaller adjustments. The white and red paths and Tom’s landing marker use the selected simulated guide power while aiming; selected shooting power and glancing collisions can change the actual result. The path recalculates as the aim changes; partial paths do not claim a final landing.
 
 When a match or daily challenge ends, the real winner and loser appear in a full-screen result scene, with a 3D biro attached to the winner’s animated hand and a broken biro and tears for the loser. Round results continue to use the compact celebration.
 
@@ -51,4 +51,11 @@ Character actions reuse the locally hosted Quaternius authored Walk, Victory, De
 The result plays a short, skippable 3D classroom scene with uniformed characters and a small animated audience: the winner takes the losing biro, breaks it, throws its pieces, then dances with a mighty biro while the loser sits and cries over the pieces. This is decorative and never alters match physics. The result card follows; reduced-motion preferences skip the sequence.
 
 ## Pen Vault
-Open PEN VAULT from the main menu. Classroom Classic is available immediately; win a match to unlock Power Striker (+8% shot impulse) and complete a daily challenge to unlock Quiet Scholar (−6% shot impulse for a gentler touch). Select an unlocked pen and choose a barrel colour; the vault is saved locally on this device. A pen’s multiplier is included in the trajectory guide as well as the actual shot. Custom colours are cosmetic. Pen collection and progress are device-local, not an account or PvP inventory.
+Open CUSTOMIZE MY BIRO from the main menu. Classroom Classic is available immediately; win a match to unlock Power Striker (+8% shot impulse) and complete a daily challenge to unlock Quiet Scholar (−6% shot impulse for a gentler touch). Select an unlocked pen and choose a barrel colour; the vault is saved locally on this device. A pen’s multiplier is included in the trajectory guide as well as the actual shot. Custom colours are cosmetic. Pen collection and progress are device-local, not an account or PvP inventory.
+
+## Primary One prototype
+The main menu now opens a locally saved four-opponent sequence: Lousy Boy, Wise Kid, Classroom Rival and Class Captain. A real match win advances one opponent; a loss does not. The same simulation-based AI uses progressively smaller aim error, not four fully distinct AI systems. After four wins the menu marks Primary One complete and states Primary Two is coming soon. There is no playable Primary Two yet.
+
+The skippable introductory classroom uses the existing Quaternius character and authored walking/idle clips. It is a first iteration: pupils stand by desks rather than performing full seated interactions, and post-victory movement between desks is not yet continuous. The existing winner-only pen-snap finale remains separate. The first visit guides players to customization, which saves nickname, colour, body transparency, tip colour, grip colour and stripe style. These choices are applied to the actual tabletop pen.
+
+Progress and cosmetics are stored only in this browser, not in an account. Replays, multi-pen matches, boss-specific defensive mechanics, Primary Two preview and later classes are not implemented. The existing Headmaster Zone reverses shots after a whole pen settles in it, for eight seconds of the affected player's decision time; no separate defensive system exists.

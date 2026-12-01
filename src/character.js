@@ -1,4 +1,4 @@
-import {applySchoolUniform} from './uniform.js?v=21';
+import {applySchoolUniform} from './uniform.js?v=22';
 import * as T from '../vendor/three.js';
 import {GLTFLoader} from '../vendor/GLTFLoader.js';
 
@@ -21,7 +21,7 @@ export function createCharacter(canvas,actor=0){
  const status={ready:false,clip:'',mood:'neutral',owner:actor,error:null};
  function cylinder(r1,r2,length,mat){return new T.Mesh(new T.CylinderGeometry(r1,r2,length,12),mat)}
  function makePen(color,length=1.05){const group=new T.Group(),barrel=new T.MeshStandardMaterial({color,roughness:.3,metalness:.25}),silver=new T.MeshStandardMaterial({color:0xd6dfe2,roughness:.24,metalness:.65}),dark=new T.MeshStandardMaterial({color:0x1b344a,roughness:.32});const body=cylinder(.055,.055,length,barrel);group.add(body);let cap=cylinder(.065,.065,.20,dark);cap.position.y=length/2-.1;group.add(cap);let point=cylinder(.055,.005,.19,silver);point.position.y=-length/2-.09;group.add(point);const shine=cylinder(.006,.006,length*.65,silver);shine.position.set(.051,0,0);group.add(shine);return group}
- new GLTFLoader().load('assets/schoolyard-player.glb?v=21',g=>{
+ new GLTFLoader().load('assets/schoolyard-player.glb?v=22',g=>{
   const model=modelRef=g.scene;let bounds=new T.Box3().setFromObject(model),size=new T.Vector3(),center=new T.Vector3();bounds.getSize(size);bounds.getCenter(center);
   if(!size.y)throw Error('Character has no height');let scale=1.85/size.y;model.scale.setScalar(scale);model.position.set(-center.x*scale,-bounds.min.y*scale,-center.z*scale);
   pivot=new T.Group();pivot.add(model);pivot.rotation.y=actor===0?.18:-.18;scene.add(pivot);let visualBox=new T.Box3().setFromObject(model);fitSize=new T.Vector3();fitCenter=new T.Vector3();visualBox.getSize(fitSize);visualBox.getCenter(fitCenter);applySchoolUniform(model,actor);status.uniform=true;mixer=new T.AnimationMixer(model);g.animations.forEach((clip,i)=>{clip.uuid='schoolyard-'+actor+'-'+i;actions[clip.name]=mixer.clipAction(clip)});
@@ -45,7 +45,7 @@ export function createCharacter(canvas,actor=0){
   }phaseLast=phase;
   let dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;mixer.update(dt);
   if(pivot){pivot.position.x=pace&&!reduced?.08*Math.sin(cycle*Math.PI/2.6):0;pivot.rotation.y=(actor===0?.18:-.18)+(pace&&!reduced?.13*Math.cos(cycle*Math.PI/2.6):0);pivot.rotation.z=0}
-  if(heldPen)heldPen.visible=big&&winner===actor;if(brokenPen)brokenPen.visible=big&&winner===1-actor;if(tears){tears.visible=mood==='sad'||mood==='trailing';tears.children.forEach((t,i)=>{t.position.y=.43-(reduced?0:((now*.00065+i*.43)%1)*.13)})}if(smile)smile.visible=mood==='celebrate'||mood==='leading'||mood==='hit';status.props={heldPen:!!heldPen?.visible,brokenPen:!!brokenPen?.visible,tears:!!tears?.visible,smile:!!smile?.visible};
+  if(heldPen)heldPen.visible=big&&winner===actor;if(brokenPen)brokenPen.visible=big&&actor!==0&&winner===1-actor;if(tears){tears.visible=mood==='sad'||mood==='trailing';tears.children.forEach((t,i)=>{t.position.y=.43-(reduced?0:((now*.00065+i*.43)%1)*.13)})}if(smile)smile.visible=mood==='celebrate'||mood==='leading'||mood==='hit';status.props={heldPen:!!heldPen?.visible,brokenPen:!!brokenPen?.visible,tears:!!tears?.visible,smile:!!smile?.visible};
   if(!status.fitted){let size=fitSize,center=fitCenter;status.bounds={height:size.y,center:center.y};let half=Math.max(1,size.y*1.55);camera.left=-half*.8;camera.right=half*.8;camera.top=half;camera.bottom=-half;camera.position.set(0,center.y+1.5,8);camera.lookAt(0,center.y+1.5,0);camera.updateProjectionMatrix();status.fitted=true}
   status.animationTime=actions[current]?.time||0;if(now-drawn>=33){renderer.render(scene,camera);drawn=now}
  }

@@ -1,5 +1,5 @@
-import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=21';
-import {CFG,COLORS} from './config.js?v=21';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=21';
+import * as T from '../vendor/three.js';import {simplifyPath} from './aiming.js?v=22';
+import {CFG,COLORS} from './config.js?v=22';import {HEADMASTER_ZONE as HZ} from './hypnose.js?v=22';
 export function createScene(canvas){
  const scene=new T.Scene();scene.background=new T.Color(0x162a27);scene.fog=new T.Fog(0x162a27,16,40);
  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio||1,1.5));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.outputColorSpace=T.SRGBColorSpace;
@@ -30,7 +30,7 @@ export function createScene(canvas){
   const plastic=new T.MeshStandardMaterial({color:blue?0x2d75d5:0xe94740,roughness:.25,metalness:.08});
   const cap=material(blue?0x174899:0xa42328,.27,.05),metal=material(0xc7cdd0,.18,.8),ink=material(blue?0x193254:0x742727,.52),shine=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.55,depthWrite:false});
   // Separate halves rotate around the middle to match the rigid compound body.
-  g.userData.plastic=plastic;const left=new T.Group(),right=new T.Group();g.add(left,right);g.userData.halves=[left,right];
+  g.userData.plastic=plastic;g.userData.tip=metal;g.userData.cap=cap;g.userData.ink=ink;const left=new T.Group(),right=new T.Group();g.add(left,right);g.userData.halves=[left,right];
   function cyl(parent,r1,r2,len,x,m,n=20){let o=new T.Mesh(new T.CylinderGeometry(r1,r2,len,n),m);o.rotation.z=-Math.PI/2;o.position.x=x;o.castShadow=true;parent.add(o);return o}
   cyl(left,.059,.059,.395,-.2025,plastic);cyl(right,.059,.059,.395,.1925,plastic);cyl(left,.065,.065,.23,-.52,cap);cyl(left,.071,.071,.018,-.404,metal);
   cyl(right,.012,.055,.20,.50,metal);cyl(right,.006,.014,.035,.618,ink);cyl(right,.055,.055,.018,.398,cap);
@@ -82,5 +82,6 @@ export function createScene(canvas){
  function project(x,z){camera.updateMatrixWorld();let v=new T.Vector3(x,0,z).project(camera),r=canvas.getBoundingClientRect();return {x:r.left+(v.x+1)*r.width/2,y:r.top+(1-v.y)*r.height/2}}
  function guideState(){return {reticleVisible:targetMarker.visible,focusVisible:focusRing.visible,guideObjects:guide.children.length,whiteLine:!!guide.userData.whiteLine,redLine:!!guide.userData.redLine,opponentEnd:guide.userData.opponentEnd,opponentPrevious:guide.userData.opponentPrevious}}
  function setPenColor(color){pens[0].userData.plastic.color.set(color)}
- return {renderer,scene,camera,point,render,setPenColor,setPrediction,flash,setTarget,setFocus,orbit,zoom,resetView,getView,settleView,project,guideState};
+ function setPenStyle(style){let d=pens[0].userData;d.plastic.transparent=style.finish==='transparent';d.plastic.opacity=style.finish==='transparent'?.52:1;d.plastic.depthWrite=style.finish!=='transparent';d.plastic.needsUpdate=true;d.tip.color.set(style.tip==='dark'?'#515965':'#c7cdd0');d.cap.color.set(style.grip==='sport'?'#f3c455':'#174899');d.ink.color.set(style.pattern==='stripe'?'#f6dc78':'#193254')}
+ return {renderer,scene,camera,point,render,setPenColor,setPenStyle,setPrediction,flash,setTarget,setFocus,orbit,zoom,resetView,getView,settleView,project,guideState};
 }
