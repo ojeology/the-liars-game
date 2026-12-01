@@ -1,5 +1,5 @@
 // After a non-eliminating shot, the turn alternates; change turnRule to 'retain'.
-import {CFG} from './config.js?v=23';
+import {CFG} from './config.js?v=24';
 export class Match{
  constructor(random=Math.random){this.random=random;this.reset()}
  reset(){this.scores=[0,0];this.round=1;this.starter=this.random()<.5?0:1;this.striker=this.starter;this.phase='placement';this.winner=null;this.draw=false;}
