@@ -12,3 +12,6 @@ The character is the existing Quaternius Casual Male GLB already used by Biro Fl
 
 ## Tests
 `node measuring-rescue/test-logic.mjs` explores reachable jug states. Browser tests require Playwright and run with `NODE_PATH=/path/to/node_modules node measuring-rescue/test-browser.cjs` with the server running. They include a full real-duration failure and retry. Screens are emulated; real iOS/Android hardware is not yet tested.
+
+## Visual update
+The chamber background is an original AI-generated illustration, with animated door, water and the original skinned character rendered over it. The jug water, flowing transfer path, distress expression, and escape movement are visual feedback; the measuring logic is unchanged. The backdrop is illustrative, not a fully 3D room, and the escape and facial expression are stylized additions rather than bespoke skeletal rescue animation.
