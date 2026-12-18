@@ -1,0 +1,22 @@
+'use strict';
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox','--autoplay-policy=no-user-gesture-required']});
+ const url=process.env.PERFECT_URL||'http://127.0.0.1:8320/perfect-drop/';
+ const page=await browser.newPage({viewport:{width:1280,height:800}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.addInitScript(()=>localStorage.setItem('perfect-drop.progress.v3',JSON.stringify({version:3,entered:true,muted:false,seen:true,stars:{1:3,2:3,3:3,4:3,5:3,6:3,7:3,8:3,9:3},best:{},completed:[1,2,3,4,5,6,7,8,9],daily:{},attempts:0,wins:0,streak:0,lastDaily:null})));
+ await page.goto(url);await page.locator('.levelNode').nth(3).click();await page.click('#levelIntroGo');
+ await page.waitForFunction(()=>perfectDropDebug.getState().advanced.tick>=Math.round(6.35*240),null,{timeout:15000});await page.locator('canvas').click({position:{x:20,y:300}});
+ await page.waitForFunction(()=>perfectDropDebug.getState().phase==='result',null,{timeout:15000});let state=await page.evaluate(()=>perfectDropDebug.getState());assert.equal(state.outcome,'protected');assert(state.advanced.events.some(e=>e.type==='protected'));console.log('Desktop dove hit triggers failure');
+ await page.click('#resultHome');await page.locator('.levelNode').nth(9).click();await page.click('#levelIntroGo');
+ await page.waitForFunction(()=>perfectDropDebug.getState().advanced.tick>=24);
+ // Waste one stone, then solve; this produces two stars, and a later best must not overwrite three.
+ await page.locator('canvas').click({position:{x:20,y:300}});
+ for(const t of [2.2,4.2]){await page.waitForFunction(target=>perfectDropDebug.getState().advanced.tick>=target,Math.round(t*240));await page.locator('canvas').click({position:{x:20,y:300}});await page.waitForFunction(()=>['waiting','settling','result'].includes(perfectDropDebug.getState().phase),null,{timeout:15000})}
+ await page.waitForFunction(()=>perfectDropDebug.getState().phase==='result',null,{timeout:15000});state=await page.evaluate(()=>perfectDropDebug.getState());assert.equal(state.outcome,'win');assert.equal(state.save.stars[10],2);assert.equal(state.save.best[10],3);console.log('Desktop 3-stone boss win awards 2 stars; measured fps',state.fps);
+ await page.click('#retry');for(const t of [1.92,3.92]){await page.waitForFunction(n=>perfectDropDebug.getState().advanced.tick>=n,Math.round(t*240));await page.locator('canvas').click({position:{x:20,y:300}});await page.waitForFunction(()=>['waiting','settling','result'].includes(perfectDropDebug.getState().phase),null,{timeout:15000})}await page.waitForFunction(()=>perfectDropDebug.getState().phase==='result',null,{timeout:15000});state=await page.evaluate(()=>perfectDropDebug.getState());assert.equal(state.outcome,'win');assert.equal(state.save.stars[10],3);assert.equal(state.save.best[10],2);
+ await page.click('#retry');await page.waitForFunction(()=>perfectDropDebug.getState().advanced.tick>=24);await page.locator('canvas').click({position:{x:20,y:300}});for(const t of [2.2,4.2]){await page.waitForFunction(n=>perfectDropDebug.getState().advanced.tick>=n,Math.round(t*240));await page.locator('canvas').click({position:{x:20,y:300}});await page.waitForFunction(()=>['waiting','settling','result'].includes(perfectDropDebug.getState().phase),null,{timeout:15000})}await page.waitForFunction(()=>perfectDropDebug.getState().phase==='result',null,{timeout:15000});state=await page.evaluate(()=>perfectDropDebug.getState());assert.equal(state.outcome,'win');assert.equal(state.save.stars[10],3);assert.equal(state.save.best[10],2);console.log('Best stars and fewest stones persist after a worse win');
+ assert.deepEqual(errors,[]);await page.close();
+ const blocked=await browser.newPage({viewport:{width:360,height:640},isMobile:true,hasTouch:true});let e=[];blocked.on('pageerror',x=>e.push(x.message));await blocked.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw Error('blocked')}}));await blocked.goto(url);await blocked.tap('#startAudio');await blocked.evaluate(()=>{save.stars[1]=3;refreshHome()});await blocked.locator('.levelNode').nth(1).tap();await blocked.tap('#levelIntroGo');await blocked.locator('canvas').tap({position:{x:20,y:300}});await blocked.waitForTimeout(1500);assert.deepEqual(e,[]);console.log('Blocked localStorage: advanced level starts and runs without exceptions');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});
