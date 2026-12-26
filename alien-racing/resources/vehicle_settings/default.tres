@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="VehicleSettings" load_steps=2 format=3]
+[ext_resource type="Script" path="res://scripts/vehicle/vehicle_settings.gd" id="1"]
+[resource]
+script = ExtResource("1")
+maximum_speed = 22.0
+acceleration = 8.0
+braking_strength = 21.0
+steering_strength = 1.8
+steering_response = 7.0
+normal_grip = 8.0
+drift_grip = 2.3
+drift_minimum_speed = 5.0
+air_control = 0.25
+stuck_seconds = 4.0

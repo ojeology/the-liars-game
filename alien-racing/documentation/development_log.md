@@ -21,3 +21,11 @@ Physical trap construction; a foot-running alien; additional species and planets
 ### Next gate
 
 Install and open this APK on the developer's Android phone, check landscape and the tap counter, and report the result. Only then proceed to the grey-box driving prototype after feedback.
+
+## Stage 1 — browser grey-box driving test
+
+At the developer's request, the next test is a Godot 4.4.1 single-threaded web export. The minimal vehicle, driving controls, track mesh and barriers are generated in code. Handling parameters are centralized in a resource. The Android Stage 0 APK remains unchanged; no Stage 1 Android APK was generated for this web-focused test.
+
+Headless tests exercised acceleration, simulated simultaneous steering and drift, independent release, braking and fall recovery. Raycasts sampled both boundaries at 20 positions. A test-only steering heuristic completed the loop without recovery. Chromium with software WebGL was exercised at desktop and emulated landscape-mobile sizes; this is not a physical-device performance test or a judgement of handling quality. Actual Android-browser controls, 30 FPS performance, compatibility and driving feel still need the developer's feedback.
+
+The circuit is a Stage 1 test loop only. Checkpoints, lap timing, a final alien character/kart, final scenery, nitro and audio have not been implemented. Do not proceed to the next stage without feedback.

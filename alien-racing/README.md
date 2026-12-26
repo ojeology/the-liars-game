@@ -1,24 +1,32 @@
-# Alien Racing — Stage 0
+# Alien Racing — Stage 1 web driving test
 
-This is an Android build and touch-validation project, **not a playable racing game**. Stage 1 has not begun. The test screen should open in landscape and has one tap counter.
+This is an early **grey-box prototype**, not the finished racing game. It has a placeholder kart on a wide closed test course, automatic acceleration, steering, braking, controlled drift, barriers, a following camera and recovery. There are no laps, alien character, final art, nitro, opponents or sound yet. Those belong to later development gates.
 
-## Download and test
+## Play in a browser
 
-Download the APK separately (the source archive does not include it). Install `releases/alien-racing-stage0-debug.apk` on an Android phone, allowing your browser or file manager to install this APK if Android prompts you. Open **Alien Racing Build Check**. Check that it opens in landscape, the entire screen is visible, and the counter increases when tapped. Report your phone model, Android version, and any installation or display problems. This debug APK is not a Play Store release.
+Open the published `web/` folder using an HTTP(S) server in a WebGL 2-capable browser. On a phone, turn it sideways. The first download includes approximately 42 MiB of WebAssembly. Tap **TAP TO DRIVE**; hold **LEFT** or **RIGHT** to steer, **DRIFT** with a steering button to slide, and **BRAKE** to slow down. **RECOVER** returns the kart to a nearby safe section; recovery also occurs automatically if stuck or below the track.
 
-## Rebuild
+On desktop: left/right arrows or A/D steer, down arrow or S brakes, Shift or Space drifts, and R recovers. Press Enter to start. The browser build is single-threaded and uses Godot's Compatibility renderer; no cross-origin isolation service worker is needed.
 
-Use Godot **4.4.1 stable** with matching Android export templates, OpenJDK **17**, and the Android SDK. For Godot 4.4's documented setup, install platform-tools, build-tools 34.0.0, Android platform 34, and Android command-line tools; the documented full SDK setup also includes CMake 3.10.2.4988404 and NDK 23.2.8568313. The supplied preset uses the prebuilt APK template rather than a Gradle/custom build. In Godot Editor Settings set the Java SDK path, Android SDK path, and a local Android debug keystore. Do not commit keystores. Import the project once, then:
+## Android Stage 0
+
+`releases/alien-racing-stage0-debug.apk` remains the earlier **build-validation screen**, not this driving prototype. Its installation and touch behavior have not been verified on a physical device. The Stage 1 request was for a web build; no Stage 1 APK is included.
+
+## Source and export
+
+Use Godot **4.4.1 stable** with matching export templates. Import the project first. To export the web build:
 
 ```sh
-export JAVA_HOME=/path/to/jdk-17
-export PATH="$JAVA_HOME/bin:$PATH"
 godot --headless --path . --editor --quit
-godot --headless --path . --export-debug "Android Debug" releases/alien-racing-stage0-debug.apk
+godot --headless --path . --export-release "Web" web/index.html
 ```
 
-The package ID `org.example.alienracing` is a placeholder and must be chosen permanently before a public release. A locally generated debug signing key is used; if the key changes, Android may require uninstalling an older build before installing the new one. Keep a development signing key outside version control if repeat updates are needed.
+Serve the files over HTTP; opening `index.html` directly from disk is not supported. A test build can be served with `python3 -m http.server --directory web 8000`. The full source archive is distributed separately from the web output and the Stage 0 APK.
 
-## Gate status
+The Android debug preset is retained. It requires OpenJDK 17, Android SDK build-tools 34.0.0, platform 34, platform-tools, Godot's matching Android export templates and a local debug keystore. Put `$JAVA_HOME/bin` first on `PATH`. Never commit signing keys. The package ID `org.example.alienracing` is a placeholder. A new signing key may require uninstalling an older debug build.
 
-APK generation and device test status are recorded in `documentation/development_log.md`. Stage 1 requires Android export to work and developer feedback on the Stage 0 build. No physical device, frame-rate, or gameplay claim should be inferred from an APK export alone.
+## Tests and limitations
+
+`tests/test_driving.gd` checks the start gate, acceleration, multi-touch steering/drift, braking and recovery using synthetic inputs. `tests/test_track.gd` samples barrier collisions, and `tests/test_route.gd` drives a test-only steering heuristic around the loop. `tests/test_web.cjs` uses Playwright for browser testing; Playwright is not a game dependency. These do not substitute for a physical Android phone or a human handling review. On-device FPS, touch feel, battery and long-session stability remain unverified.
+
+The next step is your feedback on how this prototype steers and drifts. Later development remains gated; see `documentation/development_log.md`.

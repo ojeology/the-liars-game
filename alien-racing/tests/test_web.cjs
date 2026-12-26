@@ -1,0 +1,33 @@
+'use strict';
+// Playwright is test-only; it is not a game dependency. Uses software WebGL.
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+const url=process.env.ALIEN_URL||'http://127.0.0.1:8334/';
+(async()=>{
+ const browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+ let page=await browser.newPage({viewport:{width:1100,height:650}}),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));await page.goto(url);
+ await page.waitForFunction(()=>window.AlienRacingTelemetry,{timeout:90000});
+ let first=await page.evaluate(()=>window.AlienRacingTelemetry);assert.equal(first.started,false);assert.equal(first.speed,0);
+ const box=await page.locator('canvas').boundingBox();const at=(x,y)=>({x:box.x+box.width*x/1280,y:box.y+box.height*y/720});
+ let start=at(640,428);await page.mouse.click(start.x,start.y);await page.waitForFunction(()=>window.AlienRacingTelemetry?.started);
+ await page.waitForFunction(()=>window.AlienRacingTelemetry?.speed>5,null,{timeout:20000});
+ await page.keyboard.down('ArrowRight');await page.keyboard.down('Shift');
+ await page.waitForFunction(()=>window.AlienRacingTelemetry?.steering>.5&&window.AlienRacingTelemetry?.drifting,null,{timeout:10000});
+ await page.keyboard.up('ArrowRight');await page.keyboard.up('Shift');await page.keyboard.down('ArrowDown');
+ await page.waitForFunction(()=>window.AlienRacingTelemetry?.speed<3,null,{timeout:10000});await page.keyboard.up('ArrowDown');
+ let before=await page.evaluate(()=>window.AlienRacingTelemetry.recoveries);await page.keyboard.press('r');await page.waitForFunction(n=>window.AlienRacingTelemetry.recoveries>n,before);
+ assert.deepEqual(errors,[]);console.log('Desktop: start, automatic acceleration, keyboard steering + drift, braking and recovery passed.');await page.close();
+ page=await browser.newPage({viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(url);await page.waitForFunction(()=>window.AlienRacingTelemetry,{timeout:90000});
+ const b=await page.locator('canvas').boundingBox();const pt=(x,y)=>({x:b.x+b.width*x/1280,y:b.y+b.height*y/720});
+ const begin=pt(640,428);await page.touchscreen.tap(begin.x,begin.y);await page.waitForFunction(()=>window.AlienRacingTelemetry?.started);await page.waitForFunction(()=>window.AlienRacingTelemetry?.speed>5,null,{timeout:20000});
+ const cdp=await page.context().newCDPSession(page);const r=pt(279,637),d=pt(1001,637);
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...r,id:1}]});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...r,id:1},{...d,id:2}]});
+ await page.waitForFunction(()=>window.AlienRacingTelemetry?.steering>.5&&window.AlienRacingTelemetry?.drifting,null,{timeout:10000});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[{...d,id:2}]});
+ await page.waitForFunction(()=>window.AlienRacingTelemetry?.steering>.5&&!window.AlienRacingTelemetry?.drifting,null,{timeout:10000});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ if(process.env.ALIEN_SCREENSHOT)await page.screenshot({path:process.env.ALIEN_SCREENSHOT});assert.deepEqual(errors,[]);
+ console.log('Mobile viewport: touch start, two-finger steering + drift, independent release passed.');
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});
