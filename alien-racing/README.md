@@ -1,6 +1,6 @@
-# Alien Racing — Stage 2 web circuit test
+# Alien Racing — Stage 3 character and kart prototype
 
-The three-lap web test builds on the Stage 1 handling. It includes a closed grey-box circuit with varied bends, track barriers and markers, a start/finish line, a countdown, ordered directional checkpoints, lap timing, a locally saved best lap, automatic recovery and restart. The kart and scenery are still placeholders; the original alien character, final art, nitro, opponents and sound are not implemented yet.
+The three-lap web test builds on the Stage 1 handling. It includes a closed grey-box circuit with varied bends, track barriers and markers, a start/finish line, a countdown, ordered directional checkpoints, lap timing, a locally saved best lap, automatic recovery and restart. Meet Pip, an original procedural alien driver with an animated kart, steering, wheels and victory pose, on a colorful alien planet. This is still a prototype, not a polished final level; nitro, opponents and sound are not implemented.
 
 ## Play
 
@@ -25,9 +25,9 @@ python3 tools/finalize_web_export.py
 
 Serve the resulting files over HTTP; opening `index.html` directly from disk is not supported. For local testing use `python3 -m http.server --directory web 8000`. The source archive excludes the compiled web output and earlier APK.
 
-## Android Stage 0
+## Android builds
 
-`releases/alien-racing-stage0-debug.apk` remains the earlier **build-validation screen**, not this driving prototype. Its installation and touch behavior have not been verified on a physical device. The current delivery is web-first; no Stage 2 Android APK was generated.
+`releases/alien-racing-stage0-debug.apk` remains the earlier **build-validation screen**, not this driving prototype. Its installation and touch behavior have not been verified on a physical device. `releases/alien-racing-stage3-debug.apk` is the current prototype, debug signed and export-verified, but not installed or played on a physical device. No Stage 1 or Stage 2 APK was generated.
 
 The Android debug preset is retained. It requires OpenJDK 17, Android SDK build-tools 34.0.0, platform 34, platform-tools, Godot's matching Android export templates and a local debug keystore. Put `$JAVA_HOME/bin` first on `PATH`. Never commit signing keys. The package ID `org.example.alienracing` is a placeholder. A new signing key may require uninstalling an older debug build.
 
@@ -35,4 +35,4 @@ The Android debug preset is retained. It requires OpenJDK 17, Android SDK build-
 
 Headless tests exercise controls, sampled barriers, directional checkpoint ordering, reverse/skip/recovery rejection, three laps, best-lap persistence and restart. Browser automation drives three laps with a test-only steering heuristic and verifies best-lap reload; Playwright is test-only, not a game dependency. Browser mobile-viewport testing is not a physical Android test. Phone FPS, long-session stability and human handling feedback remain unverified.
 
-Further character, visual and nitro work is gated on developer feedback; see `documentation/development_log.md`.
+Further gameplay and polish work is gated on developer feedback; see `documentation/development_log.md`.

@@ -132,9 +132,10 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	var font := ThemeDB.fallback_font
+	draw_style_box(normal_style, Rect2(14, 10, 655, 72))
 	var status := "ALIEN RACING  ·  THREE LAP TEST"
 	if race:
-		status = "LAP %d / 3    TIME %s" % [race.current_lap, _format_time(race.total_time)]
+		status = "LAP %d / 3    TIME %s    %d KM/H" % [race.current_lap, _format_time(race.total_time), roundi(Vector2(kart.velocity.x, kart.velocity.z).length() * 3.6) if kart else 0]
 	draw_string(font, Vector2(25, 39), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
 	var secondary := "PREV --:--.--    BEST --:--.--"
 	if race:
@@ -151,8 +152,23 @@ func _draw() -> void:
 	if not started:
 		var screen := get_viewport_rect().size
 		draw_rect(Rect2(Vector2.ZERO, screen), Color(0.02, 0.07, 0.11, 0.73))
+		# A friendly front-facing portrait complements Pip's actual 3D driver model.
+		var face := Vector2(screen.x * 0.5, screen.y * 0.17)
+		draw_circle(face, 59.0, Color("403c68"))
+		draw_line(face + Vector2(-20, -33), face + Vector2(-27, -58), Color("75d7ca"), 6.0, true)
+		draw_line(face + Vector2(20, -33), face + Vector2(27, -58), Color("75d7ca"), 6.0, true)
+		draw_circle(face + Vector2(-27, -60), 7.0, Color("f7b263"))
+		draw_circle(face + Vector2(27, -60), 7.0, Color("f7b263"))
+		draw_circle(face + Vector2(-43, -3), 16.0, Color("48ada9"))
+		draw_circle(face + Vector2(43, -3), 16.0, Color("48ada9"))
+		draw_circle(face, 43.0, Color("76d8cb"))
+		for side in [-1.0, 1.0]:
+			draw_circle(face + Vector2(side * 20.0, -4), 13.0, Color("fff6de"))
+			draw_circle(face + Vector2(side * 20.0, -3), 6.0, Color("243b54"))
+			draw_circle(face + Vector2(side * 18.0, -6), 2.2, Color.WHITE)
+		draw_arc(face + Vector2(0, 10), 13.0, 0.15, PI - 0.15, 20, Color("356e77"), 3.0, true)
 		draw_string(font, Vector2(0, screen.y * 0.35), "ALIEN RACING", HORIZONTAL_ALIGNMENT_CENTER, screen.x, 52, Color.WHITE)
-		draw_string(font, Vector2(0, screen.y * 0.43), "THREE-LAP CIRCUIT TEST", HORIZONTAL_ALIGNMENT_CENTER, screen.x, 23, Color("c1e6d8"))
+		draw_string(font, Vector2(0, screen.y * 0.43), "MEET PIP  ·  THREE-LAP TEST", HORIZONTAL_ALIGNMENT_CENTER, screen.x, 23, Color("c1e6d8"))
 		draw_style_box(start_style, start_rect)
 		draw_string(font, start_rect.position + Vector2(0, 50), "TAP TO DRIVE", HORIZONTAL_ALIGNMENT_CENTER, start_rect.size.x, 26, Color("17363c"))
 

@@ -1,5 +1,6 @@
 extends Node3D
-## Stage 1 test course: wide closed loop, deliberately simple collision geometry.
+## Wide closed circuit; art is separate and collision geometry stays simple.
+const PlanetScript = preload("res://scripts/visuals/alien_planet.gd")
 const COUNT := 80
 const HALF_WIDTH := 8.0
 var points: Array[Vector3] = []
@@ -11,8 +12,11 @@ func _ready() -> void:
 	_build_ground()
 	_build_road()
 	_build_barriers()
-	_build_landmarks()
 	_build_lighting()
+	var planet := Node3D.new()
+	planet.set_script(PlanetScript)
+	planet.track = self
+	add_child(planet)
 
 func _material(color: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -38,7 +42,7 @@ func _build_ground() -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(450.0, 1.0, 450.0)
 	visual.mesh = mesh
-	visual.material_override = _material(Color("7d967a"))
+	visual.material_override = _material(Color("a88da9"))
 	visual.position.y = -0.56
 	add_child(visual)
 
@@ -71,10 +75,10 @@ func _ring_mesh(inner: float, outer: float, color: Color, y: float, dashed: bool
 	add_child(visual)
 
 func _build_road() -> void:
-	_ring_mesh(-HALF_WIDTH, HALF_WIDTH, Color("515b67"), 0.0)
-	_ring_mesh(-HALF_WIDTH + 0.45, -HALF_WIDTH + 0.7, Color("dce3d4"), 0.025)
-	_ring_mesh(HALF_WIDTH - 0.7, HALF_WIDTH - 0.45, Color("dce3d4"), 0.025)
-	_ring_mesh(-0.09, 0.09, Color("d9c976"), 0.03, true)
+	_ring_mesh(-HALF_WIDTH, HALF_WIDTH, Color("364363"), 0.0)
+	_ring_mesh(-HALF_WIDTH + 0.45, -HALF_WIDTH + 0.7, Color("8bded5"), 0.025)
+	_ring_mesh(HALF_WIDTH - 0.7, HALF_WIDTH - 0.45, Color("8bded5"), 0.025)
+	_ring_mesh(-0.09, 0.09, Color("f5c67e"), 0.03, true)
 	# Checkerboard start/finish line, perpendicular to the local road direction.
 	var direction: Vector3 = (points[1] - points[COUNT - 1]).normalized()
 	var normal := _normal_at(0)
@@ -92,40 +96,46 @@ func _build_road() -> void:
 			add_child(tile)
 
 func _build_barriers() -> void:
-	var barrier_material := _material(Color("b8b7ad"))
+	# Share visual meshes across the whole circuit; physics boxes are unchanged.
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = mesh
+	multi.instance_count = COUNT * 2
+	var stripe := MultiMesh.new()
+	stripe.transform_format = MultiMesh.TRANSFORM_3D
+	stripe.mesh = mesh
+	stripe.instance_count = COUNT * 2
+	var instance := 0
 	for side in [-1.0, 1.0]:
 		for i in COUNT:
 			var j := (i + 1) % COUNT
 			var a: Vector3 = points[i] + _normal_at(i) * (HALF_WIDTH + 0.35) * side
 			var b: Vector3 = points[j] + _normal_at(j) * (HALF_WIDTH + 0.35) * side
-			var distance: float = a.distance_to(b)
+			var length: float = a.distance_to(b) + 0.25
+			var angle := atan2(b.x - a.x, b.z - a.z)
+			var middle := (a + b) * 0.5
 			var body := StaticBody3D.new()
-			body.position = (a + b) * 0.5 + Vector3.UP * 0.65
-			body.rotation.y = atan2(b.x - a.x, b.z - a.z)
+			body.position = middle + Vector3.UP * 0.65
+			body.rotation.y = angle
 			var shape := CollisionShape3D.new()
 			var box := BoxShape3D.new()
-			box.size = Vector3(0.65, 1.3, distance + 0.25)
+			box.size = Vector3(0.65, 1.3, length)
 			shape.shape = box
 			body.add_child(shape)
-			var visual := MeshInstance3D.new()
-			var mesh := BoxMesh.new()
-			mesh.size = box.size
-			visual.mesh = mesh
-			visual.material_override = barrier_material
-			body.add_child(visual)
 			add_child(body)
-
-func _build_landmarks() -> void:
-	var colors := [Color("e4a55f"), Color("83c9c2"), Color("d6bc70"), Color("b4abd5")]
-	for n in 4:
-		var i: int = n * COUNT / 4
-		var marker := MeshInstance3D.new()
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(2.0, 5.0 + n, 2.0)
-		marker.mesh = mesh
-		marker.material_override = _material(colors[n])
-		marker.position = points[i] + _normal_at(i) * (HALF_WIDTH + 4.0) + Vector3.UP * (2.5 + n * 0.5)
-		add_child(marker)
+			multi.set_instance_transform(instance, Transform3D(Basis(Vector3.UP, angle) * Basis.from_scale(box.size), body.position))
+			stripe.set_instance_transform(instance, Transform3D(Basis(Vector3.UP, angle) * Basis.from_scale(Vector3(0.68, 0.13, length)), middle + Vector3.UP * 1.27))
+			instance += 1
+	var visible_barriers := MultiMeshInstance3D.new()
+	visible_barriers.multimesh = multi
+	visible_barriers.material_override = _material(Color("62547d"))
+	add_child(visible_barriers)
+	var visible_stripes := MultiMeshInstance3D.new()
+	visible_stripes.multimesh = stripe
+	visible_stripes.material_override = _material(Color("f7b18d"))
+	add_child(visible_stripes)
 
 func crossed_checkpoint(index: int, from: Vector3, to: Vector3) -> bool:
 	var center: Vector3 = points[index]
@@ -146,11 +156,18 @@ func _build_lighting() -> void:
 	add_child(light)
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("9dcad0")
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var atmosphere := ProceduralSkyMaterial.new()
+	atmosphere.sky_top_color = Color("667bb3")
+	atmosphere.sky_horizon_color = Color("f3bac5")
+	atmosphere.ground_bottom_color = Color("806b91")
+	atmosphere.ground_horizon_color = Color("f3bac5")
+	sky.sky_material = atmosphere
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("c5dfda")
-	env.ambient_light_energy = 0.75
+	env.ambient_light_color = Color("e2e5ff")
+	env.ambient_light_energy = 0.85
 	world.environment = env
 	add_child(world)
 

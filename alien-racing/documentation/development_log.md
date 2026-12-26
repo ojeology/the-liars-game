@@ -37,3 +37,10 @@ The developer approved upgrading the web prototype. Kept the established handlin
 Headless tests checked forward checkpoint order, reverse and skipped finish rejection, recovery teleport rejection, countdown, all three laps, best-time reload and restart. A separate test-only steering heuristic drove the entire race without recovery. Chromium automation also completed three laps, restarted from the result screen and reloaded the saved best lap; desktop and emulated mobile-viewport tests covered driving controls. These are not physical-device tests or a human evaluation of driving quality.
 
 The earlier Stage 0 Android APK remains unchanged. This delivery is the web build; no new Android APK was generated. Final alien character and kart art, final environment, nitro, audio, opponents and on-device performance validation remain for later stages and feedback.
+
+
+## Stage 3 — Pip and the alien planet
+
+Introduced an original procedurally built alien driver, kart with animated wheels and steering, driver lean and victory pose, planet scenery, speed display and closer camera. Existing driving and three-lap race mechanics retained; nitro, opponents and sound are not included.
+
+Six Godot headless tests and desktop/mobile-viewport browser automation passed; browser automation completed all three laps and checked restart and best-lap persistence. An Android debug APK was exported and its signature verified, but was not installed or tested on physical hardware. No physical Android FPS measurement is available. Automated Chromium software rendering ran slowly in a mobile viewport; this is not a measurement of real-phone performance. Await developer review before further stages.

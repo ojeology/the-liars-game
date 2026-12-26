@@ -39,8 +39,8 @@ func _ready() -> void:
 	camera.kart = kart
 	add_child(camera)
 	var forward := -kart.global_transform.basis.z
-	camera.global_position = kart.global_position - forward * 9.0 + Vector3.UP * 5.6
-	camera.look_at(kart.global_position + forward * 7.0, Vector3.UP)
+	camera.global_position = kart.global_position - forward * 6.8 + Vector3.UP * 4.3
+	camera.look_at(kart.global_position + forward * 6.5 + Vector3.UP * 0.65, Vector3.UP)
 
 func _physics_process(delta: float) -> void:
 	if not kart or not controls or not race:

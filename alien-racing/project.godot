@@ -2,10 +2,10 @@
 config_version=5
 
 [application]
-config/name="Alien Racing — Three-Lap Test"
-config/description="Stage 2 three-lap racing circuit test"
+config/name="Alien Racing — Pip and Kart Test"
+config/description="Stage 3 character and kart visual test"
 config/icon="res://assets/icon.svg"
-config/version="0.2.0"
+config/version="0.3.0"
 run/main_scene="res://scenes/track/greybox.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 

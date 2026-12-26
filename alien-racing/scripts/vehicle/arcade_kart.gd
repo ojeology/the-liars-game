@@ -1,5 +1,7 @@
 extends CharacterBody3D
 ## Force-limited horizontal velocity and tunable grip, rather than rigid-body realism.
+const VisualScript = preload("res://scripts/visuals/kart_visual.gd")
+var visual: Node3D
 var settings: VehicleSettings
 var touch_controls: Control
 var track: Node3D
@@ -17,26 +19,10 @@ func _ready() -> void:
 	box.size = Vector3(1.5, 0.8, 2.4)
 	shape.shape = box
 	add_child(shape)
-	_build_placeholder()
-
-func _build_placeholder() -> void:
-	_part(Vector3(1.6, 0.45, 2.5), Vector3(0, 0, 0), Color("dc824e"))
-	_part(Vector3(1.05, 0.5, 1.1), Vector3(0, 0.48, 0.1), Color("546b79"))
-	for x in [-0.9, 0.9]:
-		for z in [-0.85, 0.85]:
-			_part(Vector3(0.42, 0.55, 0.65), Vector3(x, -0.1, z), Color("262d35"))
-
-func _part(size: Vector3, at: Vector3, color: Color) -> void:
-	var part := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	part.mesh = box
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.8
-	part.material_override = material
-	part.position = at
-	add_child(part)
+	visual = Node3D.new()
+	visual.set_script(VisualScript)
+	visual.kart = self
+	add_child(visual)
 
 func _physics_process(delta: float) -> void:
 	if not settings or not touch_controls or not track or not race:
