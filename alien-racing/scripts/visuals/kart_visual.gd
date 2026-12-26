@@ -88,6 +88,11 @@ func _build_kart() -> void:
 	_sphere(self, Vector3(0, 0.34, -0.99), Vector3(0.40, 0.09, 0.27), "teal")
 	_sphere(self, Vector3(0, 0.24, 0.38), Vector3(0.70, 0.13, 0.68), "trim")
 	_sphere(self, Vector3(0, 0.33, 0.30), Vector3(0.58, 0.11, 0.55), "dark")
+	# Layered rear bumper, fins and tail lamps give the kart a recognizable silhouette.
+	_box(self, Vector3(0, 0.10, 1.22), Vector3(1.42, 0.16, 0.18), "trim")
+	for side in [-1.0, 1.0]:
+		_sphere(self, Vector3(side * 0.53, 0.28, 1.15), Vector3(0.14, 0.09, 0.05), "glow")
+		_box(self, Vector3(side * 0.61, 0.44, 0.83), Vector3(0.09, 0.31, 0.39), "hull")
 	_box(self, Vector3(0, 0.35, 1.06), Vector3(1.42, 0.15, 0.27), "teal")
 	_box(self, Vector3(-0.61, 0.43, 1.10), Vector3(0.12, 0.31, 0.35), "deck")
 	_box(self, Vector3(0.61, 0.43, 1.10), Vector3(0.12, 0.31, 0.35), "deck")
@@ -120,6 +125,9 @@ func _build_driver() -> void:
 	driver_rig.name = "PipDriver"
 	add_child(driver_rig)
 	_sphere(driver_rig, Vector3(0, 0.67, 0.22), Vector3(0.36, 0.40, 0.27), "suit")
+	# Backpack and racing stripe distinguish Pip from the seat at chase distance.
+	_box(driver_rig, Vector3(0, 0.78, 0.42), Vector3(0.42, 0.48, 0.13), "dark")
+	_box(driver_rig, Vector3(0, 0.80, 0.50), Vector3(0.12, 0.30, 0.04), "teal")
 	_sphere(driver_rig, Vector3(0, 0.78, 0.42), Vector3(0.24, 0.28, 0.06), "trim")
 	_sphere(driver_rig, Vector3(0, 1.29, 0.16), Vector3(0.48, 0.36, 0.31), "skin")
 	# Fins and two side-mounted eyes remain readable from a rear chase camera.
@@ -167,6 +175,8 @@ func _process(delta: float) -> void:
 	for pivot in front_pivots:
 		pivot.rotation.y = lerpf(pivot.rotation.y, -kart.steering * 0.42, minf(1.0, delta * 8.0))
 	var lean: float = -kart.steering * (0.18 if kart.drifting else 0.08)
+	if kart.obstacle_reaction > 0.0:
+		lean += sin(time * 22.0) * 0.16 * kart.obstacle_reaction / 0.65
 	driver_rig.rotation.z = lerpf(driver_rig.rotation.z, lean, minf(1.0, delta * 5.0))
 	driver_rig.position.y = sin(time * 2.8) * 0.015
 	steering_wheel.rotation.z = -kart.steering * 0.55

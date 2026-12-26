@@ -141,6 +141,8 @@ func _draw() -> void:
 	if race:
 		secondary = "LAP %s    PREV %s    BEST %s" % [_format_time(race.lap_time), _format_time(race.previous_lap), _format_time(race.best_lap)]
 	draw_string(font, Vector2(25, 67), secondary, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color("edf4e7"))
+	if kart and kart.obstacle_reaction > 0.0:
+		draw_string(font, Vector2(0, 120), "CRYSTAL HIT!", HORIZONTAL_ALIGNMENT_CENTER, get_viewport_rect().size.x, 28, Color("ffd184"))
 	for key in ["left", "right", "drift", "brake", "recover", "restart"]:
 		var r: Rect2 = buttons.get(key, Rect2())
 		var active := _held(key)
@@ -168,7 +170,7 @@ func _draw() -> void:
 			draw_circle(face + Vector2(side * 18.0, -6), 2.2, Color.WHITE)
 		draw_arc(face + Vector2(0, 10), 13.0, 0.15, PI - 0.15, 20, Color("356e77"), 3.0, true)
 		draw_string(font, Vector2(0, screen.y * 0.35), "ALIEN RACING", HORIZONTAL_ALIGNMENT_CENTER, screen.x, 52, Color.WHITE)
-		draw_string(font, Vector2(0, screen.y * 0.43), "MEET PIP  ·  THREE-LAP TEST", HORIZONTAL_ALIGNMENT_CENTER, screen.x, 23, Color("c1e6d8"))
+		draw_string(font, Vector2(0, screen.y * 0.43), "DODGE THE CRYSTALS  ·  THREE LAPS", HORIZONTAL_ALIGNMENT_CENTER, screen.x, 23, Color("c1e6d8"))
 		draw_style_box(start_style, start_rect)
 		draw_string(font, start_rect.position + Vector2(0, 50), "TAP TO DRIVE", HORIZONTAL_ALIGNMENT_CENTER, start_rect.size.x, 26, Color("17363c"))
 

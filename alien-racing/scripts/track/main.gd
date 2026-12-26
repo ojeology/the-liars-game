@@ -1,4 +1,5 @@
 extends Node3D
+const ObstaclesScript = preload("res://scripts/track/space_obstacles.gd")
 const TrackScript = preload("res://scripts/track/greybox_track.gd")
 const KartScript = preload("res://scripts/vehicle/arcade_kart.gd")
 const CameraScript = preload("res://scripts/camera/follow_camera.gd")
@@ -8,6 +9,7 @@ var kart: CharacterBody3D
 var controls: Control
 var track: Node3D
 var race: Node
+var obstacles: Node3D
 var telemetry_timer := 0.0
 
 func _ready() -> void:
@@ -31,6 +33,11 @@ func _ready() -> void:
 	kart.track = track
 	kart.race = race
 	add_child(kart)
+	obstacles = Node3D.new()
+	obstacles.set_script(ObstaclesScript)
+	obstacles.track = track
+	obstacles.kart = kart
+	add_child(obstacles)
 	controls.kart = kart
 	kart.global_position = track.points[0] + Vector3.UP
 	kart.recover()

@@ -13,3 +13,6 @@
 ## Earlier Stage 0 APK
 
 The Stage 0 Android validation app has a single button that increases a touch counter. It contains no kart or racing gameplay.
+
+## Crystal obstacles (Stage 4)
+Five glowing crystals sit on alternating sides of the track. Steer around them. Hitting one reduces your speed briefly and makes Pip react; the kart accelerates again automatically. A short cooldown prevents repeated hits while passing through.

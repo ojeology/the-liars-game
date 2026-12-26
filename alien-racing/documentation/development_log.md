@@ -44,3 +44,10 @@ The earlier Stage 0 Android APK remains unchanged. This delivery is the web buil
 Introduced an original procedurally built alien driver, kart with animated wheels and steering, driver lean and victory pose, planet scenery, speed display and closer camera. Existing driving and three-lap race mechanics retained; nitro, opponents and sound are not included.
 
 Six Godot headless tests and desktop/mobile-viewport browser automation passed; browser automation completed all three laps and checked restart and best-lap persistence. An Android debug APK was exported and its signature verified, but was not installed or tested on physical hardware. No physical Android FPS measurement is available. Automated Chromium software rendering ran slowly in a mobile viewport; this is not a measurement of real-phone performance. Await developer review before further stages.
+
+
+## Stage 4 — character, kart and obstacles
+
+Pip has a racing backpack and an animated wobble on impact; the kart has extra bumper, fins and tail lamps. Five animated crystals alternate across the circuit, leaving room to steer around them. A hit reduces speed and provides a visible message, with a cooldown to prevent rapid repeat hits. Existing controls and race/checkpoint rules are retained.
+
+Seven headless tests passed including obstacle gating, slowdown, cooldown and avoidance; browser automation passed desktop controls, mobile viewport multitouch, three laps, restart and best-lap reload. These checks do not replace a physical-device test. The signed debug APK was exported and signature verified, not installed or tested on an Android phone. No physical FPS measurement. A previous concurrent web test showed intermittent best-lap persistence mismatch and remains a follow-up concern.

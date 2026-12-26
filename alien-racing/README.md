@@ -1,6 +1,6 @@
-# Alien Racing — Stage 3 character and kart prototype
+# Alien Racing — Stage 4 character, kart and obstacles prototype
 
-The three-lap web test builds on the Stage 1 handling. It includes a closed grey-box circuit with varied bends, track barriers and markers, a start/finish line, a countdown, ordered directional checkpoints, lap timing, a locally saved best lap, automatic recovery and restart. Meet Pip, an original procedural alien driver with an animated kart, steering, wheels and victory pose, on a colorful alien planet. This is still a prototype, not a polished final level; nitro, opponents and sound are not implemented.
+The three-lap web test builds on the Stage 1 handling. It includes a closed grey-box circuit with varied bends, track barriers and markers, a start/finish line, a countdown, ordered directional checkpoints, lap timing, a locally saved best lap, automatic recovery and restart. Meet Pip, an original procedural alien driver with an animated kart, steering, wheels and victory pose, on a colorful alien planet. Stage 4 adds kart bumper, fins and lamps, a racing backpack and hit reaction for Pip, and five animated track crystals. Drive around the crystals: a hit temporarily reduces speed, with a short cooldown to prevent rapid repeat hits. This is still a prototype, not a polished final level; nitro, opponents and sound are not implemented.
 
 ## Play
 
@@ -27,12 +27,12 @@ Serve the resulting files over HTTP; opening `index.html` directly from disk is 
 
 ## Android builds
 
-`releases/alien-racing-stage0-debug.apk` remains the earlier **build-validation screen**, not this driving prototype. Its installation and touch behavior have not been verified on a physical device. `releases/alien-racing-stage3-debug.apk` is the current prototype, debug signed and export-verified, but not installed or played on a physical device. No Stage 1 or Stage 2 APK was generated.
+`releases/alien-racing-stage0-debug.apk` remains the earlier **build-validation screen**, not this driving prototype. Its installation and touch behavior have not been verified on a physical device. `releases/alien-racing-stage4-debug.apk` is the current prototype, debug signed and export-verified, but not installed or played on a physical device. The Stage 3 APK remains available. No Stage 1 or Stage 2 APK was generated.
 
 The Android debug preset is retained. It requires OpenJDK 17, Android SDK build-tools 34.0.0, platform 34, platform-tools, Godot's matching Android export templates and a local debug keystore. Put `$JAVA_HOME/bin` first on `PATH`. Never commit signing keys. The package ID `org.example.alienracing` is a placeholder. A new signing key may require uninstalling an older debug build.
 
 ## Tests and limitations
 
-Headless tests exercise controls, sampled barriers, directional checkpoint ordering, reverse/skip/recovery rejection, three laps, best-lap persistence and restart. Browser automation drives three laps with a test-only steering heuristic and verifies best-lap reload; Playwright is test-only, not a game dependency. Browser mobile-viewport testing is not a physical Android test. Phone FPS, long-session stability and human handling feedback remain unverified.
+Headless tests exercise obstacle hit, slowdown and cooldown, controls, sampled barriers, directional checkpoint ordering, reverse/skip/recovery rejection, three laps, best-lap persistence and restart. Browser automation drives three laps with a test-only steering heuristic and verifies best-lap reload; Playwright is test-only, not a game dependency. Browser mobile-viewport testing is not a physical Android test. Phone FPS, long-session stability and human handling feedback remain unverified.
 
 Further gameplay and polish work is gated on developer feedback; see `documentation/development_log.md`.

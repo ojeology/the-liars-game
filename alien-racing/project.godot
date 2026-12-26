@@ -5,7 +5,7 @@ config_version=5
 config/name="Alien Racing — Pip and Kart Test"
 config/description="Stage 3 character and kart visual test"
 config/icon="res://assets/icon.svg"
-config/version="0.3.0"
+config/version="0.4.0"
 run/main_scene="res://scenes/track/greybox.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 

@@ -11,6 +11,7 @@ var steering: float = 0.0
 var drifting: bool = false
 var stuck_time: float = 0.0
 var recovery_count: int = 0
+var obstacle_reaction: float = 0.0
 
 func _ready() -> void:
 	floor_snap_length = 0.5
@@ -34,6 +35,7 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= 28.0 * delta
 		move_and_slide()
 		return
+	obstacle_reaction = maxf(0.0, obstacle_reaction - delta)
 	var wanted: float = touch_controls.steer_value()
 	steering = move_toward(steering, wanted, settings.steering_response * delta)
 	var braking: bool = touch_controls.brake_active()
@@ -64,6 +66,13 @@ func _physics_process(delta: float) -> void:
 		stuck_time = 0.0
 	if global_position.y < -5.0 or stuck_time >= settings.stuck_seconds or touch_controls.consume_recovery():
 		recover()
+
+func hit_obstacle() -> void:
+	# A short, recoverable speed loss rather than a hard stop or teleport.
+	speed_setting *= 0.4
+	velocity.x *= 0.4
+	velocity.z *= 0.4
+	obstacle_reaction = 0.65
 
 func recover() -> void:
 	var safe: Dictionary = track.nearest_safe_position(global_position)
