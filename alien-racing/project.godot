@@ -1,0 +1,21 @@
+; ALIEN RACING — Stage 0 Android export validation.
+config_version=5
+
+[application]
+config/name="Alien Racing — Build Check"
+config/description="Stage 0 Android build and touch validation"
+config/icon="res://assets/icon.svg"
+config/version="0.0.1"
+run/main_scene="res://scenes/main/validation.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/handheld/orientation=4
+window/stretch/mode="canvas_items"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
