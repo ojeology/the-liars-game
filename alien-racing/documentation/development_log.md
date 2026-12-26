@@ -29,3 +29,11 @@ At the developer's request, the next test is a Godot 4.4.1 single-threaded web e
 Headless tests exercised acceleration, simulated simultaneous steering and drift, independent release, braking and fall recovery. Raycasts sampled both boundaries at 20 positions. A test-only steering heuristic completed the loop without recovery. Chromium with software WebGL was exercised at desktop and emulated landscape-mobile sizes; this is not a physical-device performance test or a judgement of handling quality. Actual Android-browser controls, 30 FPS performance, compatibility and driving feel still need the developer's feedback.
 
 The circuit is a Stage 1 test loop only. Checkpoints, lap timing, a final alien character/kart, final scenery, nitro and audio have not been implemented. Do not proceed to the next stage without feedback.
+
+## Stage 2 — three-lap browser circuit
+
+The developer approved upgrading the web prototype. Kept the established handling resource and expanded the circuit with varied bends, a checkered finish and simple wayfinding markers. Added a countdown, ordered directional checkpoints, a three-lap race, current/previous/best lap and total timers, browser-local best-lap saving, a results screen and restart. Recovery teleports are explicitly excluded from checkpoint crossings. Elevation changes are deferred; the track remains flat.
+
+Headless tests checked forward checkpoint order, reverse and skipped finish rejection, recovery teleport rejection, countdown, all three laps, best-time reload and restart. A separate test-only steering heuristic drove the entire race without recovery. Chromium automation also completed three laps, restarted from the result screen and reloaded the saved best lap; desktop and emulated mobile-viewport tests covered driving controls. These are not physical-device tests or a human evaluation of driving quality.
+
+The earlier Stage 0 Android APK remains unchanged. This delivery is the web build; no new Android APK was generated. Final alien character and kart art, final environment, nitro, audio, opponents and on-device performance validation remain for later stages and feedback.

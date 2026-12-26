@@ -13,7 +13,7 @@ func _run() -> void:
 	var last := 0
 	var progress := 0
 	var max_recovery: int = kart.recovery_count
-	for frame in 5000:
+	for frame in 7500:
 		await physics_frame
 		var best := 0
 		var best_distance := INF
@@ -37,9 +37,9 @@ func _run() -> void:
 		else:
 			controls.touches.erase(0)
 		max_recovery = maxi(max_recovery, kart.recovery_count)
-		if progress >= track.COUNT:
-			print("Autopilot completed one circuit in ", frame, " frames; recoveries ", max_recovery - 1)
+		if scene.race.phase == "finished":
+			print("Autopilot completed three timed laps in ", frame, " frames; recoveries ", max_recovery - 1)
 			quit(0 if max_recovery == 1 else 1)
 			return
-	print("Autopilot did not complete the circuit; progress segments: ",progress," recoveries: ",max_recovery-1)
+	print("Autopilot did not finish the race; progress segments: ",progress," recoveries: ",max_recovery-1)
 	quit(1)

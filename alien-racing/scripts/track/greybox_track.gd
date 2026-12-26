@@ -7,10 +7,11 @@ var points: Array[Vector3] = []
 func _ready() -> void:
 	for i in COUNT:
 		var t := TAU * float(i) / COUNT
-		points.append(Vector3(sin(t) * (55.0 + 5.0 * cos(2.0 * t)), 0.0, -cos(t) * (38.0 + 3.0 * sin(t))))
+		points.append(Vector3(sin(t) * (55.0 + 5.0 * cos(2.0 * t)) + 4.0 * sin(3.0 * t), 0.0, -cos(t) * (38.0 + 3.0 * sin(t)) + 3.0 * sin(2.0 * t)))
 	_build_ground()
 	_build_road()
 	_build_barriers()
+	_build_landmarks()
 	_build_lighting()
 
 func _material(color: Color) -> StandardMaterial3D:
@@ -74,14 +75,21 @@ func _build_road() -> void:
 	_ring_mesh(-HALF_WIDTH + 0.45, -HALF_WIDTH + 0.7, Color("dce3d4"), 0.025)
 	_ring_mesh(HALF_WIDTH - 0.7, HALF_WIDTH - 0.45, Color("dce3d4"), 0.025)
 	_ring_mesh(-0.09, 0.09, Color("d9c976"), 0.03, true)
-	# Start marker is a simple visual cue, not a lap counter at this stage.
-	var marker := MeshInstance3D.new()
-	var stripe := BoxMesh.new()
-	stripe.size = Vector3(1.0, 0.035, HALF_WIDTH * 1.9)
-	marker.mesh = stripe
-	marker.material_override = _material(Color("e5e7df"))
-	marker.position = points[0] + Vector3(0, 0.025, 0)
-	add_child(marker)
+	# Checkerboard start/finish line, perpendicular to the local road direction.
+	var direction: Vector3 = (points[1] - points[COUNT - 1]).normalized()
+	var normal := _normal_at(0)
+	var dark := _material(Color("222d36"))
+	var light := _material(Color("f4f4e9"))
+	for row in 2:
+		for column in 12:
+			var tile := MeshInstance3D.new()
+			var mesh := BoxMesh.new()
+			mesh.size = Vector3(0.7, 0.045, HALF_WIDTH * 2.0 / 12.0)
+			tile.mesh = mesh
+			tile.material_override = light if (row + column) % 2 == 0 else dark
+			tile.rotation.y = atan2(-direction.z, direction.x)
+			tile.position = points[0] + direction * (float(row) - 0.5) * 0.7 + normal * ((float(column) + 0.5) * HALF_WIDTH * 2.0 / 12.0 - HALF_WIDTH) + Vector3.UP * 0.045
+			add_child(tile)
 
 func _build_barriers() -> void:
 	var barrier_material := _material(Color("b8b7ad"))
@@ -106,6 +114,29 @@ func _build_barriers() -> void:
 			visual.material_override = barrier_material
 			body.add_child(visual)
 			add_child(body)
+
+func _build_landmarks() -> void:
+	var colors := [Color("e4a55f"), Color("83c9c2"), Color("d6bc70"), Color("b4abd5")]
+	for n in 4:
+		var i: int = n * COUNT / 4
+		var marker := MeshInstance3D.new()
+		var mesh := BoxMesh.new()
+		mesh.size = Vector3(2.0, 5.0 + n, 2.0)
+		marker.mesh = mesh
+		marker.material_override = _material(colors[n])
+		marker.position = points[i] + _normal_at(i) * (HALF_WIDTH + 4.0) + Vector3.UP * (2.5 + n * 0.5)
+		add_child(marker)
+
+func crossed_checkpoint(index: int, from: Vector3, to: Vector3) -> bool:
+	var center: Vector3 = points[index]
+	var direction: Vector3 = (points[(index + 1) % COUNT] - points[(index - 1 + COUNT) % COUNT]).normalized()
+	var before := (from - center).dot(direction)
+	var after := (to - center).dot(direction)
+	if before >= 0.0 or after < 0.0:
+		return false
+	var fraction := -before / (after - before)
+	var crossing := from.lerp(to, fraction)
+	return absf((crossing - center).dot(_normal_at(index))) <= HALF_WIDTH + 0.5
 
 func _build_lighting() -> void:
 	var light := DirectionalLight3D.new()

@@ -26,7 +26,7 @@ func _run() -> void:
 		_fail("Kart moved before start")
 		return
 	_touch(controls, 9, controls.start_rect.get_center(), true)
-	await _wait_frames(150)
+	await _wait_frames(350)
 	if not controls.started or kart.global_position.distance_to(start_position) < 2.0:
 		_fail("Start or automatic acceleration failed")
 		return

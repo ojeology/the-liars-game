@@ -3,6 +3,7 @@ extends CharacterBody3D
 var settings: VehicleSettings
 var touch_controls: Control
 var track: Node3D
+var race: Node
 var speed_setting: float = 0.0
 var steering: float = 0.0
 var drifting: bool = false
@@ -38,9 +39,12 @@ func _part(size: Vector3, at: Vector3, color: Color) -> void:
 	add_child(part)
 
 func _physics_process(delta: float) -> void:
-	if not settings or not touch_controls or not track:
+	if not settings or not touch_controls or not track or not race:
 		return
-	if not touch_controls.started:
+	if not touch_controls.started or not race.can_drive():
+		velocity.x = 0.0
+		velocity.z = 0.0
+		speed_setting = 0.0
 		velocity.y -= 28.0 * delta
 		move_and_slide()
 		return
