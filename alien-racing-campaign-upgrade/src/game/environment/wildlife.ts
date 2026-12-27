@@ -149,7 +149,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
       radius: 12 + rnd() * 20,
       speed: 0.35 + rnd() * 0.3,
       phase: rnd() * Math.PI * 2,
-      scale: 1.6 + rnd() * 1.3,
+      scale: 2.1 + rnd() * 1.6,
       flapOffset: rnd() * Math.PI * 2,
       dir: rnd() < 0.5 ? 1 : -1,
     });

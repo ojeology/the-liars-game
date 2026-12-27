@@ -238,10 +238,10 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     let k = 0;
     for (const at of regions.values()) scene.add(instanced(name, at, palettes[k++ % palettes.length], material));
   };
-  plant('swirltree', 22, 21, 60, [1.3, 2.3], [{ '#601860': 0xff4fae, '#246c9c': 0x2f7fd1 }, { '#601860': 0xffb52e, '#246c9c': 0x8a3fb8 }]);
-  plant('blobtree', 14, 23, 62, [1.5, 2.6], [{ '#302460': 0x5a3a9c, '#c06c24': 0xff8a3a }, { '#302460': 0x2c6b8f, '#c06c24': 0xff5f9e }]);
-  plant('lighttree', 26, 20, 50, [1.5, 2.6], [{ '#c09c18': 0xffe04a, '#60186c': 0x7a2fa0 }, { '#c09c18': 0x8dfff0, '#60186c': 0x3a4fb0 }]);
-  plant('spiketree', 14, 20, 48, [1.2, 2.0], [{ '#487824': 0xa6e83a, '#602424': 0xa03a5a }]);
+  plant('swirltree', 22, 21, 60, [1.8, 3.1], [{ '#601860': 0xff4fae, '#246c9c': 0x2f7fd1 }, { '#601860': 0xffb52e, '#246c9c': 0x8a3fb8 }]);
+  plant('blobtree', 14, 23, 62, [2.0, 3.5], [{ '#302460': 0x5a3a9c, '#c06c24': 0xff8a3a }, { '#302460': 0x2c6b8f, '#c06c24': 0xff5f9e }]);
+  plant('lighttree', 26, 20, 50, [2.0, 3.5], [{ '#c09c18': 0xffe04a, '#60186c': 0x7a2fa0 }, { '#c09c18': 0x8dfff0, '#60186c': 0x3a4fb0 }]);
+  plant('spiketree', 14, 20, 48, [1.6, 2.7], [{ '#487824': 0xa6e83a, '#602424': 0xa03a5a }]);
   plant('coral', 26, 19, 44, [0.9, 1.7], [{ '#00a8a8': 0x25d6cf }, { '#00a8a8': 0xff7ac0 }]);
   plant('bulbs', 34, 18.5, 38, [0.8, 1.5], [{ '#c09c18': 0xffd84a, '#60186c': 0x8a35b5 }]);
   plant('grass', 100, 18, 40, [1.0, 2.1], [{ '#c06c24': 0x7ef0a8 }, { '#c06c24': 0xffa66b }]);
@@ -670,6 +670,22 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       });
       finish(posts); finish(tops);
     }
+    // Rocky shores where the lake water meets the embankment.
+    {
+      const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+      const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshLambertMaterial({ color: 0x7a6a9a, flatShading: true }), 18);
+      let ri = 0;
+      for (let smp = 286; smp <= 378 && ri < 18; smp += 11) {
+        for (const side of [-1, 1]) {
+          if (ri >= 18) break;
+          const c = ptAt(smp, side * (27 + rnd() * 5));
+          const sc = 1 + rnd() * 1.6;
+          setInst(rocks, ri++, c.x, GROUND_Y + 0.4 + sc * 0.3, c.z, rnd() * 6.3, sc, sc * 0.7, sc);
+        }
+      }
+      rocks.count = ri;
+      finish(rocks);
+    }
     // Waterfall spilling off the hillside beside the bridge.
     const fallMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.4, depthWrite: false });
     waterfallMats.push(fallMat);
@@ -1029,6 +1045,180 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     finish(hills); finish(caps);
   }
 
+  // ---- Home farms by the start straight: crop fields, fences, barn, silo, hay, windmill --
+  let windmillBlades: THREE.Group | null = null;
+  {
+    const fieldGeo = new THREE.BoxGeometry(15, 1.1, 10);
+    const fieldMats = [0x46b04a, 0xe8c94a, 0xb5651d].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+    const fieldSpots: Array<{ x: number; z: number; yaw: number; m: number }> = [];
+    for (let smp = 24; smp <= 104; smp += 9) {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (30 + rnd() * 36));
+        if (!clearOfTrack(c.x, c.z, 24)) continue;
+        fieldSpots.push({ x: c.x, z: c.z, yaw: c.yaw + (rnd() - 0.5) * 0.4, m: fieldSpots.length % 3 });
+      }
+    }
+    const fields = fieldMats.map((m) => new THREE.InstancedMesh(fieldGeo, m, Math.max(1, fieldSpots.length)));
+    const counts = [0, 0, 0];
+    for (const f of fieldSpots) setInst(fields[f.m], counts[f.m]++, f.x, GROUND_Y + 0.5, f.z, f.yaw, 1, 1, 1);
+    fields.forEach((m, i) => { m.count = counts[i]; finish(m); });
+    // Fences just outside the boards along the home straight.
+    const fenceSamples: number[] = [];
+    for (let smp = 24; smp <= 104; smp += 6) fenceSamples.push(smp);
+    const postGeo = new THREE.BoxGeometry(0.22, 2.4, 0.22);
+    const posts = new THREE.InstancedMesh(postGeo, new THREE.MeshLambertMaterial({ color: 0x8a5a34 }), fenceSamples.length * 2);
+    const railGeo = new THREE.BoxGeometry(0.1, 0.14, track.spacing * 6.2);
+    const rails = new THREE.InstancedMesh(railGeo, new THREE.MeshLambertMaterial({ color: 0x9c6a3e }), fenceSamples.length * 4);
+    fenceSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * 17.5);
+        const fy = GROUND_Y + (c.y - GROUND_Y) * 0.3;
+        const bit = side > 0 ? 1 : 0;
+        setInst(posts, k * 2 + bit, c.x, fy + 1.2, c.z, c.yaw, 1, 1, 1);
+        setInst(rails, k * 4 + bit, c.x, fy + 1.6, c.z, c.yaw, 1, 1, 1);
+        setInst(rails, k * 4 + 2 + bit, c.x, fy + 2.15, c.z, c.yaw, 1, 1, 1);
+      }
+    });
+    finish(posts); finish(rails);
+    // Hay bales scattered through the fields.
+    const baleGeo = new THREE.CylinderGeometry(1.15, 1.15, 1.5, 10);
+    baleGeo.rotateZ(Math.PI / 2);
+    const bales = new THREE.InstancedMesh(baleGeo, new THREE.MeshLambertMaterial({ color: 0xe8c94a }), 12);
+    let baleIdx = 0;
+    for (const f of fieldSpots) {
+      if (baleIdx >= 12 || rnd() < 0.55) continue;
+      setInst(bales, baleIdx++, f.x + (rnd() - 0.5) * 8, GROUND_Y + 1.15, f.z + (rnd() - 0.5) * 6, rnd() * 6.3, 1, 1, 1);
+    }
+    bales.count = baleIdx;
+    finish(bales);
+    // Barn + silo.
+    const barnSpot = ptAt(56, 44);
+    if (clearOfTrack(barnSpot.x, barnSpot.z, 26)) {
+      const barn = new THREE.Group();
+      barn.position.set(barnSpot.x, GROUND_Y, barnSpot.z);
+      barn.rotation.y = barnSpot.yaw + Math.PI / 2;
+      const walls = new THREE.Mesh(new THREE.BoxGeometry(11, 6.5, 15), new THREE.MeshLambertMaterial({ color: 0xb23427 }));
+      walls.position.y = 3.25;
+      const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 8.2, 3.6, 4), new THREE.MeshLambertMaterial({ color: 0x5a3a4a, flatShading: true }));
+      roof.position.y = 8.2;
+      roof.scale.set(1, 1, 1.7);
+      roof.rotation.y = Math.PI / 4;
+      const door = new THREE.Mesh(new THREE.BoxGeometry(5, 4.6, 0.25), new THREE.MeshLambertMaterial({ color: 0xf2ead8 }));
+      door.position.set(0, 2.3, 7.6);
+      barn.add(walls, roof, door);
+      barn.traverse((o) => { o.castShadow = true; });
+      scene.add(barn);
+      const siloSpot = ptAt(56, 54);
+      if (clearOfTrack(siloSpot.x, siloSpot.z, 10)) {
+      const silo = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 12, 14), new THREE.MeshLambertMaterial({ color: 0xc8ccd8 }));
+      silo.position.set(siloSpot.x, GROUND_Y + 6, siloSpot.z);
+      const siloTop = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2.6, 14), new THREE.MeshLambertMaterial({ color: 0x8a4a3a }));
+      siloTop.position.set(siloSpot.x, GROUND_Y + 13.2, siloSpot.z);
+      silo.castShadow = true;
+      scene.add(silo, siloTop);
+      }
+    }
+    // Windmill with turning blades (animated in __zoneUpdate).
+    const wmSpot = ptAt(88, -42);
+    if (clearOfTrack(wmSpot.x, wmSpot.z, 24)) {
+      const wm = new THREE.Group();
+      wm.position.set(wmSpot.x, GROUND_Y, wmSpot.z);
+      wm.rotation.y = wmSpot.yaw + Math.PI;
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.1, 12, 8), new THREE.MeshLambertMaterial({ color: 0x9a8aa8 }));
+      tower.position.y = 6;
+      wm.add(tower);
+      windmillBlades = new THREE.Group();
+      windmillBlades.position.set(0, 11.6, 1.1);
+      const hub = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), new THREE.MeshLambertMaterial({ color: 0xffd23f }));
+      windmillBlades.add(hub);
+      const bladeMat = new THREE.MeshLambertMaterial({ color: 0xe8e2f2 });
+      for (let b = 0; b < 4; b++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.9, 5.2, 0.12), bladeMat);
+        blade.position.y = 2.6;
+        const holder = new THREE.Group();
+        holder.rotation.z = (b * Math.PI) / 2;
+        holder.add(blade);
+        windmillBlades.add(holder);
+      }
+      wm.add(windmillBlades);
+      scene.add(wm);
+    }
+  }
+
+  // ---- Desert fringe flanking Emberfall: dunes and cacti --------------------------------
+  {
+    const duneGeo = new THREE.SphereGeometry(1, 14, 10);
+    const duneSpots: Array<{ x: number; y: number; z: number; yaw: number; s: number; sy: number }> = [];
+    for (let smp = 556; smp <= 676; smp += 11) {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (26 + rnd() * 32));
+        if (!clearOfTrack(c.x, c.z, 28)) continue;
+        const sy = 4.6 + rnd() * 3.8;
+        duneSpots.push({ x: c.x, y: GROUND_Y + (c.y - GROUND_Y) * 0.35 - sy * 0.4, z: c.z, yaw: rnd() * 6.3, s: 7 + rnd() * 5, sy });
+      }
+    }
+    const dunes = new THREE.InstancedMesh(duneGeo, new THREE.MeshLambertMaterial({ color: 0xdfb264, flatShading: true }), Math.max(1, duneSpots.length));
+    duneSpots.forEach((d, i) => setInst(dunes, i, d.x, d.y, d.z, d.yaw, d.s, d.sy, d.s * 0.7));
+    dunes.count = duneSpots.length;
+    finish(dunes);
+    const apronGeo = new THREE.SphereGeometry(1, 12, 8);
+    const apronMats = [0xe3b96e, 0xd9a959].map((col) => new THREE.MeshLambertMaterial({ color: col, flatShading: true }));
+    const apronSpots: Array<{ x: number; y: number; z: number; yaw: number; m: number }> = [];
+    for (let smp = 556; smp <= 676; smp += 13) {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * 26);
+        if (!clearOfTrack(c.x, c.z, 16)) continue;
+        apronSpots.push({ x: c.x, y: GROUND_Y + (c.y - GROUND_Y) * 0.3 - 1.2, z: c.z, yaw: c.yaw, m: apronSpots.length % 2 });
+      }
+    }
+    const aprons = apronMats.map((m) => new THREE.InstancedMesh(apronGeo, m, Math.max(1, apronSpots.length)));
+    const aCounts = [0, 0];
+    for (const a of apronSpots) setInst(aprons[a.m], aCounts[a.m]++, a.x, a.y, a.z, a.yaw, 8.5, 3.2, track.spacing * 7.2);
+    aprons.forEach((m, i) => { m.count = aCounts[i]; finish(m); });
+    const cactusSpots: Array<{ x: number; y: number; z: number; h: number }> = [];
+    for (let smp = 560; smp <= 672; smp += 17) {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (22 + rnd() * 26));
+        if (!clearOfTrack(c.x, c.z, 16)) continue;
+        cactusSpots.push({ x: c.x, y: GROUND_Y + (c.y - GROUND_Y) * 0.2, z: c.z, h: 3 + rnd() * 2.2 });
+      }
+    }
+    const trunkGeo = new THREE.CylinderGeometry(0.32, 0.44, 1, 8);
+    trunkGeo.translate(0, 0.5, 0);
+    const cactusMat = new THREE.MeshLambertMaterial({ color: 0x2e8b57, flatShading: true });
+    const trunks = new THREE.InstancedMesh(trunkGeo, cactusMat, Math.max(1, cactusSpots.length));
+    const tops = new THREE.InstancedMesh(new THREE.SphereGeometry(0.36, 10, 8), cactusMat, Math.max(1, cactusSpots.length));
+    cactusSpots.forEach((c, i) => {
+      setInst(trunks, i, c.x, c.y, c.z, 0, 1, c.h, 1);
+      setInst(tops, i, c.x, c.y + c.h, c.z, 0, 1, 1, 1);
+    });
+    trunks.count = cactusSpots.length;
+    tops.count = cactusSpots.length;
+    finish(trunks); finish(tops);
+  }
+
+  // ---- Far mountain tier: layered ridges on the horizon -----------------------------------
+  {
+    const mGeo = new THREE.ConeGeometry(1, 1, 8);
+    mGeo.translate(0, 0.5, 0);
+    const spots: Array<{ x: number; z: number; w: number; h: number }> = [];
+    for (const [fromS, toS] of [[100, 300], [640, 820]] as Array<[number, number]>) {
+      for (let smp = fromS; smp <= toS; smp += 22) for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (96 + rnd() * 54));
+        if (!clearOfTrack(c.x, c.z, 62)) continue;
+        spots.push({ x: c.x, z: c.z, w: 24 + rnd() * 14, h: 27 + rnd() * 19 });
+      }
+    }
+    const mounts = new THREE.InstancedMesh(mGeo, new THREE.MeshLambertMaterial({ color: 0x6f5da8, flatShading: true }), Math.max(1, spots.length));
+    const capSpots = spots.filter((_, i) => i % 2 === 0);
+    const caps = new THREE.InstancedMesh(mGeo, new THREE.MeshLambertMaterial({ color: 0xf4f8ff, flatShading: true }), Math.max(1, capSpots.length));
+    spots.forEach((t, i) => setInst(mounts, i, t.x, GROUND_Y - 1, t.z, rnd() * 6.3, t.w, t.h, t.w));
+    capSpots.forEach((t, i) => setInst(caps, i, t.x, GROUND_Y - 1 + t.h * 0.66, t.z, rnd() * 6.3, t.w * 0.4, t.h * 0.34, t.w * 0.4));
+    mounts.count = spots.length;
+    caps.count = capSpots.length;
+    finish(mounts); finish(caps);
+  }
+
   // ---- Rolling boulders on the Sky Ridge hillside (never on the road) -------------
   const zoneCentre = ptAt(190, 0);
   const boulders: Array<{ mesh: THREE.Mesh; sx: number; sy: number; sz: number; ex: number; ey: number; ez: number; r: number; off: number }> = [];
@@ -1089,6 +1279,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       }
       pos.needsUpdate = true;
     }
+    if (windmillBlades) windmillBlades.rotation.z += dt * 1.6;
     // Waterfall shimmer.
     for (const m of waterfallMats) m.opacity = 0.38 + Math.sin(t * 3.1) * 0.1;
     // Ferry platform glide.

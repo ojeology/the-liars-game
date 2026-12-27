@@ -511,7 +511,7 @@ export class GameWorld {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
         sp.visible = false;
         sp.renderOrder = 60;
-        sp.scale.set(5.4, 2.7, 1);
+        sp.scale.set(6.6, 3.3, 1);
         this.scene.add(sp);
         this.comicPool.push({ sprite: sp, age: 99, baseY: 0 });
       }
@@ -871,7 +871,7 @@ export class GameWorld {
         const tr = this.resolveRacer(m8TargetId);
         const pIdx = projectToTrack(this.track, this.physics.state.x, this.physics.state.z, this.kartIndex).index;
         const n = this.track.count;
-        if (!tr || tr.index < 55 || tr.index > n - 55 || pIdx < 55 || pIdx > n - 55) m8TargetId = null;
+        if (!this.training && (!tr || tr.index < 55 || tr.index > n - 55 || pIdx < 55 || pIdx > n - 55)) m8TargetId = null; // training: swap anywhere
       }
       if (!m8TargetId) {
         this.showMessage(`${powerUpName(heldKind).toUpperCase()}: NO TARGET IN RANGE`, 1.4);
@@ -1009,11 +1009,13 @@ export class GameWorld {
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0x9d6bff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
       glow.scale.set(8, 8, 1);
       group.add(core, ring, ring2, glow);
+      group.scale.setScalar(1.45);
       group.visible = false;
       this.scene.add(group);
       this.m8BlackHoles.push({ active: false, t: 0, x: 0, y: 0, z: 0, group, ring, affected: new Set<string>() });
     }
     const ufo = this.buildUfoProp();
+    ufo.group.scale.setScalar(1.35);
     ufo.group.visible = false;
     this.scene.add(ufo.group);
     this.m8Ufo = { active: false, targetId: '', t: 0, dropped: false, group: ufo.group, beam: ufo.beam };
@@ -1390,7 +1392,9 @@ export class GameWorld {
     const n = this.track.count;
     const ra = this.resolveRacer(aId);
     const rb = this.resolveRacer(bId);
-    if (!ra || !rb || ra.index < 55 || ra.index > n - 55 || rb.index < 55 || rb.index > n - 55) return false;
+    if (!ra || !rb) return false;
+    const nearLine = ra.index < 55 || ra.index > n - 55 || rb.index < 55 || rb.index > n - 55;
+    if (nearLine && !this.training) return false; // training: swap anywhere, it's for testing
     // Capture both placements before either kart moves.
     const capA = aId === 'player'
       ? { prog: projectToTrack(this.track, ra.state.x, ra.state.z, ra.index).index, lat: projectToTrack(this.track, ra.state.x, ra.state.z, ra.index).lateral, speed: ra.state.forwardSpeed }
@@ -1422,8 +1426,9 @@ export class GameWorld {
     for (const id of [aId, bId]) {
       const r = this.resolveRacer(id);
       if (!r) continue;
-      this.spawnFlash(r.state.x, r.state.y + 0.5, r.state.z, 0xffd23f, 7, 0.3);
-      this.burstSparks(r.state.x, r.state.y + 0.4, r.state.z, 0xffd23f, 14, 8);
+      this.spawnFlash(r.state.x, r.state.y + 0.5, r.state.z, 0xffd23f, 11, 0.35);
+      this.burstSparks(r.state.x, r.state.y + 0.4, r.state.z, 0xffd23f, 26, 11);
+      this.shockwaves.spawn(r.state.x, r.state.y - V.ride_height, r.state.z, 0xffd23f, 10, 0.55);
       if (this.m8NearPlayer(id, 60)) this.spawnComic(5, r.state.x, r.state.y, r.state.z);
     }
     this.audio.playBodySwap();
@@ -1821,7 +1826,7 @@ export class GameWorld {
     if (!f) return;
     f.age = 0;
     f.life = life;
-    f.maxScale = maxScale;
+    f.maxScale = maxScale * 1.35;
     f.sprite.position.set(x, y, z);
     (f.sprite.material as THREE.SpriteMaterial).color.setHex(color);
     f.sprite.visible = true;
@@ -1861,8 +1866,8 @@ export class GameWorld {
       // Keep words comic-sized but never camera-filling when a rival is spun up close.
       const cp = this.chase.camera.position;
       const camDist = Math.hypot(c.sprite.position.x - cp.x, c.sprite.position.y - cp.y, c.sprite.position.z - cp.z);
-      const distF = THREE.MathUtils.clamp(camDist / 16, 0.85, 1.9);
-      c.sprite.scale.set(5.4 * pop * distF, 2.7 * pop * distF, 1);
+      const distF = THREE.MathUtils.clamp(camDist / 15, 0.9, 2.15);
+      c.sprite.scale.set(6.6 * pop * distF, 3.3 * pop * distF, 1);
       c.sprite.position.y = c.baseY + 2.9 + t * 2.2;
       const nearFade = THREE.MathUtils.clamp((camDist - 1.5) / 2, 0, 1);
       (c.sprite.material as THREE.SpriteMaterial).opacity = (t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1) * nearFade;
