@@ -4,6 +4,7 @@ import { CameraMode, RACE_SETTINGS, RECOVERY_SETTINGS } from './config/raceSetti
 import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/trackData';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
+import { OBSTACLE_SPECS } from './track/obstacleSpecs';
 import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
 import { KartPhysics, KartState } from './vehicle/kartPhysics';
@@ -14,7 +15,7 @@ import { RivalRacer } from './racing/rivalRacer';
 import { PowerGateSystem } from './powerups/powerGate';
 import { PlayerPowerUps } from './powerups/playerPowerUps';
 import { PulseMineField } from './powerups/pulseMine';
-import { BEGINNER_POWER_UPS, POWERUP, PlayerPowerUp, powerUpName, STARTER_POWER_UPS } from './powerups/powerupTypes';
+import { POWERUP, PlayerPowerUp, powerPoolForRace, powerUpName, STARTER_POWER_UPS } from './powerups/powerupTypes';
 import { decideAiPowerUp, pickDoubleStrikeTarget } from './powerups/aiPowerUpBrain';
 import { driftIntent, cornerAhead } from './racing/assistedDrift';
 import { DRIFT_STRIP_CHARGE_RATE, stripAtIndex } from './racing/driftStrips';
@@ -39,7 +40,7 @@ import { BOSS_SPEC, CampaignSave, CHARACTER_DEFS, defaultSave, equippedLook, Equ
 import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from './racing/opponentField';
 import { createAlienVehicle, VehicleModel } from './vehicle/alienVehicles';
 
-/** Comic-book impact word texture (WHAM!/BOOM!/POW!/ZAP!/FRIED!) for hit bursts. */
+/** Comic-book impact word texture (WHAM!/BOOM!/POW!/ZAP!/FRIED!/SWAP!/YOINK!/WHOOP!/POP!) for hit bursts. */
 function makeComicWordTexture(word: string, fill: string): THREE.CanvasTexture {
   return makeCanvasTexture(512, 256, (c, w, h) => {
     c.clearRect(0, 0, w, h);
@@ -168,6 +169,12 @@ export interface HudSnapshot {
   voltSurgeActive: boolean;
   voltSurgeRemaining: number;
   voltSurgeDuration: number;
+  /** Size of this race's green-gate power pool (progressive unlocks). */
+  powerPoolSize: number;
+  /** Advanced effects currently on the player (slot feedback). */
+  gravityActive: boolean;
+  shrinkActive: boolean;
+  eggActive: boolean;
   mineDisruptRemaining: number;
   /** Short non-blocking screen tint after a mine impact. */
   impactFlash: number;
@@ -257,6 +264,13 @@ export class GameWorld {
   /** Pooled comic-book impact word sprites (WHAM!/BOOM!/POW!/ZAP!/FRIED!). */
   private readonly comicPool: Array<{ sprite: THREE.Sprite; age: number; baseY: number }> = [];
   private comicTextures: THREE.CanvasTexture[] = [];
+  /** Advanced powers (M8): live Alien Egg props, shrink durations, black holes, decoys, UFO. */
+  private readonly m8EggFx = new Map<string, { phase: 'attached' | 'creature'; t: number; prop: THREE.Group }>();
+  private readonly m8ShrinkDur = new Map<string, number>();
+  private readonly m8BlackHoles: Array<{ active: boolean; t: number; x: number; y: number; z: number; group: THREE.Group; ring: THREE.Mesh; affected: Set<string> }> = [];
+  private readonly m8Decoys: Array<{ ownerId: string; t: number; clones: THREE.Group[] }> = [];
+  private m8Ufo: { active: boolean; targetId: string; t: number; dropped: boolean; group: THREE.Group; beam: THREE.Mesh } | null = null;
+  private readonly opponentBaseScales: number[] = [];
   /** Finish-line confetti celebration (win only). */
   private confettiTimer = 0;
   private confettiAcc = 0;
@@ -318,6 +332,7 @@ export class GameWorld {
     minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
     blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0, empNovasUsed: 0, empNovaHits: 0, bossEmpUses: 0,
     doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
+    gravityFlips: 0, shrinkRays: 0, alienEggs: 0, blackHoles: 0, bodySwaps: 0, ufoAbductions: 0, cloneDecoysUsed: 0,
   };
   private readonly session = new RaceSession();
   private readonly shadow: THREE.Mesh;
@@ -450,7 +465,7 @@ export class GameWorld {
     this.particles = new ParticleSystem(this.scene, makeGlowDotTexture());
     this.skidmarks = new SkidmarkSystem(this.scene);
     this.wildlife = createWildlife(this.scene, this.track);
-    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.effects.gateCooldown, this.beginnerUnlocked ? BEGINNER_POWER_UPS : STARTER_POWER_UPS);
+    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.effects.gateCooldown, this.beginnerUnlocked ? powerPoolForRace(this.raceDef.id) : STARTER_POWER_UPS);
     this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
     this.gateVisuals = this.powerGates.gates.map((g) => {
       const v = createGateVisual(g);
@@ -472,7 +487,7 @@ export class GameWorld {
         this.scene.add(sp);
         this.flashPool.push({ sprite: sp, age: 1, life: 0.32, maxScale: 6 });
       }
-      const words: Array<[string, string]> = [['WHAM!', '#ff4054'], ['BOOM!', '#ff9a2e'], ['POW!', '#ffd23f'], ['ZAP!', '#59f3ff'], ['FRIED!', '#b28cff']];
+      const words: Array<[string, string]> = [['WHAM!', '#ff4054'], ['BOOM!', '#ff9a2e'], ['POW!', '#ffd23f'], ['ZAP!', '#59f3ff'], ['FRIED!', '#b28cff'], ['SWAP!', '#ffd23f'], ['YOINK!', '#7dff8a'], ['WHOOP!', '#b28cff'], ['POP!', '#ff6bd9']];
       this.comicTextures = words.map(([w, c]) => makeComicWordTexture(w, c));
       for (let i = 0; i < 6; i++) {
         const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false }));
@@ -482,6 +497,7 @@ export class GameWorld {
         this.comicPool.push({ sprite: sp, age: 99, baseY: 0 });
       }
     }
+    this.initM8Visuals();
     this.shieldVisual = createShieldVisual(this.scene);
     this.voltVisual = createVoltVisual(this.scene, this.look.trail);
     this.rivalVoltVisual = createVoltVisual(this.scene, 0xb6ff3b);
@@ -733,7 +749,7 @@ export class GameWorld {
       bossActive: this.bossActive,
       heroCharacter: this.heroCharacter,
       overtakes: this.overtakes,
-      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations + this.stats.blastActivations + this.stats.mineActivations + this.stats.doubleStrikeActivations,
+      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations + this.stats.blastActivations + this.stats.mineActivations + this.stats.doubleStrikeActivations + this.stats.gravityFlips + this.stats.shrinkRays + this.stats.alienEggs + this.stats.blackHoles + this.stats.bodySwaps + this.stats.ufoAbductions + this.stats.cloneDecoysUsed,
       hitsTaken: this.stats.mineHitsTaken,
       tutorialCue: this.tutorialCueText(),
       racers: this.buildRacerMarkers(),
@@ -748,6 +764,10 @@ export class GameWorld {
       voltSurgeActive: this.physics.state.voltSurgeActive,
       voltSurgeRemaining: this.physics.state.voltSurgeRemaining,
       voltSurgeDuration: this.physics.state.voltSurgeDuration || POWERUP.volt_duration,
+      powerPoolSize: this.powerGates.pool.length,
+      gravityActive: this.physics.state.gravityRemaining > 0,
+      shrinkActive: this.physics.state.shrinkRemaining > 0,
+      eggActive: this.m8EggFx.has('player'),
       mineDisruptRemaining: this.physics.state.mineDisruptRemaining,
       impactFlash: this.impactFlashTimer > 0 ? Math.min(0.24, this.impactFlashTimer * 0.7) : 0,
       nearbyCoolingGate: this.nearbyCoolingSeconds(),
@@ -810,6 +830,35 @@ export class GameWorld {
         return false;
       }
     }
+    // Targeted advanced powers never burn the slot without a valid target ahead.
+    let m8TargetId: string | null = null;
+    const heldKind = this.playerPowerUps.held;
+    if (heldKind === 'gravityFlip' || heldKind === 'shrinkRay' || heldKind === 'alienEgg' || heldKind === 'bodySwap' || heldKind === 'ufoAbduction') {
+      const range = heldKind === 'gravityFlip' ? POWERUP.gravity_flip_range
+        : heldKind === 'shrinkRay' ? POWERUP.shrink_range
+        : heldKind === 'alienEgg' ? POWERUP.alien_egg_range
+        : heldKind === 'bodySwap' ? POWERUP.body_swap_range
+        : POWERUP.ufo_range;
+      m8TargetId = this.m8TargetAhead('player', range, heldKind === 'bodySwap');
+      if (heldKind === 'bodySwap' && m8TargetId) {
+        const tr = this.resolveRacer(m8TargetId);
+        const pIdx = projectToTrack(this.track, this.physics.state.x, this.physics.state.z, this.kartIndex).index;
+        const n = this.track.count;
+        if (!tr || tr.index < 55 || tr.index > n - 55 || pIdx < 55 || pIdx > n - 55) m8TargetId = null;
+      }
+      if (!m8TargetId) {
+        this.showMessage(`${powerUpName(heldKind).toUpperCase()}: NO TARGET IN RANGE`, 1.4);
+        return false;
+      }
+      if (heldKind === 'alienEgg' && this.m8EggFx.has(m8TargetId)) {
+        this.showMessage('ALIEN EGG: ALREADY ON THAT KART!', 1.4);
+        return false;
+      }
+      if (heldKind === 'ufoAbduction' && this.m8Ufo?.active) {
+        this.showMessage('UFO BUSY!', 1.4);
+        return false;
+      }
+    }
     const ev = this.playerPowerUps.activate();
     if (!ev || ev.type !== 'activated') return false;
     const st = this.physics.state;
@@ -840,6 +889,34 @@ export class GameWorld {
         this.showMessage('DOUBLE STRIKE LOCKED ON!', 1.4);
       }
       this.triggerHaptic([25, 15, 25]);
+    } else if (ev.powerUp === 'gravityFlip') {
+      this.stats.gravityFlips += 1;
+      if (m8TargetId) this.m8ApplyGravityFlip(m8TargetId);
+      this.showMessage('GRAVITY FLIP!', 1.2);
+      this.triggerHaptic([35, 20, 35]);
+    } else if (ev.powerUp === 'shrinkRay') {
+      this.stats.shrinkRays += 1;
+      if (m8TargetId) this.m8ApplyShrink(m8TargetId);
+      this.showMessage('SHRINK RAY!', 1.2);
+      this.triggerHaptic([35, 20, 35]);
+    } else if (ev.powerUp === 'alienEgg') {
+      this.stats.alienEggs += 1;
+      if (m8TargetId) this.m8ApplyAlienEgg(m8TargetId);
+      this.showMessage('ALIEN EGG FIRED!', 1.2);
+      this.triggerHaptic([30, 20, 30]);
+    } else if (ev.powerUp === 'pocketBlackHole') {
+      this.stats.blackHoles += 1;
+      this.m8SpawnBlackHole('player');
+    } else if (ev.powerUp === 'cloneDecoys') {
+      this.stats.cloneDecoysUsed += 1;
+      this.m8SpawnDecoys('player');
+    } else if (ev.powerUp === 'bodySwap') {
+      this.stats.bodySwaps += 1;
+      if (m8TargetId) this.m8BodySwap('player', m8TargetId);
+    } else if (ev.powerUp === 'ufoAbduction') {
+      this.stats.ufoAbductions += 1;
+      if (m8TargetId) this.m8ApplyUfo(m8TargetId);
+      this.showMessage('UFO INCOMING!', 1.2);
     } else {
       // pulseMine: Marcus physically jumps out, plants the bomb and jumps back in.
       this.stats.mineActivations += 1;
@@ -883,6 +960,628 @@ export class GameWorld {
         this.fireRocket('player', this.physics.state, s.targetId, 2);
       }
       if (s.elapsed >= POWERUP.double_strike_seconds) this.playerStrike = null;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Advanced abilities (M8): Gravity Flip, Shrink Ray, Alien Egg, Pocket Black
+  // Hole, Clone Decoys, Body Swap and UFO Abduction. Shared by player and AI
+  // under identical rules: one slot, manual activation, Plasma Shield absorbs
+  // the targeted ones, nobody is ever permanently disabled.
+  // ---------------------------------------------------------------------------
+
+  /** Builds the pooled M8 visuals (UFO + two black holes) once per race world. */
+  private initM8Visuals(): void {
+    for (let i = 0; i < 2; i++) {
+      const group = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.SphereGeometry(1.05, 20, 16), new THREE.MeshBasicMaterial({ color: 0x050208 }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.0, 0.22, 10, 36), new THREE.MeshBasicMaterial({ color: 0xc86bff }));
+      ring.rotation.x = Math.PI / 2.4;
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(1.45, 0.1, 8, 32), new THREE.MeshBasicMaterial({ color: 0x2de2e6 }));
+      ring2.rotation.x = Math.PI / 1.7;
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0x9d6bff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
+      glow.scale.set(8, 8, 1);
+      group.add(core, ring, ring2, glow);
+      group.visible = false;
+      this.scene.add(group);
+      this.m8BlackHoles.push({ active: false, t: 0, x: 0, y: 0, z: 0, group, ring, affected: new Set<string>() });
+    }
+    const ufo = this.buildUfoProp();
+    ufo.group.visible = false;
+    this.scene.add(ufo.group);
+    this.m8Ufo = { active: false, targetId: '', t: 0, dropped: false, group: ufo.group, beam: ufo.beam };
+  }
+
+  private buildUfoProp(): { group: THREE.Group; beam: THREE.Mesh } {
+    const group = new THREE.Group();
+    const hullMat = new THREE.MeshLambertMaterial({ color: 0xb8c4d8 });
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 1.5, 0.55, 24), hullMat);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(1.15, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x7dff8a, emissive: 0x1d5a2a }));
+    dome.position.y = 0.25;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(2.05, 0.14, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.22;
+    group.add(disc, dome, rim);
+    for (let i = 0; i < 6; i++) {
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff4054 : 0x2de2e6 }));
+      const a = (i / 6) * Math.PI * 2;
+      lamp.position.set(Math.cos(a) * 2.0, -0.3, Math.sin(a) * 2.0);
+      group.add(lamp);
+    }
+    const beam = new THREE.Mesh(
+      new THREE.ConeGeometry(2.9, 6.4, 20, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0x9dffb0, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }),
+    );
+    beam.position.y = -3.4;
+    beam.visible = false;
+    group.add(beam);
+    return { group, beam };
+  }
+
+  /** Alien Egg prop that rides on the victim's kart until it hatches. */
+  private buildEggProp(): THREE.Group {
+    const g = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshLambertMaterial({ color: 0xd8ffd0 }));
+    shell.scale.set(1, 1.25, 1);
+    g.add(shell);
+    const spotMat = new THREE.MeshLambertMaterial({ color: 0x7ed957 });
+    for (const [x, y, z] of [[-0.25, 0.3, 0.4], [0.3, -0.1, 0.42], [0.1, 0.45, 0.35], [-0.35, -0.2, 0.38]] as Array<[number, number, number]>) {
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), spotMat);
+      spot.position.set(x, y, z);
+      g.add(spot);
+    }
+    return g;
+  }
+
+  /** The hatched creature: a wobbly little alien clinging to the victim's kart. */
+  private buildCreatureProp(): THREE.Group {
+    const g = new THREE.Group();
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x7ed957 });
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), bodyMat);
+    body.scale.set(1, 0.85, 1.1);
+    g.add(body);
+    for (const sx of [-1, 1]) {
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.42, 6), bodyMat);
+      stalk.position.set(sx * 0.18, 0.48, 0.18);
+      stalk.rotation.z = sx * -0.25;
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      eye.position.set(sx * 0.28, 0.72, 0.2);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0x14142a }));
+      pupil.position.set(sx * 0.28, 0.74, 0.31);
+      g.add(stalk, eye, pupil);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.4, 3, 8), bodyMat);
+      arm.position.set(sx * 0.5, 0.05, 0.1);
+      arm.rotation.z = sx * 1.1;
+      g.add(arm);
+    }
+    const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.035, 6, 14), new THREE.MeshBasicMaterial({ color: 0x5a1020 }));
+    mouth.position.set(0, -0.05, 0.44);
+    g.add(mouth);
+    return g;
+  }
+
+  private disposePropTree(root: THREE.Object3D): void {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = (mesh as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (mat) (Array.isArray(mat) ? mat : [mat]).forEach((m) => m.dispose());
+    });
+    root.removeFromParent();
+  }
+
+  /** Clears every live M8 effect (race reset). Removed props are disposed; clones share geometry and are only detached. */
+  private clearM8Effects(): void {
+    for (const fx of this.m8EggFx.values()) this.disposePropTree(fx.prop);
+    this.m8EggFx.clear();
+    this.m8ShrinkDur.clear();
+    for (const h of this.m8BlackHoles) { h.active = false; h.group.visible = false; h.affected.clear(); }
+    for (const d of this.m8Decoys) for (const c of d.clones) c.removeFromParent();
+    this.m8Decoys.length = 0;
+    if (this.m8Ufo) { this.m8Ufo.active = false; this.m8Ufo.group.visible = false; this.m8Ufo.beam.visible = false; this.m8Ufo.targetId = ''; }
+    this.kart.root.scale.setScalar(1);
+    this.rivalKart.root.scale.setScalar(1.12);
+  }
+
+  private m8ModelRoot(id: string): THREE.Object3D | null {
+    if (id === 'player') return this.kart.root;
+    if (id === 'boss') return this.rivalKart.root;
+    const m = /^opp-(\d+)$/.exec(id);
+    if (m) return this.opponentModels[Number(m[1])]?.root ?? null;
+    return null;
+  }
+
+  private m8IsShielded(id: string): boolean {
+    if (id === 'player') return this.playerPowerUps.shieldActive;
+    return this.findAiRacer(id)?.shielded ?? false;
+  }
+
+  /** Plasma Shield absorbs a targeted advanced power and discharges. */
+  private m8TryAbsorb(id: string): boolean {
+    if (id === 'player') {
+      if (!this.playerPowerUps.tryAbsorb()) return false;
+      const st = this.physics.state;
+      this.spawnFlash(st.x, st.y + 0.4, st.z, 0x3be8ff, 7, 0.3);
+      this.audio.playShieldAbsorb();
+      this.showMessage('SHIELD BLOCKED IT!', 1.4);
+      this.triggerHaptic([25, 20, 25]);
+      return true;
+    }
+    const racer = this.findAiRacer(id);
+    if (!racer || !racer.absorbShield()) return false;
+    const rs = racer.state;
+    this.burstSparks(rs.x, rs.y, rs.z, 0x3be8ff, 18, 11);
+    this.spawnFlash(rs.x, rs.y + 0.4, rs.z, 0x3be8ff, 6, 0.3);
+    if (Math.hypot(rs.x - this.physics.state.x, rs.z - this.physics.state.z) < 55) this.audio.playShieldAbsorb();
+    return true;
+  }
+
+  /** Nearest racer ahead of `fromId` within range (optionally skipping shielded targets). */
+  private m8TargetAhead(fromId: string, range: number, skipShielded = false): string | null {
+    const from = this.resolveRacer(fromId);
+    if (!from) return null;
+    let bestAlong = Infinity;
+    let best: string | null = null;
+    for (const id of ['player', ...this.allAiRacers().map((r) => r.id)]) {
+      if (id === fromId) continue;
+      if (skipShielded && this.m8IsShielded(id)) continue;
+      const r = this.resolveRacer(id);
+      if (!r) continue;
+      const { along, across } = this.relativeOffsets(from.index, from.state.x, from.state.z, r.state.x, r.state.z);
+      if (along > 3 && along <= range && Math.abs(across) < 14 && along < bestAlong) {
+        bestAlong = along;
+        best = id;
+      }
+    }
+    return best;
+  }
+
+  /** A lateral that keeps a swapped/dropped kart clear of any obstacle at that sample. */
+  private m8SafeLateral(index: number, lateral: number): number {
+    const n = this.track.count;
+    let lat = Math.max(-7.5, Math.min(7.5, lateral));
+    for (const ob of OBSTACLE_SPECS) {
+      let d = ob.sample - index;
+      d = (((d + n / 2) % n) + n) % n - n / 2;
+      const alongM = d * this.track.spacing;
+      if (Math.abs(alongM) < ob.radius + 3.4 && Math.abs(lat - ob.lateral) < ob.radius + 2.4) {
+        lat = Math.max(-7.5, Math.min(7.5, ob.lateral + (lat >= ob.lateral ? 1 : -1) * (ob.radius + 2.7)));
+      }
+    }
+    return lat;
+  }
+
+  /** World point at a fractional centreline sample and lateral offset. */
+  private m8TrackPoint(samplesFloat: number, lateral: number): { x: number; y: number; z: number; heading: number; index: number } {
+    const n = this.track.count;
+    const wrapped = (((samplesFloat % n) + n) % n);
+    const i = Math.floor(wrapped) % n;
+    const j = (i + 1) % n;
+    const f = wrapped - Math.floor(wrapped);
+    const a = this.track.points[i], b = this.track.points[j];
+    return {
+      x: a.x + (b.x - a.x) * f + this.track.rightX[i] * lateral,
+      y: a.y + (b.y - a.y) * f,
+      z: a.z + (b.z - a.z) * f + this.track.rightZ[i] * lateral,
+      heading: this.track.headings[i],
+      index: i,
+    };
+  }
+
+  private m8NearPlayer(id: string, dist = 60): boolean {
+    const r = this.resolveRacer(id);
+    if (!r) return false;
+    const st = this.physics.state;
+    return Math.hypot(r.state.x - st.x, r.state.z - st.z) < dist;
+  }
+
+  /** Gravity Flip on a target: shield may absorb; otherwise they float, then slam. */
+  private m8ApplyGravityFlip(targetId: string): boolean {
+    const r = this.resolveRacer(targetId);
+    if (!r) return false;
+    if (this.m8TryAbsorb(targetId)) return true;
+    if (targetId === 'player') {
+      this.physics.applyGravityFlip();
+      this.impactFlashTimer = 0.45;
+      this.chase.shake(0.45);
+      this.kart.reactImpact(6);
+      this.audio.playGravityFlip();
+      this.showMessage('GRAVITY FLIP! YOU ARE FLOATING!', 1.6);
+      this.triggerHaptic([40, 30, 40]);
+    } else {
+      const racer = this.findAiRacer(targetId);
+      if (!racer) return false;
+      racer.applyGravityFlip();
+      if (this.m8NearPlayer(targetId)) this.audio.playGravityFlip();
+    }
+    this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, 0xb28cff, 22, 10);
+    this.spawnFlash(r.state.x, r.state.y + 0.6, r.state.z, 0xb28cff, 7, 0.32);
+    if (this.m8NearPlayer(targetId, 55)) this.spawnComic(7, r.state.x, r.state.y, r.state.z);
+    return true;
+  }
+
+  /** Shrink Ray on a target: tiny + slow for a few seconds. */
+  private m8ApplyShrink(targetId: string): boolean {
+    const r = this.resolveRacer(targetId);
+    if (!r) return false;
+    if (this.m8TryAbsorb(targetId)) return true;
+    if (targetId === 'player') {
+      this.physics.applyShrink();
+      this.m8ShrinkDur.set('player', POWERUP.shrink_seconds);
+      this.impactFlashTimer = 0.35;
+      this.chase.shake(0.35);
+      this.audio.playShrinkRay();
+      this.showMessage('SHRUNK! YOU ARE TINY!', 1.5);
+      this.triggerHaptic([30, 20, 30]);
+    } else {
+      const racer = this.findAiRacer(targetId);
+      if (!racer) return false;
+      racer.applyShrink();
+      this.m8ShrinkDur.set(targetId, POWERUP.shrink_seconds);
+      if (this.m8NearPlayer(targetId)) this.audio.playShrinkRay();
+    }
+    this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, 0xff6bd9, 18, 9);
+    this.spawnFlash(r.state.x, r.state.y + 0.5, r.state.z, 0xff6bd9, 6, 0.3);
+    if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
+    return true;
+  }
+
+  /** Alien Egg attached to a target's kart (hatches in advanceM8Effects). */
+  private m8ApplyAlienEgg(targetId: string): boolean {
+    const r = this.resolveRacer(targetId);
+    const root = this.m8ModelRoot(targetId);
+    if (!r || !root || this.m8EggFx.has(targetId)) return false;
+    if (this.m8TryAbsorb(targetId)) return true;
+    const prop = this.buildEggProp();
+    prop.position.set(0, 2.45, -1.15);
+    prop.scale.setScalar(1.25);
+    root.add(prop);
+    this.m8EggFx.set(targetId, { phase: 'attached', t: POWERUP.alien_egg_attach_seconds, prop });
+    if (targetId === 'player') {
+      this.audio.playEggAttach();
+      this.chase.shake(0.3);
+      this.showMessage('ALIEN EGG ATTACHED — IT IS WIGGLING…', 1.6);
+      this.triggerHaptic([25, 30, 25]);
+    } else if (this.m8NearPlayer(targetId)) {
+      this.audio.playEggAttach();
+    }
+    if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
+    return true;
+  }
+
+  /** Pocket Black Hole dropped ahead of the owner's racing line. */
+  private m8SpawnBlackHole(ownerId: string): boolean {
+    const hole = this.m8BlackHoles.find((h) => !h.active);
+    const from = this.resolveRacer(ownerId);
+    if (!hole || !from) return false;
+    const lat = ownerId === 'player'
+      ? Math.max(-3.5, Math.min(3.5, projectToTrack(this.track, from.state.x, from.state.z, from.index).lateral))
+      : Math.max(-3.5, Math.min(3.5, this.findAiRacer(ownerId)?.lateral ?? 0));
+    const pt = this.m8TrackPoint(from.index + 14 / this.track.spacing, lat);
+    hole.active = true;
+    hole.t = 0;
+    hole.x = pt.x;
+    hole.y = pt.y + 2.1;
+    hole.z = pt.z;
+    hole.affected.clear();
+    hole.group.position.set(pt.x, pt.y + 2.1, pt.z);
+    hole.group.visible = true;
+    if (ownerId === 'player') {
+      this.audio.playBlackHole();
+      this.showMessage('POCKET BLACK HOLE!', 1.4);
+      this.triggerHaptic([35, 25, 35]);
+    } else if (this.m8NearPlayer(ownerId)) {
+      this.audio.playBlackHole();
+    }
+    if (this.m8NearPlayer(ownerId, 55)) this.spawnComic(7, pt.x, pt.y, pt.z);
+    return true;
+  }
+
+  /** Three visual copies of the owner's vehicle racing alongside the real one. */
+  private m8SpawnDecoys(ownerId: string): boolean {
+    const root = this.m8ModelRoot(ownerId);
+    if (!root) return false;
+    for (let i = this.m8Decoys.length - 1; i >= 0; i--) {
+      if (this.m8Decoys[i].ownerId === ownerId) {
+        for (const c of this.m8Decoys[i].clones) c.removeFromParent();
+        this.m8Decoys.splice(i, 1);
+      }
+    }
+    const clones: THREE.Group[] = [];
+    for (let k = 0; k < 3; k++) {
+      const clone = root.clone(true) as THREE.Group;
+      clone.traverse((o) => { (o as THREE.Mesh).castShadow = false; });
+      clone.visible = true;
+      this.scene.add(clone);
+      clones.push(clone);
+    }
+    this.m8Decoys.push({ ownerId, t: 0, clones });
+    if (ownerId === 'player') {
+      this.audio.playClones();
+      this.showMessage('CLONE DECOYS!', 1.3);
+      this.triggerHaptic([25, 15, 25]);
+    } else if (this.m8NearPlayer(ownerId)) {
+      this.audio.playClones();
+    }
+    return true;
+  }
+
+  /** Drops a racer back along the track to a safe, obstacle-clear spot (UFO payoff). */
+  private m8DropBack(id: string, metres: number): void {
+    const backSamples = metres / this.track.spacing;
+    if (id === 'player') {
+      const st = this.physics.state;
+      const proj = projectToTrack(this.track, st.x, st.z, this.kartIndex);
+      if (proj.index < 75) return;
+      const dest = proj.index - backSamples;
+      const pt = this.m8TrackPoint(dest, this.m8SafeLateral(Math.floor(dest), proj.lateral));
+      this.physics.teleportTo(pt.x, pt.z, pt.heading, Math.max(8, st.forwardSpeed * 0.5));
+      this.kartIndex = pt.index;
+      this.burstSparks(pt.x, pt.y + 0.4, pt.z, 0x9dffb0, 16, 8);
+    } else {
+      const racer = this.findAiRacer(id);
+      if (!racer || racer.index < 75) return;
+      const dest = racer.progressFloat - backSamples;
+      racer.teleportTo(dest, this.m8SafeLateral(Math.floor(dest), racer.lateral));
+      racer.setCruiseSpeed(Math.max(8, racer.state.forwardSpeed * 0.5));
+      this.burstSparks(racer.state.x, racer.state.y + 0.4, racer.state.z, 0x9dffb0, 12, 7);
+    }
+  }
+
+  /** UFO Abduction on a target (one at a time; shield may absorb). */
+  private m8ApplyUfo(targetId: string): boolean {
+    if (!this.m8Ufo || this.m8Ufo.active) return false;
+    const r = this.resolveRacer(targetId);
+    if (!r) return false;
+    if (this.m8TryAbsorb(targetId)) return true;
+    this.m8Ufo.active = true;
+    this.m8Ufo.targetId = targetId;
+    this.m8Ufo.t = 0;
+    this.m8Ufo.dropped = false;
+    this.m8Ufo.group.visible = true;
+    this.m8Ufo.beam.visible = false;
+    if (targetId === 'player') {
+      this.audio.playUfo();
+      this.showMessage('UFO ABDUCTION!', 1.6);
+      this.impactFlashTimer = 0.4;
+      this.triggerHaptic([40, 30, 40]);
+    } else if (this.m8NearPlayer(targetId)) {
+      this.audio.playUfo();
+    }
+    return true;
+  }
+
+  /** Extra model lift while the UFO beam holds this racer (0 when not abducted). */
+  private m8UfoLiftFor(id: string): number {
+    const u = this.m8Ufo;
+    if (!u || !u.active || u.targetId !== id || u.t < 0.55 || u.t > 1.65) return 0;
+    return Math.sin(Math.PI * ((u.t - 0.55) / 1.1)) * 3.4;
+  }
+
+  /** Body Swap: exchange track positions (and speeds) with a rival ahead. */
+  private m8BodySwap(aId: string, bId: string): boolean {
+    const n = this.track.count;
+    const ra = this.resolveRacer(aId);
+    const rb = this.resolveRacer(bId);
+    if (!ra || !rb || ra.index < 55 || ra.index > n - 55 || rb.index < 55 || rb.index > n - 55) return false;
+    // Capture both placements before either kart moves.
+    const capA = aId === 'player'
+      ? { prog: projectToTrack(this.track, ra.state.x, ra.state.z, ra.index).index, lat: projectToTrack(this.track, ra.state.x, ra.state.z, ra.index).lateral, speed: ra.state.forwardSpeed }
+      : { prog: (this.findAiRacer(aId)?.progressFloat ?? ra.index), lat: this.findAiRacer(aId)?.lateral ?? 0, speed: ra.state.forwardSpeed };
+    const capB = bId === 'player'
+      ? { prog: projectToTrack(this.track, rb.state.x, rb.state.z, rb.index).index, lat: projectToTrack(this.track, rb.state.x, rb.state.z, rb.index).lateral, speed: rb.state.forwardSpeed }
+      : { prog: (this.findAiRacer(bId)?.progressFloat ?? rb.index), lat: this.findAiRacer(bId)?.lateral ?? 0, speed: rb.state.forwardSpeed };
+    const place = (id: string, cap: { prog: number; lat: number; speed: number }) => {
+      const lat = this.m8SafeLateral(Math.floor(cap.prog), cap.lat);
+      if (id === 'player') {
+        const pt = this.m8TrackPoint(cap.prog, lat);
+        this.physics.teleportTo(pt.x, pt.z, pt.heading, Math.max(8, cap.speed));
+        this.kartIndex = pt.index;
+      } else {
+        const racer = this.findAiRacer(id);
+        if (racer) {
+          racer.teleportTo(cap.prog, lat);
+          racer.setCruiseSpeed(Math.max(8, cap.speed));
+        }
+      }
+    };
+    place(aId, capB);
+    place(bId, capA);
+    // Brief confusion wobble for both drivers.
+    if (aId === 'player') this.physics.applyBlastDisruption(0.7, 0.92);
+    if (bId === 'player') this.physics.applyBlastDisruption(0.7, 0.92);
+    const racerA = this.findAiRacer(aId); if (racerA) racerA.applyImpact(0.7, 0.92);
+    const racerB = this.findAiRacer(bId); if (racerB) racerB.applyImpact(0.7, 0.92);
+    for (const id of [aId, bId]) {
+      const r = this.resolveRacer(id);
+      if (!r) continue;
+      this.spawnFlash(r.state.x, r.state.y + 0.5, r.state.z, 0xffd23f, 7, 0.3);
+      this.burstSparks(r.state.x, r.state.y + 0.4, r.state.z, 0xffd23f, 14, 8);
+      if (this.m8NearPlayer(id, 60)) this.spawnComic(5, r.state.x, r.state.y, r.state.z);
+    }
+    this.audio.playBodySwap();
+    if (aId === 'player' || bId === 'player') {
+      this.showMessage('BODY SWAP!', 1.4);
+      this.triggerHaptic([30, 20, 30]);
+    }
+    return true;
+  }
+
+  /** Shrink scale factor from a racer's shrink timer (pop-in / pop-out edges). */
+  private m8ShrinkScaleFor(remaining: number, duration: number): number {
+    if (remaining <= 0 || duration <= 0) return 1;
+    const inF = Math.min(1, (duration - remaining) / 0.35);
+    const outF = Math.min(1, remaining / 0.35);
+    const f = Math.max(0, Math.min(inF, outF));
+    return POWERUP.shrink_scale + (1 - POWERUP.shrink_scale) * f;
+  }
+
+  /** Advances Alien Egg lifecycles, black-hole pulls, decoy expiry and the UFO show. */
+  private advanceM8Effects(dt: number): void {
+    // Alien Eggs: attached -> hatched creature -> creature hops off.
+    for (const [id, fx] of [...this.m8EggFx.entries()]) {
+      fx.t -= dt;
+      const r = this.resolveRacer(id);
+      if (!r) { this.disposePropTree(fx.prop); this.m8EggFx.delete(id); continue; }
+      if (fx.phase === 'attached' && fx.t <= 0) {
+        fx.phase = 'creature';
+        fx.t = POWERUP.alien_egg_creature_seconds;
+        this.disposePropTree(fx.prop);
+        const creature = this.buildCreatureProp();
+        creature.position.set(0.55, 2.6, -0.45);
+        creature.scale.setScalar(1.35);
+        creature.rotation.y = 0.4;
+        (this.m8ModelRoot(id))?.add(creature);
+        fx.prop = creature;
+        if (id === 'player') {
+          this.physics.applyEggCreatureDisruption();
+          this.audio.playEggHatch();
+          this.chase.shake(0.45);
+          this.impactFlashTimer = 0.35;
+          this.showMessage('THE EGG HATCHED! IT GRABBED YOUR STEERING!', 1.7);
+          this.triggerHaptic([40, 25, 40]);
+        } else {
+          this.findAiRacer(id)?.applyEggCreature();
+          if (this.m8NearPlayer(id)) this.audio.playEggHatch();
+        }
+        this.burstSparks(r.state.x, r.state.y + 1, r.state.z, 0xb6ff3b, 16, 8);
+      } else if (fx.phase === 'creature' && fx.t <= 0) {
+        this.disposePropTree(fx.prop);
+        this.m8EggFx.delete(id);
+        this.burstSparks(r.state.x, r.state.y + 0.8, r.state.z, 0xb6ff3b, 12, 7);
+        if (id === 'player') this.showMessage('THE CREATURE LET GO!', 1.2);
+      }
+    }
+    // Pocket Black Holes: pull nearby unshielded karts, then expel them spinning.
+    for (const hole of this.m8BlackHoles) {
+      if (!hole.active) continue;
+      hole.t += dt;
+      hole.group.rotation.y += dt * 3.2;
+      hole.ring.rotation.z += dt * 6;
+      const pulse = 1.3 + Math.sin(hole.t * 10) * 0.12;
+      hole.group.scale.setScalar(pulse);
+      for (const id of ['player', ...this.allAiRacers().map((x) => x.id)]) {
+        const r = this.resolveRacer(id);
+        if (!r) continue;
+        const dx = hole.x - r.state.x, dz = hole.z - r.state.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist >= POWERUP.black_hole_radius || dist < 0.01 || this.m8IsShielded(id)) continue;
+        hole.affected.add(id);
+        const strength = 1 - dist / POWERUP.black_hole_radius;
+        const dirX = dx / dist, dirZ = dz / dist;
+        const idx = r.index;
+        const tx = this.track.tangentX[idx], tz = this.track.tangentZ[idx];
+        const rx = this.track.rightX[idx], rz = this.track.rightZ[idx];
+        const alongC = dirX * tx + dirZ * tz;
+        const latC = dirX * rx + dirZ * rz;
+        const pull = 4 + 9 * strength;
+        if (id === 'player') {
+          const st = this.physics.state;
+          st.lateralSpeed += latC * pull * dt * 2.4;
+          st.x += dirX * pull * dt * 0.45;
+          st.z += dirZ * pull * dt * 0.45;
+          st.forwardSpeed = Math.max(0, st.forwardSpeed - 4 * strength * dt);
+          if (Math.random() < 0.5) this.particles.emit(hole.x + (Math.random() - 0.5) * 4, hole.y, hole.z + (Math.random() - 0.5) * 4, -dirX * 6, 1, -dirZ * 6, 0.4, 0.62, 0.42, 1);
+        } else {
+          const racer = this.findAiRacer(id);
+          if (racer) racer.pullAlong((alongC * pull * dt) / this.track.spacing, latC * pull * dt * 0.8);
+        }
+      }
+      if (hole.t >= POWERUP.black_hole_seconds) {
+        hole.active = false;
+        hole.group.visible = false;
+        for (const id of hole.affected) {
+          const r = this.resolveRacer(id);
+          if (!r || this.m8IsShielded(id)) continue;
+          if (Math.hypot(hole.x - r.state.x, hole.z - r.state.z) > POWERUP.black_hole_radius + 6) continue;
+          if (id === 'player') {
+            this.physics.applyBlastDisruption(0.6, 0.8);
+            this.chase.shake(0.45);
+            this.impactFlashTimer = 0.35;
+            this.audio.playRocketHit();
+            this.showMessage('BLACK HOLE SPAT YOU OUT!', 1.4);
+          } else {
+            this.findAiRacer(id)?.applyImpact(0.6, 0.75, true);
+          }
+        }
+        hole.affected.clear();
+        if (this.m8NearPlayer('player', 40)) this.spawnComic(1, hole.x, hole.y, hole.z);
+      }
+    }
+    // Clone Decoys expiry.
+    for (let i = this.m8Decoys.length - 1; i >= 0; i--) {
+      const d = this.m8Decoys[i];
+      d.t += dt;
+      if (d.t >= POWERUP.clone_seconds) {
+        const r = this.resolveRacer(d.ownerId);
+        if (r) this.burstSparks(r.state.x, r.state.y + 0.6, r.state.z, 0x2de2e6, 14, 8);
+        for (const c of d.clones) c.removeFromParent();
+        this.m8Decoys.splice(i, 1);
+      }
+    }
+    // UFO Abduction show: swoop in, beam + lift, drop back, fly away.
+    const u = this.m8Ufo;
+    if (u && u.active) {
+      u.t += dt;
+      const r = this.resolveRacer(u.targetId);
+      if (!r) {
+        u.active = false;
+        u.group.visible = false;
+        u.beam.visible = false;
+      } else {
+        const ts = r.state;
+        const fx = Math.sin(ts.heading), fz = Math.cos(ts.heading);
+        if (u.t < 0.55) {
+          const k = u.t / 0.55;
+          u.group.position.set(ts.x - fx * 16 * (1 - k), ts.y + 11 - 4.8 * k, ts.z - fz * 16 * (1 - k));
+          u.beam.visible = false;
+        } else if (u.t < 1.65) {
+          u.group.position.set(ts.x, ts.y + 6.2, ts.z);
+          u.beam.visible = true;
+          (u.beam.material as THREE.MeshBasicMaterial).opacity = 0.44 + Math.sin(u.t * 28) * 0.12;
+          if (!u.dropped && u.t >= 1.45) {
+            u.dropped = true;
+            this.m8DropBack(u.targetId, POWERUP.ufo_drop_back_m);
+            const after = this.resolveRacer(u.targetId);
+            if (after && this.m8NearPlayer(u.targetId, 60)) this.spawnComic(6, after.state.x, after.state.y, after.state.z);
+            if (u.targetId === 'player') {
+              this.showMessage('UFO DROPPED YOU BACK!', 1.5);
+              this.chase.shake(0.5);
+              this.impactFlashTimer = 0.4;
+            }
+          }
+        } else {
+          const k = Math.min(1, (u.t - 1.65) / 0.7);
+          u.group.position.set(ts.x + fx * 22 * k, ts.y + 6.2 + 7 * k, ts.z + fz * 22 * k);
+          u.beam.visible = false;
+          if (u.t >= 2.35) {
+            u.active = false;
+            u.group.visible = false;
+            u.targetId = '';
+          }
+        }
+        u.group.rotation.y = ts.heading;
+      }
+    }
+  }
+
+  /** Keeps decoy clones glued to their owner's racing line (called per render). */
+  private m8UpdateDecoyPositions(): void {
+    const offsets: Array<[number, number]> = [[-3.6, -1], [3.6, -1], [0, 11]];
+    for (const d of this.m8Decoys) {
+      const r = this.resolveRacer(d.ownerId);
+      if (!r) continue;
+      const root = this.m8ModelRoot(d.ownerId);
+      const baseScale = root?.scale.x ?? 1;
+      const fade = d.t > POWERUP.clone_seconds - 0.5 ? Math.max(0.05, (POWERUP.clone_seconds - d.t) / 0.5) : 1;
+      const rx = this.track.rightX[r.index], rz = this.track.rightZ[r.index];
+      const fx = Math.sin(r.state.heading), fz = Math.cos(r.state.heading);
+      d.clones.forEach((clone, k) => {
+        const [lat, along] = offsets[k];
+        clone.position.set(r.state.x + rx * lat + fx * along, r.state.y, r.state.z + rz * lat + fz * along);
+        clone.rotation.set(0, r.state.heading, 0, 'YXZ');
+        clone.scale.setScalar(Math.max(0.05, baseScale * fade));
+      });
     }
   }
 
@@ -1531,6 +2230,25 @@ export class GameWorld {
           this.showMessage(`${id === 'boss' ? this.bossName() : 'RIVAL'} LOCKED ON!`, 1.3);
         }
       }
+    } else if (kind === 'gravityFlip') {
+      const t = this.m8TargetAhead(id, POWERUP.gravity_flip_range);
+      if (t) this.m8ApplyGravityFlip(t);
+    } else if (kind === 'shrinkRay') {
+      const t = this.m8TargetAhead(id, POWERUP.shrink_range);
+      if (t) this.m8ApplyShrink(t);
+    } else if (kind === 'alienEgg') {
+      const t = this.m8TargetAhead(id, POWERUP.alien_egg_range);
+      if (t && !this.m8EggFx.has(t)) this.m8ApplyAlienEgg(t);
+    } else if (kind === 'bodySwap') {
+      const t = this.m8TargetAhead(id, POWERUP.body_swap_range, true);
+      if (t) this.m8BodySwap(id, t);
+    } else if (kind === 'ufoAbduction') {
+      const t = this.m8TargetAhead(id, POWERUP.ufo_range);
+      if (t) this.m8ApplyUfo(t);
+    } else if (kind === 'pocketBlackHole') {
+      this.m8SpawnBlackHole(id);
+    } else if (kind === 'cloneDecoys') {
+      this.m8SpawnDecoys(id);
     } else {
       // energyBlast: aim at the rival ahead (with honest AI aim error in fireBlast).
       const index = racer.index;
@@ -1619,6 +2337,7 @@ export class GameWorld {
     this.pendingPlantIds.length = 0;
     this.aiDeploySide.clear();
     this.strikeRecoil.clear();
+    this.clearM8Effects();
     this.playerOnStrip = false;
     this.strikeCamBlend = 0;
     this.lockOn.group.visible = false;
@@ -1652,6 +2371,7 @@ export class GameWorld {
       minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
       blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0, empNovasUsed: 0, empNovaHits: 0, bossEmpUses: 0,
       doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
+    gravityFlips: 0, shrinkRays: 0, alienEggs: 0, blackHoles: 0, bodySwaps: 0, ufoAbductions: 0, cloneDecoysUsed: 0,
     });
     if (this.bossActive) this.audio.playBossAlarm();
   }
@@ -1659,6 +2379,7 @@ export class GameWorld {
   private clearOpponentModels(): void {
     for (const m of this.opponentModels) m.dispose();
     this.opponentModels = [];
+    this.opponentBaseScales.length = 0;
     for (const prop of [...this.opponentHandMines, ...this.opponentWeapons]) {
       prop.traverse((o) => {
         const mesh = o as THREE.Mesh;
@@ -1687,6 +2408,7 @@ export class GameWorld {
       });
       this.scene.add(vm.root);
       this.opponentModels.push(vm);
+      this.opponentBaseScales.push(vm.root.scale.x || 1);
       this.opponentShadows.push(this.makeShadow(1.75));
       // Universal deployment + Double Strike props for this racer.
       const handMine = buildHandMineProp();
@@ -2054,6 +2776,7 @@ export class GameWorld {
       }
       const input = { steer, autoDrift, brake };
       this.advancePlayerSequences(dt);
+      this.advanceM8Effects(dt);
       if (this.raceDef.kind === 'tutorial' && this.session.phase === 'racing') this.updateTutorial(st, input);
       const before = projectToTrack(this.track, st.x, st.z, this.kartIndex);
       const surfaceIdx = before.index;
@@ -2456,8 +3179,9 @@ export class GameWorld {
     const speedFactor = Math.min(1, Math.abs(st.forwardSpeed) / V.maximum_speed);
     // The wheels stay on the road; the sprung body does the leaning (see kartModel).
     const lean = st.steer * 0.025 * speedFactor;
-    this.kart.root.position.set(st.x, st.y + st.hopOffset + st.launchOffset, st.z);
-    this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch - st.airPitch, st.heading, lean + st.launchSpin, 'YXZ');
+    this.kart.root.position.set(st.x, st.y + st.hopOffset + st.launchOffset + st.gravityOffset + this.m8UfoLiftFor('player'), st.z);
+    this.kart.root.scale.setScalar(this.m8ShrinkScaleFor(st.shrinkRemaining, st.shrinkDuration));
+    this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch - st.airPitch, st.heading, lean + st.launchSpin + (st.gravityRemaining > 0 ? Math.sin(st.gravitySpin) * 0.4 : 0), 'YXZ');
     const heroDeploy = this.playerDeploy ? {
       p: this.playerDeploy.t,
       side: this.playerDeploy.side,
@@ -2476,7 +3200,8 @@ export class GameWorld {
     // Robot Champion (boss race only).
     if (this.bossActive) {
       const rs = this.rival.state;
-      this.rivalKart.root.position.set(rs.x, rs.y, rs.z);
+      this.rivalKart.root.position.set(rs.x, rs.y + this.m8UfoLiftFor('boss'), rs.z);
+      this.rivalKart.root.scale.setScalar(1.12 * this.m8ShrinkScaleFor(rs.shrinkRemaining, rs.shrinkDuration));
       this.rivalKart.root.rotation.set(0, rs.heading, rs.steer * -0.06, 'YXZ');
       const deployingNow = this.rival.isDeployingMine;
       this.rivalKart.update(rs, dt, this.clock, result === 'lose' ? 'win' : result === 'win' ? 'lose' : 'none', 0, deployingNow ? {
@@ -2497,7 +3222,8 @@ export class GameWorld {
       const os = e.racer.state;
       const vm = this.opponentModels[oi];
       if (!vm) continue;
-      vm.root.position.set(os.x, os.y, os.z);
+      vm.root.position.set(os.x, os.y + this.m8UfoLiftFor(`opp-${oi}`), os.z);
+      vm.root.scale.setScalar((this.opponentBaseScales[oi] ?? 1) * this.m8ShrinkScaleFor(e.racer.shrinkRemaining, e.racer.shrinkDuration));
       vm.root.rotation.set(0, os.heading, 0, 'YXZ');
       const action: RigAction = {};
       if (e.racer.isDeployingMine) {
@@ -2524,6 +3250,7 @@ export class GameWorld {
       }
     }
 
+    this.m8UpdateDecoyPositions();
     // Plant mines exactly where each deploying driver's hand touched down, and decay recoil.
     if (this.pendingPlantIds.length) {
       for (const id of this.pendingPlantIds) this.placeMineAtHandFor(id);
@@ -2577,6 +3304,7 @@ export class GameWorld {
     this.trackVisuals.update(this.clock);
     followSun(this.scene, st.x, st.z);
     updateClouds(this.scene, dt);
+    (this.scene as unknown as { __zoneUpdate?: (t: number, x: number, z: number) => void }).__zoneUpdate?.(this.clock, st.x, st.z);
     this.skidmarks.update(dt);
     this.emitEffects(st);
     this.particles.update(dt);

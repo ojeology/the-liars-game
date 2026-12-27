@@ -8,7 +8,9 @@
  */
 
 /** Ordinary (slot) power-ups a racer can collect from a green PowerGate. */
-export type PlayerPowerUp = 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge' | 'doubleStrike';
+export type PlayerPowerUp =
+  | 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge' | 'doubleStrike'
+  | 'gravityFlip' | 'shrinkRay' | 'alienEgg' | 'pocketBlackHole' | 'cloneDecoys' | 'bodySwap' | 'ufoAbduction';
 
 /** All four beginner power-ups, unlocked for the player after Race 1 (First Contact). */
 export const BEGINNER_POWER_UPS: readonly PlayerPowerUp[] = ['energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge', 'doubleStrike'];
@@ -23,7 +25,43 @@ export const POWERUP_NAMES: Record<PlayerPowerUp, string> = {
   plasmaShield: 'Plasma Shield',
   voltSurge: 'Volt Surge',
   doubleStrike: 'Double Strike',
+  gravityFlip: 'Gravity Flip',
+  shrinkRay: 'Shrink Ray',
+  alienEgg: 'Alien Egg',
+  pocketBlackHole: 'Pocket Black Hole',
+  cloneDecoys: 'Clone Decoys',
+  bodySwap: 'Body Swap',
+  ufoAbduction: 'UFO Abduction',
 };
+
+/** Full ordinary collection: the five beginner powers plus the seven advanced abilities. */
+export const ALL_ORDINARY_POWER_UPS: readonly PlayerPowerUp[] = [
+  'energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge', 'doubleStrike',
+  'gravityFlip', 'shrinkRay', 'alienEgg', 'pocketBlackHole', 'cloneDecoys', 'bodySwap', 'ufoAbduction',
+];
+
+/**
+ * Progressive introduction through Robot Territory (the tutorial's starter pair is separate):
+ * Race 2 adds Gravity Flip; Race 3 adds Shrink Ray + Alien Egg; Race 4 adds Pocket Black
+ * Hole + Clone Decoys; Race 5 and the boss race add Body Swap + UFO Abduction.
+ */
+export const ADVANCED_UNLOCKS_BY_RACE: Record<string, readonly PlayerPowerUp[]> = {
+  race2: ['gravityFlip'],
+  race3: ['shrinkRay', 'alienEgg'],
+  race4: ['pocketBlackHole', 'cloneDecoys'],
+  race5: ['bodySwap', 'ufoAbduction'],
+  race6: ['bodySwap', 'ufoAbduction'],
+};
+
+/** Green-gate reward pool for a campaign race: starter pair in Race 1, then cumulative unlocks. */
+export function powerPoolForRace(raceId: string): readonly PlayerPowerUp[] {
+  if (raceId === 'race1') return STARTER_POWER_UPS;
+  const pool: PlayerPowerUp[] = [...BEGINNER_POWER_UPS];
+  for (const [fromRace, adds] of Object.entries(ADVANCED_UNLOCKS_BY_RACE)) {
+    if (raceId >= fromRace) for (const add of adds) if (!pool.includes(add)) pool.push(add);
+  }
+  return pool;
+}
 
 /** PowerGate categories. The Mystery Gate is reserved for future levels and does not exist here. */
 export type GateCategory = 'green' | 'red';
@@ -124,6 +162,31 @@ export const POWERUP = {
   /** Boss R0-Z1K fires his EMP Nova when the hero is within this range (m). */
   emp_boss_trigger_range: 26,
 
+  /** Gravity Flip: seconds the victim floats helplessly before slamming back down. */
+  gravity_flip_seconds: 2.4,
+  gravity_flip_height: 3.4,
+  /** Furthest rival ahead a Gravity Flip can reach (m). */
+  gravity_flip_range: 55,
+  /** Shrink Ray: seconds at reduced size (and reduced top speed) before regrowing. */
+  shrink_seconds: 5,
+  shrink_scale: 0.45,
+  shrink_speed_factor: 0.82,
+  shrink_range: 50,
+  /** Alien Egg: seconds attached before hatching, then creature steering chaos. */
+  alien_egg_attach_seconds: 1.3,
+  alien_egg_creature_seconds: 3.4,
+  alien_egg_range: 45,
+  /** Pocket Black Hole: seconds it hangs over the road pulling nearby karts in. */
+  black_hole_seconds: 3.2,
+  black_hole_radius: 15,
+  /** Clone Decoys: seconds the three copies race alongside the real kart. */
+  clone_seconds: 4.5,
+  /** Body Swap: furthest rival ahead whose track position can be exchanged (m). */
+  body_swap_range: 48,
+  /** UFO Abduction: metres the victim is dropped back along the track. */
+  ufo_drop_back_m: 55,
+  ufo_range: 60,
+
   /** AI re-evaluates its held power-up at most this often (seconds). */
   ai_think_seconds: 0.35,
   /** Minimum gap between two AI activations of the same racer (seconds). */
@@ -133,9 +196,9 @@ export const POWERUP = {
   cheat_at_remaining: 1.8,
 } as const;
 
-/** Returns true only for the five ordinary beginner power-ups the green gate can award. */
+/** Returns true for any of the twelve ordinary power-ups the green gate can award. */
 export function isGreenPowerUp(value: unknown): value is PlayerPowerUp {
-  return value === 'energyBlast' || value === 'pulseMine' || value === 'plasmaShield' || value === 'voltSurge' || value === 'doubleStrike';
+  return typeof value === 'string' && (ALL_ORDINARY_POWER_UPS as readonly string[]).includes(value);
 }
 
 /** Display name helper (keeps callers free of long lookup chains). */

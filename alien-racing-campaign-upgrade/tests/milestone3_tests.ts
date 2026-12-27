@@ -172,5 +172,42 @@ ok(deployGeometryFor('monster').hopX > deployGeometryFor('bike').hopX, 'Monster-
 ok(deployGeometryFor('hover').arcOut < deployGeometryFor('kart').arcOut, 'Hover pilot lowers gently instead of leaping');
 ok(deployGeometryFor('kart').hopX === 1.65 && deployGeometryFor('kart').hopZ === -3.85, 'Kart geometry preserves the approved boss deployment points');
 
+// ---------- M8 advanced effects on AI racers ----------
+{
+  const m8r = new RivalRacer(track, { startIndex: 200, racingLine: 0, random: () => 0.5 });
+  for (let i = 0; i < 120; i++) m8r.update(1 / 60, true, 1, 0);
+  const cruise = m8r.state.forwardSpeed;
+  ok(cruise > 15, 'M8 rival reaches cruise before effects', cruise.toFixed(1));
+  m8r.applyGravityFlip();
+  let peakFloat = 0;
+  for (let i = 0; i < 85; i++) { m8r.update(1 / 60, true, 1, 0); peakFloat = Math.max(peakFloat, m8r.state.airHeight); }
+  ok(m8r.gravityActive && peakFloat > 2.2, 'Gravity Flip lifts the AI kart high (float peak)', peakFloat.toFixed(2));
+  const speedWhileFloating = m8r.state.forwardSpeed;
+  for (let i = 0; i < 130; i++) m8r.update(1 / 60, true, 1, 0);
+  ok(!m8r.gravityActive && m8r.state.airHeight === 0, 'Gravity Flip ends and the kart slams back to the road');
+  ok(speedWhileFloating < cruise, 'Gravity Flip slows forward progress while floating', `${speedWhileFloating.toFixed(1)} vs ${cruise.toFixed(1)}`);
+  m8r.applyShrink();
+  ok(m8r.shrunk && m8r.shrinkRemaining > 4, 'Shrink Ray shrinks the AI racer for ~5s');
+  for (let i = 0; i < 60; i++) m8r.update(1 / 60, true, 1, 0);
+  ok(m8r.shrunk, 'Shrink still active after 1s');
+  for (let i = 0; i < 260; i++) m8r.update(1 / 60, true, 1, 0);
+  ok(!m8r.shrunk, 'Shrink wears off and the racer regrows');
+  m8r.applyEggCreature();
+  ok(m8r.eggActive, 'Alien Egg creature grabs the AI steering');
+  for (let i = 0; i < 60; i++) m8r.update(1 / 60, true, 1, 0);
+  ok(m8r.eggActive, 'Egg creature still attached after 1s');
+  for (let i = 0; i < 160; i++) m8r.update(1 / 60, true, 1, 0);
+  ok(!m8r.eggActive, 'Egg creature eventually lets go');
+  // Teleport / pull primitives used by Body Swap, UFO drop-back and Pocket Black Hole.
+  const beforeProg = m8r.progressFloat;
+  m8r.teleportTo(beforeProg + 40, 3);
+  ok(Math.abs(m8r.progressFloat - (((beforeProg + 40) % track.count + track.count) % track.count)) < 0.01 && m8r.lateral === 3, 'teleportTo moves the racer along the track (Body Swap / UFO)');
+  m8r.pullAlong(2, -1);
+  ok(m8r.lateral === 2, 'pullAlong nudges lateral (Black Hole pull)');
+  m8r.applyGravityFlip();
+  m8r.teleportTo(300, 0);
+  ok(!m8r.gravityActive && m8r.state.airHeight === 0, 'teleport cancels a Gravity Flip float');
+}
+
 console.log(`\nFAILED: ${failed}`);
 if (failed > 0) process.exit(1);

@@ -8,7 +8,8 @@ import { BOOST_PAD_SAMPLES } from '../src/game/config/raceSettings';
 import { PowerGateSystem, GATE_SPECS, GATE_DEPTH_HALF } from '../src/game/powerups/powerGate';
 import { PlayerPowerUps } from '../src/game/powerups/playerPowerUps';
 import { PulseMineField } from '../src/game/powerups/pulseMine';
-import { POWERUP } from '../src/game/powerups/powerupTypes';
+import { POWERUP, powerPoolForRace, ALL_ORDINARY_POWER_UPS } from '../src/game/powerups/powerupTypes';
+import { decideAiPowerUp, type AiSituation } from '../src/game/powerups/aiPowerUpBrain';
 import { isPulseMineUnlocked, loadProgress, unlockPulseMine } from '../src/game/racing/progression';
 
 let passed = 0, failed = 0;
@@ -177,6 +178,46 @@ const mem = new Map<string, string>();
 ok(!isPulseMineUnlocked(), 'Pulse Mine starts locked');
 ok(unlockPulseMine() && isPulseMineUnlocked() && loadProgress().pulseMineUnlocked, 'Winning unlocks Pulse Mine persistently');
 ok(!unlockPulseMine(), 'Re-winning does not duplicate the first-time unlock');
+
+// ---------- M8: progressive pools for the seven advanced abilities ----------
+ok(powerPoolForRace('race1').length === 2 && !powerPoolForRace('race1').includes('gravityFlip'), 'Race 1 pool stays the starter pair');
+ok(powerPoolForRace('race2').length === 6 && powerPoolForRace('race2').includes('gravityFlip') && !powerPoolForRace('race2').includes('shrinkRay'), 'Race 2 adds Gravity Flip only');
+ok(powerPoolForRace('race3').length === 8 && powerPoolForRace('race3').includes('alienEgg'), 'Race 3 adds Shrink Ray + Alien Egg');
+ok(powerPoolForRace('race4').length === 10 && powerPoolForRace('race4').includes('pocketBlackHole') && powerPoolForRace('race4').includes('cloneDecoys') && !powerPoolForRace('race4').includes('bodySwap'), 'Race 4 adds Pocket Black Hole + Clone Decoys');
+ok(powerPoolForRace('race5').length === 12 && powerPoolForRace('race6').length === 12, 'Race 5/boss pool is the full twelve');
+ok(ALL_ORDINARY_POWER_UPS.length === 12, 'Twelve ordinary power-ups in the full collection');
+ok(powerPoolForRace('race5').every((k) => powerPoolForRace('race2').includes(k) || ALL_ORDINARY_POWER_UPS.indexOf(k) >= 5), 'Pools only grow through the campaign');
+const pgAdv = new PowerGateSystem(track, lcg(4242), undefined, 5, powerPoolForRace('race5'));
+const advGate = pgAdv.gates[0];
+for (let i = 0; i < 2400; i++) {
+  pgAdv.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
+  pgAdv.evaluateRacer('player', advGate.x, advGate.z, false);
+}
+const advCounts = pgAdv.awardedCounts;
+ok(Object.values(advCounts).reduce((a, b) => a + b, 0) === 2400 && Object.values(advCounts).every((n) => n > 100), 'Race 5 gate awards all twelve powers roughly evenly', JSON.stringify(advCounts));
+// Every advanced power stores + activates manually in the single slot.
+for (const kind of ['gravityFlip', 'shrinkRay', 'alienEgg', 'pocketBlackHole', 'cloneDecoys', 'bodySwap', 'ufoAbduction'] as const) {
+  const slot = new PlayerPowerUps();
+  const stored = slot.store(kind);
+  const activated = slot.activate();
+  ok(stored.type === 'collected' && activated?.type === 'activated' && activated.powerUp === kind && slot.held === null, `${kind} stores and manually activates`);
+}
+// AI brain: advanced powers fire only with a real target/reason.
+const sit = (over: Partial<AiSituation>): AiSituation => ({
+  held: null, rivalAhead: null, rivalBehind: null, underFire: false, shielded: false,
+  voltActive: false, deployingMine: false, metresBehindPlayer: 0, onStraight: true, cooldownReady: true, ...over,
+});
+ok(decideAiPowerUp(sit({ held: 'gravityFlip', rivalAhead: 30 })) === 'gravityFlip', 'AI Gravity-Flips a rival in range ahead');
+ok(decideAiPowerUp(sit({ held: 'gravityFlip', rivalAhead: 90 })) === null, 'AI holds Gravity Flip with nobody in range');
+ok(decideAiPowerUp(sit({ held: 'gravityFlip', rivalAhead: 30, cooldownReady: false })) === null, 'AI cooldown gates Gravity Flip');
+ok(decideAiPowerUp(sit({ held: 'shrinkRay', rivalAhead: 20 })) === 'shrinkRay', 'AI Shrink Rays a rival ahead');
+ok(decideAiPowerUp(sit({ held: 'alienEgg', rivalAhead: 20 })) === 'alienEgg', 'AI lays an Alien Egg on a rival ahead');
+ok(decideAiPowerUp(sit({ held: 'bodySwap', rivalAhead: 30 })) === 'bodySwap', 'AI Body Swaps with a rival ahead');
+ok(decideAiPowerUp(sit({ held: 'ufoAbduction', rivalAhead: 40 })) === 'ufoAbduction', 'AI calls a UFO on a rival ahead');
+ok(decideAiPowerUp(sit({ held: 'pocketBlackHole', rivalBehind: 12 })) === 'pocketBlackHole', 'AI drops a Pocket Black Hole for a chaser');
+ok(decideAiPowerUp(sit({ held: 'pocketBlackHole' })) === null, 'AI holds the Black Hole with empty road around');
+ok(decideAiPowerUp(sit({ held: 'cloneDecoys', rivalBehind: 8 })) === 'cloneDecoys', 'AI pops Clone Decoys when threatened from behind');
+ok(decideAiPowerUp(sit({ held: 'cloneDecoys', metresBehindPlayer: 45 })) === 'cloneDecoys', 'AI pops Clone Decoys when falling behind');
 
 console.log(`\nPowerGate rules: ${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

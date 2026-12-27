@@ -518,7 +518,366 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     scene.add(tiers, roofs, crowd);
   }
 
+  addJourneyZones(track, scene, theme);
   addLandmarks(scene, theme);
+}
+
+
+/**
+ * M8 journey zones: one lap now travels through distinct connected places —
+ * Sky Ridge cliffside (120-260), the Azure Skybridge over the lake (280-380),
+ * the Forge Tunnel industrial gallery (460-540), the Emberfall lava fields
+ * (560-670) and the Cloud Plateau platforms (680-800) — before the descent
+ * back into the start straight. All set dressing sits outside the barriers or
+ * under the road, so racing lines, AI and obstacles are untouched. A few
+ * events animate per frame via scene.__zoneUpdate: the tunnel gate doors open
+ * for approaching karts, boulders roll down the Sky Ridge hillside (never
+ * onto the road), the Skybridge waterfall pulses, and a plateau platform
+ * ferries crates back and forth beside the track.
+ */
+function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme): void {
+  const rnd = mulberry32(60606);
+  const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), eul = new THREE.Euler();
+  const v3 = new THREE.Vector3(), vsc = new THREE.Vector3();
+  const setInst = (mesh: THREE.InstancedMesh, idx: number, x: number, y: number, z: number, yaw: number, sx: number, sy: number, sz: number) => {
+    eul.set(0, yaw, 0); quat.setFromEuler(eul);
+    v3.set(x, y, z); vsc.set(sx, sy, sz);
+    m4.compose(v3, quat, vsc);
+    mesh.setMatrixAt(idx, m4);
+  };
+  const ptAt = (sample: number, lateral: number) => {
+    const i = ((sample % track.count) + track.count) % track.count;
+    return {
+      x: track.points[i].x + track.rightX[i] * lateral,
+      y: track.points[i].y,
+      z: track.points[i].z + track.rightZ[i] * lateral,
+      yaw: track.headings[i],
+      index: i,
+    };
+  };
+  const finish = (mesh: THREE.InstancedMesh) => { mesh.instanceMatrix.needsUpdate = true; scene.add(mesh); };
+
+  // ---- overhead zone signs on simple gantries -----------------------------------
+  const signAt = (sample: number, text: string, glow: number) => {
+    const c = ptAt(sample, 0);
+    const g = new THREE.Group();
+    g.position.set(c.x, c.y, c.z);
+    g.rotation.y = c.yaw;
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x2e2748 });
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.7, 7.6, 0.7), postMat);
+      post.position.set(sx * (track.wallHalfWidth + 1.6), 3.8, 0);
+      g.add(post);
+    }
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(track.wallHalfWidth * 2 + 4, 0.8, 0.8), postMat);
+    beam.position.y = 7.6;
+    g.add(beam);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(track.wallHalfWidth * 2 + 4, 0.22, 0.22), new THREE.MeshBasicMaterial({ color: glow }));
+    strip.position.set(0, 7.1, 0.5);
+    g.add(strip);
+    const banner = new THREE.Mesh(
+      new THREE.PlaneGeometry(13, 1.9),
+      new THREE.MeshBasicMaterial({ map: makeBannerTexture(text, '#150826', '#ffffff'), side: THREE.DoubleSide }),
+    );
+    banner.position.set(0, 6.1, -0.55);
+    banner.rotation.y = Math.PI;
+    g.add(banner);
+    scene.add(g);
+  };
+  signAt(122, 'SKY RIDGE PASS', 0x2de2e6);
+  signAt(282, 'AZURE SKYBRIDGE', 0x2de2e6);
+  signAt(462, 'FORGE TUNNEL', 0xff8a2b);
+  signAt(562, 'EMBERFALL', 0xff5a2e);
+  signAt(682, 'CLOUD PLATEAU', 0xffd23f);
+
+  // ---- Sky Ridge: cliff cones hugging the sweeper -------------------------------
+  {
+    const geo = new THREE.ConeGeometry(1, 1, 7);
+    geo.translate(0, 0.5, 0);
+    const mat = new THREE.MeshLambertMaterial({ color: 0x8a6fae, flatShading: true });
+    const samples: number[] = [];
+    for (let smp = 120; smp <= 258; smp += 7) samples.push(smp);
+    const mesh = new THREE.InstancedMesh(geo, mat, samples.length * 2);
+    samples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const off = side * (27 + rnd() * 13);
+        const c = ptAt(smp, off);
+        const w = 8 + rnd() * 7;
+        setInst(mesh, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y - 0.5, c.z, rnd() * 6.3, w, 12 + rnd() * 11, w * (0.7 + rnd() * 0.5));
+      }
+    });
+    finish(mesh);
+  }
+
+  // ---- Azure Skybridge: piers under the elevated hairpin over lake water -------
+  const waterfallMats: THREE.MeshBasicMaterial[] = [];
+  {
+    const lakeMat = new THREE.MeshBasicMaterial({ color: WORLD_THEMES[theme].lake });
+    for (const [x, z, r] of [[268, -18, 78], [196, -46, 62], [252, 52, 48]] as Array<[number, number, number]>) {
+      const lakeGeo = new THREE.CircleGeometry(r, 36);
+      lakeGeo.rotateX(-Math.PI / 2);
+      const lake = new THREE.Mesh(lakeGeo, lakeMat);
+      lake.position.set(x, GROUND_Y + 0.18, z);
+      scene.add(lake);
+    }
+    const pierGeo = new THREE.CylinderGeometry(1.7, 2.4, 1, 10);
+    pierGeo.translate(0, 0.5, 0);
+    const pierMat = new THREE.MeshLambertMaterial({ color: 0x6d6494 });
+    const pierSamples: number[] = [];
+    for (let smp = 282; smp <= 380; smp += 12) pierSamples.push(smp);
+    const piers = new THREE.InstancedMesh(pierGeo, pierMat, pierSamples.length * 2);
+    const beamGeo = new THREE.BoxGeometry(27, 0.7, 1.3);
+    const beams = new THREE.InstancedMesh(beamGeo, pierMat, pierSamples.length);
+    pierSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * 11.0);
+        setInst(piers, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y, c.z, c.yaw, 1, Math.max(1, c.y - GROUND_Y), 1);
+      }
+      const cc = ptAt(smp, 0);
+      setInst(beams, k, cc.x, cc.y - 1.0, cc.z, cc.yaw, 1, 1, 1);
+    });
+    finish(piers); finish(beams);
+    const stripGeo = new THREE.CircleGeometry(1, 24);
+    stripGeo.rotateX(-Math.PI / 2);
+    const stripSamples: number[] = [];
+    for (let smp = 284; smp <= 380; smp += 10) stripSamples.push(smp);
+    const strips = new THREE.InstancedMesh(stripGeo, lakeMat, stripSamples.length * 2);
+    stripSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * 26);
+        setInst(strips, k * 2 + (side > 0 ? 1 : 0), c.x, Math.max(GROUND_Y + 0.22, c.y - 1.6), c.z, c.yaw, 20, 1, 15);
+      }
+    });
+    finish(strips);
+    // Waterfall spilling off the hillside beside the bridge.
+    const fallMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.4, depthWrite: false });
+    waterfallMats.push(fallMat);
+    const fallC = ptAt(352, 33);
+    const cliff = new THREE.Mesh(new THREE.ConeGeometry(9, 17, 7), new THREE.MeshLambertMaterial({ color: 0x8a6fae, flatShading: true }));
+    cliff.position.set(fallC.x, GROUND_Y + 8, fallC.z);
+    scene.add(cliff);
+    const splash = new THREE.Mesh(new THREE.CircleGeometry(5.5, 20), lakeMat);
+    splash.geometry.rotateX(-Math.PI / 2);
+    splash.position.set(fallC.x, GROUND_Y + 0.16, fallC.z);
+    scene.add(splash);
+    void fallMat;
+  }
+
+  // ---- Forge Tunnel: ribbed industrial gallery + factory stacks ------------------
+  let gateGroup: THREE.Group | null = null;
+  let gateDoors: THREE.Group[] = [];
+  let gateOpen = 0;
+  {
+    const ribSamples: number[] = [];
+    for (let smp = 460; smp <= 540; smp += 6) ribSamples.push(smp);
+    const pillarGeo = new THREE.BoxGeometry(1.3, 7.6, 1.3);
+    const pillarMat = new THREE.MeshLambertMaterial({ color: 0x3a3358 });
+    const pillars = new THREE.InstancedMesh(pillarGeo, pillarMat, ribSamples.length * 2);
+    const ribGeo = new THREE.BoxGeometry(track.wallHalfWidth * 2 + 6, 1.1, 1.5);
+    const ribs = new THREE.InstancedMesh(ribGeo, pillarMat, ribSamples.length);
+    const wallGeo = new THREE.BoxGeometry(1.0, 5.2, track.spacing * 6.2);
+    const wallMat = new THREE.MeshLambertMaterial({ color: 0x4a3f74 });
+    const walls = new THREE.InstancedMesh(wallGeo, wallMat, ribSamples.length * 2);
+    const winGeo = new THREE.BoxGeometry(0.2, 0.8, 2.4);
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xffb52e });
+    const winSamples = ribSamples.filter((_, k) => k % 2 === 0);
+    const wins = new THREE.InstancedMesh(winGeo, winMat, winSamples.length * 2);
+    ribSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const j = k * 2 + (side > 0 ? 1 : 0);
+        const p = ptAt(smp, side * (track.wallHalfWidth + 2.2));
+        setInst(pillars, j, p.x, p.y + 3.8, p.z, p.yaw, 1, 1, 1);
+        const w = ptAt(smp, side * (track.wallHalfWidth + 2.7));
+        setInst(walls, j, w.x, w.y + 2.6, w.z, w.yaw, 1, 1, 1);
+      }
+      const c = ptAt(smp, 0);
+      setInst(ribs, k, c.x, c.y + 7.6, c.z, c.yaw, 1, 1, 1);
+    });
+    winSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const w = ptAt(smp, side * (track.wallHalfWidth + 2.1));
+        setInst(wins, k * 2 + (side > 0 ? 1 : 0), w.x, w.y + 3.6, w.z, w.yaw, 1, 1, 1);
+      }
+    });
+    finish(pillars); finish(ribs); finish(walls); finish(wins);
+    // Factory stacks beyond the tunnel walls.
+    const stackMat = new THREE.MeshLambertMaterial({ color: 0x54477e });
+    for (const [smp, off, h] of [[472, 32, 22], [498, -34, 27], [528, 30, 19]] as Array<[number, number, number]>) {
+      const c = ptAt(smp, off);
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, h, 10), stackMat);
+      stack.position.set(c.x, GROUND_Y + h / 2, c.z);
+      scene.add(stack);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff4054 }));
+      beacon.position.set(c.x, GROUND_Y + h + 0.8, c.z);
+      scene.add(beacon);
+      const band = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.3, 8, 20), new THREE.MeshBasicMaterial({ color: 0xff8a2b }));
+      band.rotation.x = Math.PI / 2;
+      band.position.set(c.x, GROUND_Y + h - 2.5, c.z);
+      scene.add(band);
+    }
+    // Mechanical gate mid-tunnel: doors slide open for approaching karts.
+    const gc = ptAt(505, 0);
+    gateGroup = new THREE.Group();
+    gateGroup.position.set(gc.x, gc.y, gc.z);
+    gateGroup.rotation.y = gc.yaw;
+    const doorMat = new THREE.MeshLambertMaterial({ color: 0xd86a1e });
+    const edgeMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+    gateDoors = [];
+    for (const side of [-1, 1]) {
+      const door = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(12.5, 6.2, 0.8), doorMat);
+      panel.position.y = 3.1;
+      door.add(panel);
+      for (const ey of [0.8, 3.1, 5.4]) {
+        const edge = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.35, 0.95), edgeMat);
+        edge.position.y = ey;
+        door.add(edge);
+      }
+      door.position.x = side * 6.25;
+      gateGroup.add(door);
+      gateDoors.push(door);
+    }
+    const gateBeam = new THREE.Mesh(new THREE.BoxGeometry(track.wallHalfWidth * 2 + 6, 1.2, 1.4), pillarMat);
+    gateBeam.position.y = 7.2;
+    gateGroup.add(gateBeam);
+    scene.add(gateGroup);
+  }
+
+  // ---- Emberfall: lava pools, basalt cones and glowing channels ------------------
+  {
+    const lavaSamples: number[] = [];
+    for (let smp = 564; smp <= 668; smp += 9) lavaSamples.push(smp);
+    const poolGeo = new THREE.CircleGeometry(1, 20);
+    poolGeo.rotateX(-Math.PI / 2);
+    const poolMats = [new THREE.MeshBasicMaterial({ color: 0xff6a1f }), new THREE.MeshBasicMaterial({ color: 0xffb52e })];
+    const pools: THREE.InstancedMesh[] = poolMats.map((m) => new THREE.InstancedMesh(poolGeo, m, lavaSamples.length));
+    const poolIdx = [0, 0];
+    lavaSamples.forEach((smp, k) => {
+      const side = k % 2 === 0 ? 1 : -1;
+      const c = ptAt(smp, side * (15.5 + rnd() * 6));
+      const r = 8 + rnd() * 6;
+      const m = k % 2;
+      setInst(pools[m], poolIdx[m]++, c.x, c.y - (c.y - GROUND_Y) * 0.25 + 0.06, c.z, rnd() * 6.3, r, 1, r * (0.6 + rnd() * 0.5));
+    });
+    pools.forEach((m, mi) => { m.count = poolIdx[mi]; });
+    pools.forEach(finish);
+    const basaltGeo = new THREE.ConeGeometry(1, 1, 6);
+    basaltGeo.translate(0, 0.5, 0);
+    const basalt = new THREE.InstancedMesh(basaltGeo, new THREE.MeshLambertMaterial({ color: 0x2a2438, flatShading: true }), lavaSamples.length);
+    lavaSamples.forEach((smp, k) => {
+      const side = k % 2 === 0 ? -1 : 1;
+      const c = ptAt(smp + 4, side * (21 + rnd() * 14));
+      const w = 5 + rnd() * 6;
+      setInst(basalt, k, c.x, GROUND_Y - 0.3, c.z, rnd() * 6.3, w, 5 + rnd() * 8, w);
+    });
+    finish(basalt);
+    const chanGeo = new THREE.BoxGeometry(1.7, 0.22, track.spacing * 8.4);
+    const chans = new THREE.InstancedMesh(chanGeo, poolMats[0], lavaSamples.length * 2);
+    lavaSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * 16.8);
+        setInst(chans, k * 2 + (side > 0 ? 1 : 0), c.x, c.y - 0.18, c.z, c.yaw, 1, 1, 1);
+      }
+    });
+    finish(chans);
+  }
+
+  // ---- Cloud Plateau: supports, floating side platforms, ferry platform ----------
+  let ferry: THREE.Group | null = null;
+  let ferryBase: { x: number; y: number; z: number; rx: number; rz: number } | null = null;
+  {
+    const platSamples: number[] = [];
+    for (let smp = 684; smp <= 798; smp += 14) platSamples.push(smp);
+    const supGeo = new THREE.CylinderGeometry(1.5, 2.1, 1, 10);
+    supGeo.translate(0, 0.5, 0);
+    const supMat = new THREE.MeshLambertMaterial({ color: 0x6d6494 });
+    const sups = new THREE.InstancedMesh(supGeo, supMat, platSamples.length * 2);
+    const discGeo = new THREE.CylinderGeometry(3.6, 3.6, 0.7, 18);
+    const discMat = new THREE.MeshLambertMaterial({ color: 0x7d74a8 });
+    const discs = new THREE.InstancedMesh(discGeo, discMat, platSamples.length);
+    const crateGeo = new THREE.BoxGeometry(1.7, 1.7, 1.7);
+    const crates = new THREE.InstancedMesh(crateGeo, new THREE.MeshLambertMaterial({ color: 0xff9a2e }), platSamples.length);
+    platSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * 7.2);
+        setInst(sups, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y, c.z, c.yaw, 1, Math.max(1, c.y - GROUND_Y), 1);
+      }
+      const side = k % 2 === 0 ? 1 : -1;
+      const d = ptAt(smp + 6, side * (20 + rnd() * 5));
+      setInst(discs, k, d.x, d.y + 0.15, d.z, d.yaw, 1, 1, 1);
+      setInst(crates, k, d.x, d.y + 1.35, d.z, d.yaw + rnd(), 1, 1, 1);
+    });
+    finish(sups); finish(discs); finish(crates);
+    // Ferry platform that glides in and out beside the climb.
+    const fb = ptAt(732, 0);
+    ferryBase = { x: fb.x, y: fb.y, z: fb.z, rx: track.rightX[fb.index], rz: track.rightZ[fb.index] };
+    ferry = new THREE.Group();
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.2, 0.7, 20), new THREE.MeshLambertMaterial({ color: 0xffd23f }));
+    ferry.add(deck);
+    const fc1 = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.8, 1.8), new THREE.MeshLambertMaterial({ color: 0x2de2e6 }));
+    fc1.position.set(-1.2, 1.25, 0.4);
+    const fc2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshLambertMaterial({ color: 0xff5a6e }));
+    fc2.position.set(1.1, 1.05, -0.6);
+    ferry.add(fc1, fc2);
+    ferry.position.set(fb.x - ferryBase.rx * 24, fb.y - 0.3, fb.z - ferryBase.rz * 24);
+    scene.add(ferry);
+  }
+
+  // ---- Rolling boulders on the Sky Ridge hillside (never on the road) -------------
+  const zoneCentre = ptAt(190, 0);
+  const boulders: Array<{ mesh: THREE.Mesh; sx: number; sy: number; sz: number; ex: number; ey: number; ez: number; r: number; off: number }> = [];
+  {
+    const rockMat = new THREE.MeshLambertMaterial({ color: 0x8a6fae, flatShading: true });
+    for (let k = 0; k < 3; k++) {
+      const s = ptAt(165 + k * 26, 31 + k * 2);
+      const e = ptAt(158 + k * 26, 19.5 + k);
+      const r = 1.3 + k * 0.35;
+      const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), rockMat);
+      mesh.position.set(s.x, GROUND_Y + r + 5, s.z);
+      scene.add(mesh);
+      boulders.push({ mesh, sx: s.x, sy: GROUND_Y + r + 5, sz: s.z, ex: e.x, ey: e.y + r, ez: e.z, r, off: k / 3 });
+    }
+  }
+
+  // ---- per-frame dynamic events ----------------------------------------------------
+  let lastT = 0;
+  (scene as unknown as { __zoneUpdate?: (t: number, x: number, z: number) => void }).__zoneUpdate = (t, px, pz) => {
+    const dt = Math.max(0, Math.min(0.1, t - lastT));
+    lastT = t;
+    // Tunnel gate: doors glide open well before the kart arrives, close behind it.
+    if (gateGroup && gateDoors.length === 2) {
+      const dist = Math.hypot(px - gateGroup.position.x, pz - gateGroup.position.z);
+      const target = dist < 58 ? Math.max(0, Math.min(1, (58 - dist) / 30)) : 0;
+      gateOpen = target; void dt;
+      gateDoors[0].position.x = -(6.25 + 11 * gateOpen);
+      gateDoors[1].position.x = 6.25 + 11 * gateOpen;
+    }
+    // Rolling boulders while the player is in the mountain section.
+    const nearZone = Math.hypot(px - zoneCentre.x, pz - zoneCentre.z) < 170;
+    for (const b of boulders) {
+      const cycle = (t * 0.055 + b.off) % 1;
+      const rolling = nearZone ? cycle : 0;
+      b.mesh.position.set(
+        b.sx + (b.ex - b.sx) * rolling,
+        b.sy + (b.ey - b.sy) * rolling + Math.abs(Math.sin(cycle * 22)) * (nearZone ? 0.5 : 0),
+        b.sz + (b.ez - b.sz) * rolling,
+      );
+      b.mesh.rotation.x = rolling * 14;
+      b.mesh.rotation.z = rolling * 9;
+    }
+    // Waterfall shimmer.
+    for (const m of waterfallMats) m.opacity = 0.38 + Math.sin(t * 3.1) * 0.1;
+    // Ferry platform glide.
+    if (ferry && ferryBase) {
+      const off = -31 + (Math.sin(t * 0.45) * 0.5 + 0.5) * 8;
+      ferry.position.set(
+        ferryBase.x + ferryBase.rx * off,
+        ferryBase.y + 0.35 + Math.sin(t * 0.9) * 0.18,
+        ferryBase.z + ferryBase.rz * off,
+      );
+      ferry.rotation.y = t * 0.12;
+    }
+  };
 }
 
 /** Hand-placed landmarks that give each part of the lap a memorable identity. */

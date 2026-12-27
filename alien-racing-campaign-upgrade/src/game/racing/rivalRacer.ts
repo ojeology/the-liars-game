@@ -92,6 +92,16 @@ export class RivalRacer {
   private stripWasOn = false;
   /** Ramp-jump vertical offset above the surface (world units). */
   jumpOffset = 0;
+  /** Gravity Flip: seconds left floating (the jump offset is driven by this, then slams). */
+  gravityRemaining = 0;
+  gravityDuration = 0;
+  /** Shrink Ray: seconds left tiny (slower, smaller). */
+  shrinkRemaining = 0;
+  shrinkDuration = 0;
+  /** Alien Egg creature: seconds of steering wobble after hatching. */
+  eggRemaining = 0;
+  /** Elapsed race clock for wobble phases. */
+  effectClock = 0;
   private jumpVel = 0;
   private prevSlope = 0;
   private minePlantedInRun = false;
@@ -161,6 +171,12 @@ export class RivalRacer {
     this.jumpOffset = 0;
     this.jumpVel = 0;
     this.prevSlope = 0;
+    this.gravityRemaining = 0;
+    this.gravityDuration = 0;
+    this.shrinkRemaining = 0;
+    this.shrinkDuration = 0;
+    this.eggRemaining = 0;
+    this.effectClock = 0;
     this.minePlantedInRun = false;
     this.seen.clear();
     this.clean = 0;
@@ -248,6 +264,56 @@ export class RivalRacer {
     this.jumpOffset = Math.max(this.jumpOffset, 0.15);
   }
 
+  /** Gravity Flip hit: float helplessly, then slam down with a spin and speed cut. */
+  applyGravityFlip(duration: number = POWERUP.gravity_flip_seconds): void {
+    this.gravityRemaining = duration;
+    this.gravityDuration = duration;
+    this.jumpVel = 0;
+  }
+
+  get gravityActive(): boolean { return this.gravityRemaining > 0; }
+  get shrunk(): boolean { return this.shrinkRemaining > 0; }
+  get eggActive(): boolean { return this.eggRemaining > 0; }
+
+  /** Shrink Ray hit: tiny and slow for a few seconds. */
+  applyShrink(duration: number = POWERUP.shrink_seconds): void {
+    this.shrinkRemaining = duration;
+    this.shrinkDuration = duration;
+  }
+
+  /** Alien Egg hatched: the creature grabs the steering for a few seconds. */
+  applyEggCreature(duration: number = POWERUP.alien_egg_creature_seconds): void {
+    this.eggRemaining = duration;
+  }
+
+  /** Current fractional centreline progress in samples (for Body Swap / UFO placement). */
+  get progressFloat(): number { return this.s; }
+
+  /** Sets cruise speed directly (teleports from swaps/abductions). */
+  setCruiseSpeed(v: number): void { this.speed = Math.max(0, v); }
+
+  /** Teleports this racer to a centreline progress + lateral (Body Swap / UFO drop-back). */
+  teleportTo(samplesFloat: number, lateral: number): void {
+    const n = this.track.count;
+    this.s = ((samplesFloat % n) + n) % n;
+    this.lateral = Math.max(-8, Math.min(8, lateral));
+    this.line = this.lateral;
+    this.lineTimer = 2;
+    this.side = 0;
+    this.gravityRemaining = 0;
+    this.jumpOffset = 0;
+    this.jumpVel = 0;
+    this.applyState();
+  }
+
+  /** Gravity pull from a Pocket Black Hole: nudge along-track and sideways. */
+  pullAlong(deltaSamples: number, lateralDelta: number): void {
+    const n = this.track.count;
+    this.s = (((this.s + deltaSamples) % n) + n) % n;
+    this.lateral = Math.max(-8, Math.min(8, this.lateral + lateralDelta));
+    this.applyState();
+  }
+
   /** EMP Nova hit (R0-Z1K signature): systems fried — shield, held power, Volt Surge and strip charge wiped, any deployment/strike cancelled, plus spin + speed cut. Shields do not absorb it. */
   applyEmpHit(): void {
     this.shieldRemaining = 0;
@@ -258,6 +324,9 @@ export class RivalRacer {
     if (this.strikeElapsed >= 0) { this.strikeElapsed = -1; this.strikeTargetId = ''; this.strikeShotsFired = 0; this.justFiredShot = 0; }
     if (this.deployingMine) { this.deployingMine = false; this.mineDeployT = -1; this.justPlantedMine = false; }
     this.aiCooldown = Math.max(this.aiCooldown, 1.5);
+    this.gravityRemaining = 0;
+    this.shrinkRemaining = 0;
+    this.eggRemaining = 0;
     this.applyImpact(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep);
   }
 
@@ -358,7 +427,26 @@ export class RivalRacer {
     if (this.shieldRemaining > 0) this.shieldRemaining = Math.max(0, this.shieldRemaining - dt);
     if (this.voltRemaining > 0) this.voltRemaining = Math.max(0, this.voltRemaining - dt);
     if (this.aiCooldown > 0) this.aiCooldown = Math.max(0, this.aiCooldown - dt);
+    this.effectClock += dt;
+    if (this.gravityRemaining > 0) {
+      const before = this.gravityRemaining;
+      this.gravityRemaining = Math.max(0, this.gravityRemaining - dt);
+      if (before > 0 && this.gravityRemaining === 0) {
+        // Slam back down: shocked spin and a solid speed cut, then race on.
+        this.speed *= 0.62;
+        this.spin = Math.max(this.spin, 0.55);
+        this.jumpOffset = 0;
+      }
+    }
+    if (this.shrinkRemaining > 0) this.shrinkRemaining = Math.max(0, this.shrinkRemaining - dt);
+    if (this.eggRemaining > 0) this.eggRemaining = Math.max(0, this.eggRemaining - dt);
 
+    // Gravity Flip: suspended in the air on a smooth rise-hold-slam arc (no ballistic ramp logic).
+    if (this.gravityRemaining > 0 && this.gravityDuration > 0) {
+      const frac = 1 - this.gravityRemaining / this.gravityDuration;
+      this.jumpOffset = Math.abs(Math.sin(Math.PI * Math.min(1, frac))) * POWERUP.gravity_flip_height;
+      this.jumpVel = 0;
+    } else if (this.gravityRemaining <= 0) {
     // Ramp jumps for AI too: launch off steep crests, land ballistically.
     {
       const i0 = this.index, i1 = (i0 + 1) % n, im1 = (i0 - 1 + n) % n;
@@ -373,6 +461,7 @@ export class RivalRacer {
         if (this.jumpOffset <= 0) { this.jumpOffset = 0; this.jumpVel = 0; }
       }
       this.prevSlope = slopeNow;
+    }
     }
 
     // Pick a new racing line now and then, like a driver hunting for the best route.
@@ -420,6 +509,8 @@ export class RivalRacer {
       }
     }
     if (blocked !== 0) want = Math.max(-6, Math.min(6, this.lateral + Math.sign(blocked) * 2.6));
+    // Alien Egg creature: the passenger grabs the wheel and yanks it side to side.
+    if (this.eggRemaining > 0) want = Math.max(-7, Math.min(7, want + Math.sin(this.effectClock * 6.5) * 2.1));
     if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
     const ease = this.cheatRemaining > 0 ? 0 : Math.max(0, Math.min(1, (lead - this.easeFrom) / (this.easeFull - this.easeFrom)));
     let limit = active ? this.corner[i] * speedMultiplier * (1 - ease * (1 - this.easeStrength)) : 0;
@@ -440,6 +531,8 @@ export class RivalRacer {
       // Collected Volt Surge: bounded boost, still respectful of corner safety.
       limit = Math.max(limit, Math.min(this.topSpeed * 1.32, this.corner[i] * 1.18 + 6));
     }
+    if (this.gravityRemaining > 0) limit *= 0.55;
+    if (this.shrinkRemaining > 0) limit *= POWERUP.shrink_speed_factor;
     if (this.cheatRemaining > 0) {
       this.speed = Math.min(limit, this.speed + 44 * dt);
     } else if (this.speed > limit) this.speed = Math.max(limit, this.speed - BRAKE * dt);

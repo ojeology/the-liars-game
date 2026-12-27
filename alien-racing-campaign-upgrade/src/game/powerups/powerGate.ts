@@ -1,5 +1,5 @@
 import { TrackData, wrapIndex } from '../track/trackData';
-import { BEGINNER_POWER_UPS, PlayerPowerUp, POWERUP } from './powerupTypes';
+import { ALL_ORDINARY_POWER_UPS, BEGINNER_POWER_UPS, PlayerPowerUp, POWERUP } from './powerupTypes';
 
 /**
  * PowerGate placements around Nebula Sprint.
@@ -32,6 +32,12 @@ export const GATE_SPECS: readonly GateSpec[] = [
   { id: 'red-2', category: 'red', sample: 456, lateral: -6.4, halfWidth: 2.3 },
   { id: 'red-3', category: 'red', sample: 742, lateral: -6.2, halfWidth: 2.3 },
 ];
+
+function emptyAwardCounts(): Record<PlayerPowerUp, number> {
+  const counts = {} as Record<PlayerPowerUp, number>;
+  for (const k of ALL_ORDINARY_POWER_UPS) counts[k] = 0;
+  return counts;
+}
 
 /** Half-depth (along the track) of the zone where a kart is "inside" a gate. */
 export const GATE_DEPTH_HALF = 3.2;
@@ -76,7 +82,7 @@ export class PowerGateSystem {
   /** The reward pool this system draws from (starter pair or the full beginner four). */
   readonly pool: readonly PlayerPowerUp[];
   /** Distribution counters, handy for diagnostics. */
-  awardedCounts: Record<PlayerPowerUp, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0, doubleStrike: 0 };
+  awardedCounts: Record<PlayerPowerUp, number> = emptyAwardCounts();
 
   /** Seconds a used green gate takes to recharge (upgradable via Energy Core). */
   readonly cooldownSeconds: number;
@@ -109,7 +115,7 @@ export class PowerGateSystem {
       g.readyFlash = 0;
       g.inside.clear();
     }
-    this.awardedCounts = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0, doubleStrike: 0 };
+    this.awardedCounts = emptyAwardCounts();
   }
 
   update(dt: number): void {

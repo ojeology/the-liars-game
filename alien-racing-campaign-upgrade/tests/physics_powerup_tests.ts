@@ -162,5 +162,46 @@ for (let f = 0; f < 100 * 60; f++) {
 ok(simDeploys >= 2, `Director schedules at least two Pulse Mine deployments (${simDeploys})`);
 ok(minGap >= POWERUP.mine_min_gap_seconds - 0.1, `Deployments are well separated (${minGap.toFixed(1)}s min gap)`);
 void R;
+// Gravity Flip on the player kart: rises, floats, slams, recovers - never permanently disabled.
+{
+  const fp = new KartPhysics();
+  fp.reset(0, 0, 0, 0.4);
+  for (let i = 0; i < 200; i++) fp.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
+  const cruiseF = fp.state.forwardSpeed;
+  fp.applyGravityFlip();
+  let peakOff = 0;
+  let speedAtPeak = 0;
+  for (let i = 0; i < 75; i++) {
+    fp.step(1 / 60, { steer: 0.5, autoDrift: false, brake: false }, surf, true);
+    if (fp.state.gravityOffset > peakOff) { peakOff = fp.state.gravityOffset; speedAtPeak = fp.state.forwardSpeed; }
+  }
+  ok(peakOff > 2.5, 'Gravity Flip lifts the player kart high', peakOff.toFixed(2));
+  ok(speedAtPeak < cruiseF, 'Gravity Flip cuts speed while floating', `${speedAtPeak.toFixed(1)} vs ${cruiseF.toFixed(1)}`);
+  for (let i = 0; i < 90; i++) fp.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
+  ok(fp.state.gravityRemaining === 0 && fp.state.gravityOffset === 0, 'Gravity Flip ends with a slam back to the road');
+  ok(fp.state.forwardSpeed > 8, 'Player keeps racing after the slam (never disabled)');
+}
+// Shrink Ray + Alien Egg creature on the player kart.
+{
+  const sp = new KartPhysics();
+  sp.reset(0, 0, 0, 0.4);
+  for (let i = 0; i < 200; i++) sp.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
+  const cruiseS = sp.state.forwardSpeed;
+  sp.applyShrink();
+  for (let i = 0; i < 120; i++) sp.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
+  ok(sp.state.shrinkRemaining > 0 && sp.state.forwardSpeed < cruiseS, 'Shrink Ray slows the player kart', `${sp.state.forwardSpeed.toFixed(1)} vs ${cruiseS.toFixed(1)}`);
+  for (let i = 0; i < 200; i++) sp.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
+  ok(sp.state.shrinkRemaining === 0, 'Shrink wears off');
+  sp.applyEggCreatureDisruption();
+  ok(sp.state.eggRemaining > 2 && sp.state.mineDisruptRemaining > 2, 'Alien Egg creature disturbs player steering for ~3.4s');
+  for (let i = 0; i < 240; i++) sp.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
+  // Teleport (Body Swap / UFO): exact placement, clean state.
+  const tp = new KartPhysics();
+  tp.reset(0, 0, 0, 0.4);
+  tp.applyGravityFlip();
+  tp.teleportTo(50, -20, 1.2, 20);
+  ok(tp.state.x === 50 && tp.state.z === -20 && tp.state.gravityRemaining === 0 && !tp.state.airborne, 'Teleport places the player kart exactly, clearing flight state');
+}
+
 console.log(`\nPhysics/powerup integration rules: ${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

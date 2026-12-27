@@ -523,6 +523,59 @@ export class AudioEngine {
     this.tone(520, 0.3, 'sawtooth', 0.1, 980, 0.02);
   }
 
+  /** Gravity Flip: a wobbly anti-gravity sweep that drops back with a thump. */
+  playGravityFlip(): void {
+    this.tone(180, 0.9, 'sine', 0.18, 720);
+    this.tone(240, 0.9, 'triangle', 0.1, 960, 0.05);
+    this.tone(90, 0.3, 'sine', 0.3, 40, 0.85);
+    this.playNoiseBurst(0.5, 0.1, 1400, 'bandpass');
+  }
+
+  /** Body Swap: a quick whoosh-and-pop teleporter chirp. */
+  playBodySwap(): void {
+    this.tone(320, 0.35, 'sine', 0.16, 1240);
+    this.tone(1240, 0.3, 'sine', 0.14, 320, 0.12);
+    this.playNoiseBurst(0.3, 0.14, 2200, 'bandpass');
+  }
+
+  /** Pocket Black Hole: a sucking vacuum sweep into a heavy wobble. */
+  playBlackHole(): void {
+    this.tone(900, 1.1, 'sawtooth', 0.1, 90);
+    this.tone(1200, 1.1, 'sine', 0.12, 140, 0.04);
+    this.playNoiseBurst(1.1, 0.16, 600, 'lowpass');
+    this.tone(70, 0.5, 'sine', 0.3, 36, 1.0);
+  }
+
+  /** Alien Egg: a wet squelch, then a squeaky hatch pop. */
+  playEggAttach(): void {
+    this.tone(520, 0.22, 'sine', 0.16, 210);
+    this.playNoiseBurst(0.2, 0.12, 900, 'bandpass');
+  }
+
+  playEggHatch(): void {
+    for (let i = 0; i < 4; i++) this.tone(700 + i * 180, 0.09, 'square', 0.09, 1200, i * 0.06);
+    this.playNoiseBurst(0.25, 0.14, 1800, 'highpass');
+  }
+
+  /** Shrink Ray: a cartoon zap-shrink with a descending twinkle. */
+  playShrinkRay(): void {
+    this.tone(1500, 0.45, 'sine', 0.14, 240);
+    this.tone(1900, 0.4, 'triangle', 0.09, 420, 0.04);
+    this.playNoiseBurst(0.3, 0.1, 3000, 'highpass');
+  }
+
+  /** UFO Abduction: warbling tractor-beam hum with a rising scoop. */
+  playUfo(): void {
+    for (let i = 0; i < 6; i++) this.tone(440 + (i % 2) * 220, 0.16, 'sine', 0.1, undefined, i * 0.14);
+    this.tone(160, 1.2, 'triangle', 0.12, 520, 0.05);
+    this.playNoiseBurst(0.9, 0.08, 1200, 'bandpass');
+  }
+
+  /** Clone Decoys: a bright triple shimmer as the copies pop in. */
+  playClones(): void {
+    [660, 880, 1108].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.1, f * 1.5, i * 0.07));
+  }
+
   /** Rocket impact: deep explosion boom with crackling debris. */
   playRocketHit(): void {
     this.tone(90, 0.9, 'sine', 0.42, 30);

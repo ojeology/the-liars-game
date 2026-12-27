@@ -112,6 +112,17 @@ export interface KartState {
   airHeight: number;
   airVelY: number;
   airPitch: number;
+  /** Gravity Flip (advanced power): seconds left floating, total duration and live height offset. */
+  gravityRemaining: number;
+  gravityDuration: number;
+  gravityOffset: number;
+  /** Shrink Ray (advanced power): seconds left tiny. */
+  shrinkRemaining: number;
+  shrinkDuration: number;
+  /** Alien Egg creature (advanced power): seconds of passenger steering chaos left. */
+  eggRemaining: number;
+  /** Full spins during Gravity Flip float, for the model presentation. */
+  gravitySpin: number;
   /** One-frame flags for launch/landing feedback (sound, suspension, camera). */
   justLaunched: boolean;
   justLanded: boolean;
@@ -172,6 +183,13 @@ export function createKartState(): KartState {
     airHeight: 0,
     airVelY: 0,
     airPitch: 0,
+    gravityRemaining: 0,
+    gravityDuration: 0,
+    gravityOffset: 0,
+    shrinkRemaining: 0,
+    shrinkDuration: 0,
+    eggRemaining: 0,
+    gravitySpin: 0,
     justLaunched: false,
     justLanded: false,
   };
@@ -263,6 +281,13 @@ export class KartPhysics {
     s.airHeight = 0;
     s.airVelY = 0;
     s.airPitch = 0;
+    s.gravityRemaining = 0;
+    s.gravityDuration = 0;
+    s.gravityOffset = 0;
+    s.shrinkRemaining = 0;
+    s.shrinkDuration = 0;
+    s.eggRemaining = 0;
+    s.gravitySpin = 0;
     s.justLaunched = false;
     s.justLanded = false;
     this.lastSurfaceY = null;
@@ -384,6 +409,57 @@ export class KartPhysics {
     if (s.launchOffset < 0.01) s.launchOffset = 0.02;
   }
 
+  /** Gravity Flip hit: the kart rises helplessly into the air, floats, then slams down. */
+  applyGravityFlip(duration: number = POWERUP.gravity_flip_seconds): void {
+    const s = this.state;
+    s.gravityRemaining = duration;
+    s.gravityDuration = duration;
+    s.gravityOffset = 0;
+    s.gravitySpin = 0;
+  }
+
+  /** Shrink Ray hit: tiny (top speed capped in step) until the timer runs out. */
+  applyShrink(duration: number = POWERUP.shrink_seconds): void {
+    const s = this.state;
+    s.shrinkRemaining = duration;
+    s.shrinkDuration = duration;
+  }
+
+  /** Alien Egg hatched: the creature yanks the steering (reuses the mine wobble) for a few seconds. */
+  applyEggCreatureDisruption(duration: number = POWERUP.alien_egg_creature_seconds): void {
+    const s = this.state;
+    s.eggRemaining = duration;
+    s.forwardSpeed = Math.max(6, s.forwardSpeed * 0.85);
+    this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
+    s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, duration);
+    s.mineDisruptDuration = Math.max(s.mineDisruptDuration, duration);
+    this.disruptClock = 0;
+  }
+
+  /** Teleports the kart (Body Swap / UFO drop-back): exact placement, clean ramp state. */
+  teleportTo(x: number, z: number, heading: number, forwardSpeed: number): void {
+    const s = this.state;
+    s.x = x;
+    s.z = z;
+    s.heading = heading;
+    s.forwardSpeed = forwardSpeed;
+    s.lateralSpeed = 0;
+    this.setVelocity(Math.sin(heading) * forwardSpeed, Math.cos(heading) * forwardSpeed);
+    s.airborne = false;
+    s.airHeight = 0;
+    s.airVelY = 0;
+    s.gravityRemaining = 0;
+    s.gravityOffset = 0;
+    s.gravitySpin = 0;
+    s.launchOffset = 0;
+    s.launchTime = 0;
+    s.launchSpin = 0;
+    this.lastSurfaceY = null;
+    this.prevGroundSlope = 0;
+    this.prevHeading = heading;
+    this.prevForwardSpeed = forwardSpeed;
+  }
+
   /** Airborne getter (ramp jumps; mine launches are tracked separately). */
   get isAirborne(): boolean {
     return this.state.airborne;
@@ -486,6 +562,29 @@ export class KartPhysics {
       s.driftHopJustStarted = true;
     }
     s.drifting = isDriftingNow;
+
+    // Advanced-power timers (Gravity Flip / Shrink Ray / Alien Egg creature).
+    if (s.gravityRemaining > 0) {
+      const before = s.gravityRemaining;
+      s.gravityRemaining = Math.max(0, s.gravityRemaining - dt);
+      const frac = s.gravityDuration > 0 ? 1 - s.gravityRemaining / s.gravityDuration : 1;
+      s.gravityOffset = Math.abs(Math.sin(Math.PI * Math.min(1, frac))) * POWERUP.gravity_flip_height;
+      s.gravitySpin += dt * 2.4;
+      if (before > 0 && s.gravityRemaining === 0) {
+        // Slam: suspension thump, speed cut and a brief wobble, then race on.
+        s.gravityOffset = 0;
+        s.gravitySpin = 0;
+        s.suspensionVel += 3.2;
+        s.forwardSpeed = Math.max(6, s.forwardSpeed * 0.62);
+        s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, 0.5);
+        s.mineDisruptDuration = Math.max(s.mineDisruptDuration, 0.5);
+        this.disruptClock = 0;
+      }
+    } else {
+      s.gravityOffset = 0;
+    }
+    if (s.shrinkRemaining > 0) s.shrinkRemaining = Math.max(0, s.shrinkRemaining - dt);
+    if (s.eggRemaining > 0) s.eggRemaining = Math.max(0, s.eggRemaining - dt);
 
     // Simulate vertical hop offset (gravity & spring return)
     // Pulse Mine launch (vertical hop and barrel roll) runs independently of driving.
@@ -609,6 +708,7 @@ export class KartPhysics {
     let yawRate = -s.steer * S.steering_strength * lowSpeed * highSpeed * reverseSign;
     if (s.drifting) yawRate *= S.drift_yaw_multiplier;
     if (s.airborne) yawRate *= 0.45; // limited air control - enough to choose a landing line
+    if (s.gravityRemaining > 0) yawRate *= 0.35; // floating helplessly: barely steerable
     const yawCap = s.drifting ? S.max_drift_yaw_rate : S.max_yaw_rate;
     yawRate = clamp(yawRate, -yawCap, yawCap);
     s.heading += yawRate * dt;
@@ -630,6 +730,8 @@ export class KartPhysics {
     const offRoadFactor = surface.onShoulder ? S.offroad_speed_multiplier : 1;
     let topSpeed = S.maximum_speed * this.topSpeedMul * (1 + nitroTopFraction) * offRoadFactor;
     if (s.voltSurgeActive) topSpeed = Math.max(topSpeed, s.voltSurgeSpeed);
+    if (s.shrinkRemaining > 0) topSpeed *= POWERUP.shrink_speed_factor;
+    if (s.gravityRemaining > 0) topSpeed *= 0.55;
 
     // Automatic acceleration, or braking while BRAKE is held
     if (allowDriving && input.brake) {

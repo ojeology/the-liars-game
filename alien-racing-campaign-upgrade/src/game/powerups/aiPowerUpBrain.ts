@@ -115,5 +115,45 @@ export function decideAiPowerUp(s: AiSituation): PlayerPowerUp | null {
     return null;
   }
 
+  // Advanced abilities: only with a real target / real reason, never on reflex spam.
+  if (held === 'gravityFlip') {
+    if (s.deployingMine || s.striking || s.shielded) return null;
+    if (s.rivalAhead !== null && s.rivalAhead > 4 && s.rivalAhead <= POWERUP.gravity_flip_range) return 'gravityFlip';
+    return null;
+  }
+  if (held === 'shrinkRay') {
+    if (s.deployingMine || s.striking) return null;
+    if (s.rivalAhead !== null && s.rivalAhead > 3 && s.rivalAhead <= POWERUP.shrink_range) return 'shrinkRay';
+    return null;
+  }
+  if (held === 'alienEgg') {
+    if (s.deployingMine || s.striking) return null;
+    if (s.rivalAhead !== null && s.rivalAhead > 3 && s.rivalAhead <= POWERUP.alien_egg_range) return 'alienEgg';
+    return null;
+  }
+  if (held === 'bodySwap') {
+    if (s.deployingMine || s.striking) return null;
+    if (s.rivalAhead !== null && s.rivalAhead > 4 && s.rivalAhead <= POWERUP.body_swap_range) return 'bodySwap';
+    return null;
+  }
+  if (held === 'ufoAbduction') {
+    if (s.deployingMine || s.striking) return null;
+    if (s.rivalAhead !== null && s.rivalAhead > 4 && s.rivalAhead <= POWERUP.ufo_range) return 'ufoAbduction';
+    return null;
+  }
+  if (held === 'pocketBlackHole') {
+    if (s.deployingMine || s.striking) return null;
+    const chaser = s.rivalBehind !== null && s.rivalBehind > 4 && s.rivalBehind < 32;
+    const leader = s.rivalAhead !== null && s.rivalAhead > 3 && s.rivalAhead < 22;
+    if (chaser || leader) return 'pocketBlackHole';
+    return null;
+  }
+  if (held === 'cloneDecoys') {
+    if (s.deployingMine || s.striking) return null;
+    const threatened = s.rivalBehind !== null && s.rivalBehind < 16;
+    if (threatened || s.metresBehindPlayer > 24) return 'cloneDecoys';
+    return null;
+  }
+
   return null;
 }
