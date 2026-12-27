@@ -112,9 +112,10 @@ def main():
             const hud = w.getHud(); const firstCue = hud.tutorialCue;
             h.step(90, () => ({steer: 1, brake: false}));                             // steer
             const secondCue = w.getHud().tutorialCue;
-            { const t = w.track, wrap = (i) => ((i % t.count) + t.count) % t.count;                  // auto-drift by steering in (no button)
-              const dOf = (i) => { let d = t.headings[wrap(i + 34)] - t.headings[wrap(i)]; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
-              h.placePlayer(408, 0, 34); h.step(150, () => ({steer: 0.8 * (dOf(408) < 0 ? 1 : -1), brake: false})); }
+            h.placePlayer(408, 0, 34);
+            const tn = w.track.count; const dd = w.track.headings[(408+34)%tn] - w.track.headings[(408+4)%tn];
+            const sgn = dd < 0 ? 1 : -1;                                           // steer INTO the corner: drifting is player-driven now
+            h.step(150, () => ({steer: sgn, brake: false}));
             const thirdCue = w.getHud().tutorialCue;
             h.drawNow();
             return { phase: w.session.phase, totalRacers: hud.totalRacers, position: hud.position, laps: hud.totalLaps, firstCue, secondCue, thirdCue }; }""")

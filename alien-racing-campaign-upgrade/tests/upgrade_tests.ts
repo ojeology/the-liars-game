@@ -9,7 +9,7 @@ import { buildTrackData, wrapIndex } from '../src/game/track/trackData';
 import { OBSTACLE_SPECS } from '../src/game/track/obstacleSpecs';
 import { BEGINNER_POWER_UPS, POWERUP } from '../src/game/powerups/powerupTypes';
 import { decideAiPowerUp, AiSituation } from '../src/game/powerups/aiPowerUpBrain';
-import { assistedSteer, cornerAhead } from '../src/game/racing/assistedDrift';
+import { driftIntent, cornerAhead } from '../src/game/racing/assistedDrift';
 import { KartPhysics } from '../src/game/vehicle/kartPhysics';
 import { RivalRacer } from '../src/game/racing/rivalRacer';
 import { applyRaceResult, defaultSave, loadCampaign, saveCampaign } from '../src/game/campaign/campaign';
@@ -74,22 +74,18 @@ ok(leftCorner >= 0 && rightCorner >= 0, 'Track has both left and right corners f
 ok(straight >= 0, 'Track has straights where assisted drift must stay off', `straight@${straight}`);
 if (rightCorner >= 0) {
   const info = cornerAhead(track, rightCorner);
-  const a = assistedSteer(0, info, true);
-  ok(!a.assisting && a.steer === 0, 'Zero player steering: NO auto-steer (the game must not play itself)');
-  const b = assistedSteer(0.6, info, true);
-  ok(b.assisting && b.steer > 0.7, 'Steering INTO a right corner amplifies that steer right', b.steer.toFixed(2));
-  const c = assistedSteer(-0.6, info, true);
-  ok(!c.assisting && c.steer === -0.6, 'Counter-steering is never overridden by the assist');
-  const d = assistedSteer(0.6, info, false);
-  ok(!d.assisting && d.steer === 0.6, 'No assist while auto-drift is not allowed (e.g. airborne)');
+  const a = driftIntent(1, info, true);
+  ok(a.assisting && a.steer === 1, 'Steering right into a right corner signals the button-free drift, steer untouched');
+  const b = driftIntent(0, info, true);
+  ok(!b.assisting && b.steer === 0, 'Hands-off into a corner: no drift, no auto-steer');
 }
 if (leftCorner >= 0) {
-  const a = assistedSteer(-0.6, cornerAhead(track, leftCorner), true);
-  ok(a.assisting && a.steer < -0.7, 'Steering INTO a left corner amplifies that steer left', a.steer.toFixed(2));
+  const a = driftIntent(-1, cornerAhead(track, leftCorner), true);
+  ok(a.assisting && a.steer === -1, 'Steering left into a left corner signals the drift, steer untouched');
 }
 if (straight >= 0) {
-  const a = assistedSteer(0.1, cornerAhead(track, straight), true);
-  ok(!a.assisting && Math.abs(a.steer - 0.1) < 1e-9, 'Straight road: no unwanted drift assist (wall-side driving unaffected)');
+  const a = driftIntent(0.1, cornerAhead(track, straight), true);
+  ok(!a.assisting && Math.abs(a.steer - 0.1) < 1e-9, 'Straight road: no drift signal, steering untouched (wall-side driving unaffected)');
 }
 
 // ---------- ramp jump physics ----------

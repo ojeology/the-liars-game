@@ -34,7 +34,7 @@ interface TouchButtonProps {
  * A large touch button. Several pointers can hold the same button; it only releases
  * once every pointer on it has lifted. Different buttons can be held together, so the
  * player can steer with the left thumb while braking/boosting with the right.
- * There is no DRIFT button: corners drift automatically (blue charge strips).
+ * There is no DRIFT button: steering into a corner drifts automatically (blue charge strips).
  */
 function TouchButton({ label, sublabel, name, world, tone, ariaLabel, size, disabled, onTap }: TouchButtonProps) {
   const pointers = useRef(new Set<number>());

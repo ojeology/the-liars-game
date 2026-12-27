@@ -141,21 +141,19 @@ EMP button/absence of Earth Shockwave/effects/once-only); upgrade browser
 11/11; campaign browser 24/24; build 2,634.48 kB (gzip 1,033.26 kB).
 Screenshots: `m4-robot-emp.png`, `m4-boss-emp.png`, refreshed `m3-mobile.png`.
 
-### Drift no longer plays the game (player-led assist)
-Complaint: holding only the accelerator steered and drifted the kart through
-every corner by itself. Cause: the corner assist injected 0.45–0.85 of steering
-towards any corner ahead even with ZERO player input (the old unit test even
-said "without touching steering"), which passes the 0.25 drift threshold, so
-the autopilot drove the whole track. Fix in assistedDrift.ts: the assist is
-now intent-gated — it engages only while the player steers INTO the corner
-(deadzone 0.12, full nudge at 0.5 input) and it AMPLIFIES that steering
-(+0.18..+0.48 towards the corner, clamped) instead of replacing it. Zero,
-light or counter steering drives exactly as the player asks: no auto-steer,
-no drift, no nitro charge from drifting. Button-free corner drifting is still
-there — press into a corner (or across a blue strip) and the kart drifts
-automatically; the tutorial cue now teaches this. Tests updated to the new
-contract: unit suites (hands-off corners never drift; steer-in amplifies and
-drifts; counter-steer never overridden; airborne gate unchanged), plus a new
-browser regression: 27/27 milestone3, 11/11 upgrade, 24/24 campaign, zero JS
-errors; balance sim profiles unchanged (beginner 0/40 … good+drift 40/40 wins,
-allFinish) because the sims supply real steering.
+### Steering is the player's own again ("the game plays itself" — fixed)
+The old auto-assist blended the player's steering down to 65% and added up to
+0.85 of its own steer towards any corner within ~34 samples, then drifted for
+the player — with hands off, the kart steered and drifted itself (blended
+steer 0.45–0.85 cleared the 0.25 drift gate with zero input). Now the corner
+scan never touches steering: it only decides when the PLAYER's steering into
+a detected corner (>= 0.12 towards the corner) triggers the button-free
+drift, like an invisible drift button you steer instead of press. Hands-off
+never drifts, counter-steering has full authority, straights never drift.
+`assistedSteer` was renamed `driftIntent` (same file, `assistedDrift.ts`);
+tutorial cue reworded ("steer into the corner over it"). Tests updated:
+milestone3 node suite asserts intent semantics, upgrade browser suite now
+proves hands-off-clean + steer-into-corner drifts, campaign tutorial autopilot
+steers into the strip corner itself, and the upgrade activation test returns
+to the line behind a rival before striking (no more relying on hidden
+auto-steer). All suites green (see below).

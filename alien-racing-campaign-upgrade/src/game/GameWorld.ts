@@ -16,7 +16,7 @@ import { PlayerPowerUps } from './powerups/playerPowerUps';
 import { PulseMineField } from './powerups/pulseMine';
 import { BEGINNER_POWER_UPS, POWERUP, PlayerPowerUp, powerUpName, STARTER_POWER_UPS } from './powerups/powerupTypes';
 import { decideAiPowerUp, pickDoubleStrikeTarget } from './powerups/aiPowerUpBrain';
-import { assistedSteer, cornerAhead } from './racing/assistedDrift';
+import { driftIntent, cornerAhead } from './racing/assistedDrift';
 import { DRIFT_STRIP_CHARGE_RATE, stripAtIndex } from './racing/driftStrips';
 import { deployGeometryFor, DriverRig, RigAction } from './characters/driverRig';
 import { MineDirector } from './racing/mineDirector';
@@ -1577,7 +1577,7 @@ export class GameWorld {
   private tutorialCueText(): string | null {
     if (this.raceDef.kind !== 'tutorial' || this.session.phase !== 'racing') return null;
     if (!this.tutorialSteered) return 'STEER: hold ◀ or ▶ to follow the track';
-    if (!this.tutorialDrifted) return 'BLUE STRIP: steer INTO the corner across it — the kart auto-drifts';
+    if (!this.tutorialDrifted) return 'BLUE STRIP: steer into the corner over it — drifting charges your boost';
     if (this.stats.gateCollections === 0) return 'GREEN GATE: drive through for a power-up';
     if (this.playerPowerUps.held) return 'TAP the power-up slot on the left to use it';
     if (this.heroCharacter === 'hero' && !this.shockwaveUsed) return 'GOLD button / R key: EARTH SHOCKWAVE — once per race!';
@@ -1864,14 +1864,13 @@ export class GameWorld {
       let autoDrift = false;
       const sequenceActive = this.playerDeploy !== null || this.playerStrike !== null;
       if (driving && !sequenceActive) {
-        // Automatic corner drifting (no DRIFT button): steering INTO a real corner
-        // ahead amplifies that turn and signals the drift. Hands-off steering never
-        // assists - the game does not drive itself; straights never drift.
+        // Button-free drifting: steering is 100% the player's own; the corner scan
+        // only decides when steering INTO a corner signals the drift. Hands-off or
+        // steering on a straight never drifts, so the kart never drives itself.
         const corner = cornerAhead(this.track, this.kartIndex);
-        const assist = assistedSteer(steer, corner, st.forwardSpeed >= 10 && !st.airborne);
-        steer = assist.steer;
-        autoDrift = assist.assisting;
-        this.assistedDriftActive = assist.assisting && st.drifting;
+        const intent = driftIntent(steer, corner, st.forwardSpeed >= 10 && !st.airborne);
+        autoDrift = intent.assisting;
+        this.assistedDriftActive = intent.assisting && st.drifting;
       } else if (driving && sequenceActive) {
         // Deployment/weapon show: the kart auto-drives a safe line at a capped speed.
         const auto = this.autoDriveSteer(st, this.kartIndex);

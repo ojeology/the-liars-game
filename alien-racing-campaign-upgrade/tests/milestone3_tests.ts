@@ -9,7 +9,7 @@ import { PlayerPowerUps } from '../src/game/powerups/playerPowerUps';
 import { isGreenPowerUp, POWERUP, BEGINNER_POWER_UPS } from '../src/game/powerups/powerupTypes';
 import { decideAiPowerUp, pickDoubleStrikeTarget, AiSituation } from '../src/game/powerups/aiPowerUpBrain';
 import { DRIFT_STRIP_SPECS, stripAtIndex } from '../src/game/racing/driftStrips';
-import { cornerAhead, assistedSteer } from '../src/game/racing/assistedDrift';
+import { cornerAhead, driftIntent } from '../src/game/racing/assistedDrift';
 import { KartPhysics } from '../src/game/vehicle/kartPhysics';
 import { RivalRacer } from '../src/game/racing/rivalRacer';
 import { deployGeometryFor, DEPLOY_GEOMETRIES } from '../src/game/characters/driverRig';
@@ -110,14 +110,17 @@ phys2.reset(0, 0, 0, 0.4);
 for (let i = 0; i < 240; i++) phys2.step(1 / 60, { steer: 1, autoDrift: false, brake: false }, surf, true);
 ok(!phys2.state.drifting, 'No auto-drift signal means no drifting (straights stay clean)');
 
-// ---------- assistedSteer: button-free semantics ----------
+// ---------- driftIntent: button-free, but player-driven ----------
 const cornerIdx = DRIFT_STRIP_SPECS[1].startSample + 40;
 const cInfo = cornerAhead(track, cornerIdx);
-const a1 = assistedSteer(0, cInfo, true);
-ok(cInfo.cornerSign !== 0 && !a1.assisting && a1.steer === 0, 'Hands-off: corner does NOT steer or drift the kart by itself');
-const a1b = assistedSteer(0.55 * cInfo.cornerSign, cInfo, true);
-ok(a1b.assisting && Math.abs(a1b.steer) >= 0.73 && Math.abs(a1b.steer) > 0.55, 'Steering into the corner engages the amplified auto-drift', a1b.steer.toFixed(2));
-ok(!assistedSteer(0.55 * cInfo.cornerSign, cInfo, false).assisting, 'Assist stays off when auto-drift not allowed (e.g. airborne)');
+const into = cInfo.cornerSign;   // steering value that points INTO this corner
+ok(cInfo.cornerSign !== 0, 'Corner ahead is detected for the drift scan');
+ok(driftIntent(into, cInfo, true).assisting, 'Steering into the corner signals the button-free drift');
+ok(driftIntent(into * 0.5, cInfo, true).assisting, 'A firm steer into the corner is enough intent');
+ok(driftIntent(0, cInfo, true).steer === 0 && !driftIntent(0, cInfo, true).assisting, 'Hands-off: no drift and untouched steering (the game does not drive itself)');
+ok(!driftIntent(-into, cInfo, true).assisting, 'Steering away from the corner never drifts');
+ok(driftIntent(-into, cInfo, true).steer === -into, 'Full counter-steer authority: player steer passes through untouched');
+ok(!driftIntent(into, cInfo, false).assisting, 'Drift stays off when not allowed (e.g. airborne)');
 
 // ---------- RivalRacer Double Strike + strips ----------
 const rival = new RivalRacer(track, { startIndex: 100, racingLine: 0 });

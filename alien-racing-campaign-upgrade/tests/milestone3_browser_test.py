@@ -336,35 +336,6 @@ with sync_playwright() as p:
         report(f"No overlapping HUD buttons at {vw}x{vh}", len(hits) == 0, ", ".join(hits))
     page.set_viewport_size({"width": 1280, "height": 720})
 
-    # --- Auto-drift must be PLAYER-LED: no input => no auto-steer, no drift; steer-in => drift (no button)
-    drift = ev("""() => { const w = window.__w, h = window.__harness;
-        const t = w.track, wrap = (i) => ((i % t.count) + t.count) % t.count;
-        const dOf = (i) => { let d = t.headings[wrap(i + 34)] - t.headings[wrap(i)];
-          while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
-        let corner = -1, sign = 0;
-        for (let i = w.kartIndex + 30; i < w.kartIndex + t.count - 80; i++) {
-          const d = dOf(i); if (Math.abs(d) > 0.5) { corner = i; sign = d < 0 ? 1 : -1; break; } }
-        if (corner < 0) return { noCorner: true };
-        // Hands-off: accelerator only, zero steering through the corner mouth.
-        h.placePlayer(corner - 12, 0, 40);
-        let sawDrift = false, sawAssist = false;
-        for (let c = 0; c < 36; c++) {
-          h.step(2, () => ({ steer: 0, brake: false }));
-          if (w.physics.state.drifting) sawDrift = true;
-          if (w.assistedDriftActive) sawAssist = true;
-        }
-        // Player-led: steering INTO the same corner auto-engages the button-free drift.
-        h.placePlayer(corner - 12, 0, 40);
-        let engaged = false;
-        for (let c = 0; c < 60 && !engaged; c++) {
-          h.step(2, () => ({ steer: 0.8 * sign, brake: false }));
-          if (w.physics.state.drifting) engaged = true;
-        }
-        return { sawDrift, sawAssist, engaged }; }""")
-    report("Drift never plays the game: zero steering through a corner = no auto-steer/drift",
-           not drift.get("sawDrift") and not drift.get("sawAssist"), json.dumps(drift))
-    report("Steering into a corner still auto-drifts (button-free)", bool(drift.get("engaged")), json.dumps(drift))
-
     # =========================================================== BOSS RACE: approved animation preserved
     page.set_viewport_size({"width": 1280, "height": 720})
     page.add_init_script(f"try{{localStorage.setItem('{KEY}', {json.dumps(SAVE_JSON)})}}catch(e){{}}")

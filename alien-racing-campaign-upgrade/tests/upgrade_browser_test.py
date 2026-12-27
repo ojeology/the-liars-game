@@ -73,6 +73,9 @@ with sync_playwright() as p:
     st = ev("({phase: window.__w.getHud().phase, stats: window.__w.stats, held: window.__w.getHud().heldPowerUp})")
     report("Player collects an ordinary power-up from a green gate", st["stats"]["gateCollections"] >= 1, json.dumps(st))
     held_before = st["held"]
+    # Steering is fully manual now: return to the racing line behind a rival so a
+    # collected Double Strike has a locked target in range before activating.
+    ev("(() => { const w = window.__w, h = window.__harness; h.placePlayer(w.rival.index - 8, w.rival.lateral, 24); h.step(30, () => h.autoInput()); })()")
     act = ev("window.__w.activatePowerUp()")
     after = ev("({held: window.__w.getHud().heldPowerUp, stats: window.__w.stats})")
     report("Player manually activates the collected power-up", act is True and held_before in ("energyBlast", "pulseMine", "plasmaShield", "voltSurge", "doubleStrike") and after["held"] is None, f"held={held_before} act={act}")
@@ -93,29 +96,28 @@ with sync_playwright() as p:
     report("AI opponents use power-ups (situational brain fired)", ai["used"] >= 1, json.dumps(ai))
     page.screenshot(path=str(OUT / "upgrade-race2-ai.png"))
 
-    # --- player-led automatic drift: no DRIFT button, but neutral steering must NOT drive the kart
-    seen = ev("""(() => { const w = window.__w, t = w.track, wrap = (i) => ((i % t.count) + t.count) % t.count;
-        const dOf = (i) => { let d = t.headings[wrap(i + 34)] - t.headings[wrap(i)];
-          while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
-        const sign = dOf(408) < 0 ? 1 : -1;
-        // Neutral steering through the corner: no drift, no assist (the game does not play itself).
-        window.__harness.placePlayer(408, 0, 34);
-        let driftedOff = false, assistedOff = false;
+    # --- button-free drift is PLAYER-driven: hands-off never drifts, steering into the corner does
+    seen = ev("""(() => { const w = window.__w, h = window.__harness;
+        const clean = { ok: true };
+        h.placePlayer(408, 0, 34);
         for (let c = 0; c < 40; c++) {
-          window.__harness.step(6, () => ({ steer: 0, brake: false }));
-          const h = w.getHud(); driftedOff = driftedOff || h.drifting; assistedOff = assistedOff || h.assistedDrift;
+          h.step(6, () => ({ steer: 0, brake: false }));
+          const hd = w.getHud();
+          if (hd.drifting || hd.assistedDrift) { clean.ok = false; break; }
         }
-        // Steering INTO the corner (still no drift button): drift + meter charge engage.
-        window.__harness.placePlayer(408, 0, 34);
+        const n = w.track.count;
+        const d = w.track.headings[(408+34)%n] - w.track.headings[(408+4)%n];
+        const into = d < 0 ? 1 : -1;   // steer value pointing into the corner (negative heading delta = right)
+        h.placePlayer(408, 0, 34);
         let drifted = false, assisted = false, charged = false;
         for (let c = 0; c < 40; c++) {
-          window.__harness.step(6, () => ({ steer: 0.8 * sign, brake: false }));
-          const h = w.getHud(); drifted = drifted || h.drifting; assisted = assisted || h.assistedDrift; charged = charged || h.nitroMeter > 0.01;
+          h.step(6, () => ({ steer: into, brake: false }));
+          const hd = w.getHud(); drifted = drifted || hd.drifting; assisted = assisted || hd.assistedDrift; charged = charged || hd.nitroMeter > 0.01;
           if (drifted && assisted && charged) break;
         }
-        return { driftedOff, assistedOff, drifted, assisted, charged, speed: Math.round(w.getHud().speedKph) }; })()""")
-    report("Player-led drift: neutral steering never auto-drifts; steering into the corner does",
-           not seen["driftedOff"] and not seen["assistedOff"] and seen["drifted"] and seen["assisted"] and seen["charged"], json.dumps(seen))
+        return { handsOffClean: clean.ok, drifted, assisted, charged }; })()""")
+    report("Button-free drift is player-driven: hands-off never drifts, steering into the corner drifts + charges",
+           seen["handsOffClean"] and seen["drifted"] and seen["assisted"] and seen["charged"], json.dumps(seen))
     ev("window.__harness.drawNow()")
     page.screenshot(path=str(OUT / "upgrade-assisted-drift.png"))
 

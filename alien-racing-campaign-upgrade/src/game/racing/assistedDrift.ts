@@ -1,17 +1,16 @@
 import { TrackData, wrapIndex } from '../track/trackData';
 
 /**
- * Automatic corner-drift detection (no DRIFT button) - PLAYER-LED.
+ * Button-free drift detection (no DRIFT button any more).
  *
- * The game looks ahead along the centreline and, when a real corner is
- * approaching, it only helps steering the PLAYER actually commits into that
- * corner: pressing into the corner amplifies the turn and signals the drift,
- * so corners are easy to drift through without a button. With no player
- * steering (or steering against the corner) there is NO assist and NO drift -
- * holding only the accelerator will not drive the kart for you. On straights
- * there is no curvature ahead, so nothing assists either. Blue Drift Charge
- * Strips before corners add extra meter charge on top of the drift charge
- * itself (see driftStrips.ts).
+ * The game looks ahead along the centreline only to decide WHEN the player's
+ * own steering counts as drift intent: steering into a detected corner makes
+ * the kart break into a drift automatically, exactly like pressing an old
+ * drift button. The scan never touches the steering itself - with hands off,
+ * or steering on a straight, the kart simply drives where the player points
+ * it (no auto-steer, no drifting on straights, no spin-outs).
+ * Blue Drift Charge Strips before corners add extra meter charge on top of
+ * the drift charge itself (see driftStrips.ts).
  */
 
 /** How far ahead (samples) the corner scan reaches. */
@@ -40,25 +39,16 @@ export function cornerAhead(track: TrackData, index: number, lookahead = ASSIST_
   return { cornerSign: d < 0 ? 1 : -1, strength };
 }
 
-/** Player steering below this (signed towards the corner) is not "intent". */
-export const ASSIST_INTENT_DEADZONE = 0.12;
-/** Intent at/above this gives the assist nudge its full strength. */
-export const ASSIST_FULL_INTENT = 0.5;
-
 /**
- * Blends player steering with the corner assist - but ONLY when the player is
- * steering INTO the corner. The assist follows and amplifies committed player
- * input (never replaces it); zero or counter steering drives exactly as asked.
+ * Player steering passes through untouched; this only signals drift intent.
+ * Drifting engages when the player steers INTO a detected corner (any steer
+ * of >= 0.12 towards the corner - the physics drift gate itself then demands
+ * the usual minimum steer/speed). Steering away or hands-off never drifts,
+ * so the kart can no longer drive itself.
  */
-export function assistedSteer(playerSteer: number, info: AssistedDriftInfo, autoDriftAllowed: boolean): { steer: number; assisting: boolean } {
-  if (!autoDriftAllowed || info.cornerSign === 0 || info.strength <= 0) {
-    return { steer: playerSteer, assisting: false };
-  }
-  const intent = playerSteer * info.cornerSign; // > 0 only when turning INTO the corner
-  if (intent <= ASSIST_INTENT_DEADZONE) {
-    return { steer: playerSteer, assisting: false }; // hands-off / wrong-way: the kart obeys the player, not the track
-  }
-  const commit = Math.min(1, (intent - ASSIST_INTENT_DEADZONE) / (ASSIST_FULL_INTENT - ASSIST_INTENT_DEADZONE));
-  const nudge = info.cornerSign * (0.18 + 0.3 * info.strength) * commit;
-  return { steer: Math.max(-1, Math.min(1, playerSteer + nudge)), assisting: true };
+export const DRIFT_INTENT_STEER = 0.12;
+
+export function driftIntent(playerSteer: number, info: AssistedDriftInfo, autoDriftAllowed: boolean): { steer: number; assisting: boolean } {
+  const intoCorner = info.cornerSign !== 0 && playerSteer * info.cornerSign >= DRIFT_INTENT_STEER;
+  return { steer: playerSteer, assisting: autoDriftAllowed && intoCorner };
 }
