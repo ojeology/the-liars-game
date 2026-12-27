@@ -80,7 +80,8 @@ with sync_playwright() as p:
     after = ev("({held: window.__w.getHud().heldPowerUp, stats: window.__w.stats})")
     report("Player manually activates the collected power-up", act is True and held_before in ("energyBlast", "pulseMine", "plasmaShield", "voltSurge", "doubleStrike") and after["held"] is None, f"held={held_before} act={act}")
 
-    # --- Earth Shockwave: once per race only
+    # --- Earth Shockwave: once per race only (wait out any deploy/strike sequence first)
+    ev("window.__harness.step(180, () => window.__harness.autoInput())")
     sw1 = ev("window.__w.activateShockwave()")
     sw2 = ev("window.__w.activateShockwave()")
     hud2 = ev("window.__w.getHud()")

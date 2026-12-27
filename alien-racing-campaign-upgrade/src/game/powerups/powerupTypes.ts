@@ -100,26 +100,34 @@ export const POWERUP = {
   /** Vertical tolerance (m) for touching a mine. Jumps clear a mine only when well airborne. */
   mine_height_tolerance: 3,
   /** Seconds of disruption after an unshielded mine hit. */
-  mine_disrupt_seconds: 1.8,
+  mine_disrupt_seconds: 2.8,
   /** Share of forward speed kept immediately after an unshielded mine hit. */
-  mine_speed_keep: 0.42,
+  mine_speed_keep: 0.24,
   /** Amplitude (input units, -1..1) of the gentle steering interference during disruption. */
   mine_steer_interference: 0.42,
 
   /** Energy Blast projectile speed (world units / second). */
   blast_speed: 95,
   /** Energy Blast lifetime in seconds before it fades out. */
-  blast_lifetime: 2.4,
+  blast_lifetime: 3.4,
   /** Distance (m) at which a blast projectile touches a kart. */
   blast_hit_radius: 2.6,
   /** Vertical tolerance (m) for a blast hit. */
   blast_height_tolerance: 3.2,
   /** Share of speed kept after an unshielded Energy Blast hit. */
-  blast_speed_keep: 0.55,
+  blast_speed_keep: 0.28,
   /** Seconds of steering disruption after an unshielded Energy Blast hit. */
-  blast_disrupt_seconds: 1.1,
+  blast_disrupt_seconds: 2.1,
   /** Energy Blast only considers rivals within this distance ahead. */
   blast_range: 68,
+  /** Energy Blast carry show: driver grabs the missile from the rear rack, lifts and fires. */
+  blast_carry_seconds: 0.85,
+  /** Sequence progress at which the missile leaves his hands. */
+  blast_launch_point: 0.72,
+  /** Homing turn rate of the player's blast (rad/s) — a locked target cannot be missed. */
+  blast_turn_player: 4.2,
+  /** Homing turn rate of AI blasts (rad/s) — strong but a hard juke can still shake it. */
+  blast_turn_ai: 2.8,
 
   /** Double Strike: total auto-drive + weapon sequence length (seconds). */
   double_strike_seconds: 2.6,
@@ -140,25 +148,25 @@ export const POWERUP = {
   /** Distance (m) at which a rocket touches a kart. */
   rocket_hit_radius: 3.0,
   /** Seconds of disruption after an unshielded rocket hit. */
-  double_strike_disrupt_seconds: 1.3,
+  double_strike_disrupt_seconds: 2.3,
   /** Share of speed kept after an unshielded rocket hit. */
-  double_strike_speed_keep: 0.35,
+  double_strike_speed_keep: 0.20,
   /** AI cooldown after using Double Strike (fair availability, seconds). */
   ai_double_strike_cooldown: 6,
 
   /** Earth Shockwave radius (m) - only racers inside it are affected. */
   shockwave_radius: 24,
   /** Share of speed kept by racers caught in Earth Shockwave. */
-  shockwave_speed_keep: 0.48,
+  shockwave_speed_keep: 0.30,
   /** Seconds of disruption inflicted by Earth Shockwave. */
-  shockwave_disrupt_seconds: 1.3,
+  shockwave_disrupt_seconds: 2.2,
 
   /** EMP Nova radius (m) — R0-Z1K's robot-exclusive signature (once per race). */
   emp_radius: 30,
   /** Share of speed kept by a racer whose systems were fried by EMP Nova. */
-  emp_speed_keep: 0.4,
+  emp_speed_keep: 0.22,
   /** Seconds of disruption inflicted by EMP Nova. */
-  emp_disrupt_seconds: 1.4,
+  emp_disrupt_seconds: 2.6,
   /** Boss R0-Z1K fires his EMP Nova when the hero is within this range (m). */
   emp_boss_trigger_range: 26,
 

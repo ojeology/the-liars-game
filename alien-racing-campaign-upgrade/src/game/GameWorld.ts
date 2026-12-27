@@ -85,6 +85,10 @@ interface BlastProjectile {
   vx: number;
   vz: number;
   ownerId: string;
+  /** Locked target id for homing ('' = straight flight). */
+  targetId: string;
+  /** Homing turn rate (rad/s). */
+  turnRate: number;
   age: number;
   mesh: THREE.Group;
 }
@@ -322,8 +326,14 @@ export class GameWorld {
   private assistedDriftActive = false;
   /** Guards start() so one mounted world can never begin the same race twice. */
   private startConsumed = false;
-  /** Energy Blast projectiles (pooled meshes, straight-line flight with honest misses). */
+  /** Energy Blast projectiles (pooled missile meshes, target-locked homing flight). */
   private readonly projectiles: BlastProjectile[] = [];
+  /** Energy Blast carry show (grab missile from rear rack, lift, fire): player + per-AI. */
+  private blastCarryPlayer: { t: number; fired: boolean; targetId: string | null } | null = null;
+  private readonly blastCarries = new Map<string, { t: number; fired: boolean; targetId: string | null }>();
+  /** Pooled carried-missile props (player, boss, one shared AI slot). */
+  private readonly carryProps: THREE.Group[] = [];
+  private readonly tmpCarryVec = new THREE.Vector3();
   /** Plasma Shield bubbles for AI racers (5 opponents + boss). */
   private readonly aiShieldVisuals: ShieldVisual[] = [];
   /** Instrumentation counters used by automated tests. */
@@ -491,10 +501,11 @@ export class GameWorld {
       }
       const words: Array<[string, string]> = [['WHAM!', '#ff4054'], ['BOOM!', '#ff9a2e'], ['POW!', '#ffd23f'], ['ZAP!', '#59f3ff'], ['FRIED!', '#b28cff'], ['SWAP!', '#ffd23f'], ['YOINK!', '#7dff8a'], ['WHOOP!', '#b28cff'], ['POP!', '#ff6bd9']];
       this.comicTextures = words.map(([w, c]) => makeComicWordTexture(w, c));
-      for (let i = 0; i < 6; i++) {
-        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+      for (let i = 0; i < 8; i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
         sp.visible = false;
-        sp.scale.set(3.8, 1.9, 1);
+        sp.renderOrder = 60;
+        sp.scale.set(5.4, 2.7, 1);
         this.scene.add(sp);
         this.comicPool.push({ sprite: sp, age: 99, baseY: 0 });
       }
@@ -528,15 +539,22 @@ export class GameWorld {
     }
     // Energy Blast projectile pool + AI shield bubbles.
     for (let i = 0; i < 6; i++) {
-      const grp = new THREE.Group();
-      const core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffa02e }));
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0xff8a1f, transparent: true, opacity: 0.85, depthWrite: false }));
-      halo.scale.set(2.4, 2.4, 1);
-      grp.add(core, halo);
+      const grp = buildRocketProp();
+      grp.scale.setScalar(1.35);
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0xff8a1f, transparent: true, opacity: 0.8, depthWrite: false }));
+      halo.scale.set(2.8, 2.8, 1);
+      grp.add(halo);
       grp.visible = false;
       this.scene.add(grp);
-      this.projectiles.push({ active: false, x: 0, y: -50, z: 0, vx: 0, vz: 0, ownerId: '', age: 0, mesh: grp });
+      this.projectiles.push({ active: false, x: 0, y: -50, z: 0, vx: 0, vz: 0, ownerId: '', targetId: '', turnRate: 0, age: 0, mesh: grp });
       this.aiShieldVisuals.push(createShieldVisual(this.scene));
+    }
+    for (let i = 0; i < 3; i++) {
+      const prop = buildRocketProp();
+      prop.scale.setScalar(1.35);
+      prop.visible = false;
+      this.scene.add(prop);
+      this.carryProps.push(prop);
     }
     window.addEventListener('keydown', this.onPowerKey);
 
@@ -880,7 +898,7 @@ export class GameWorld {
     } else if (ev.powerUp === 'energyBlast') {
       this.stats.blastActivations += 1;
       const target = this.nearestRivalAhead(st, this.kartIndex, POWERUP.blast_range);
-      this.fireBlast('player', st, target?.state ?? null, true);
+      this.blastCarryPlayer = { t: 0, fired: false, targetId: target ? this.idForState(target.state) : null };
       this.showMessage(target ? 'ENERGY BLAST FIRED!' : 'ENERGY BLAST!', 1.2);
       this.triggerHaptic([25, 15, 25]);
     } else if (ev.powerUp === 'doubleStrike') {
@@ -1683,6 +1701,7 @@ export class GameWorld {
     this.physics.state.voltSurgeActive = false;
     this.playerDeploy = null;
     this.playerStrike = null;
+    this.blastCarryPlayer = null;
     this.physics.applyRocketDisruption(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep);
     this.impactFlashTimer = 0.5;
     this.spawnComic(3, st.x, st.y, st.z);
@@ -1789,7 +1808,7 @@ export class GameWorld {
 
   /** Bursts a comic-book impact word (0 WHAM! · 1 BOOM! · 2 POW! · 3 ZAP! · 4 FRIED!) at a point. */
   private spawnComic(word: number, x: number, y: number, z: number): void {
-    const c = this.comicPool.find((p) => p.age >= 0.85) ?? this.comicPool[0];
+    const c = this.comicPool.find((p) => p.age >= 1.5) ?? this.comicPool[0];
     if (!c) return;
     c.age = 0;
     c.baseY = y;
@@ -1797,7 +1816,7 @@ export class GameWorld {
     mat.map = this.comicTextures[word];
     mat.opacity = 1;
     mat.needsUpdate = true;
-    c.sprite.position.set(x, y + 2.3, z);
+    c.sprite.position.set(x, y + 2.9, z);
     c.sprite.visible = true;
   }
 
@@ -1807,23 +1826,25 @@ export class GameWorld {
       if (f.age >= f.life) { f.sprite.visible = false; continue; }
       f.age += dt;
       const t = Math.min(1, f.age / f.life);
-      const sc = f.maxScale * (0.3 + 0.7 * t);
+      const fcp = this.chase.camera.position;
+      const fDist = Math.hypot(f.sprite.position.x - fcp.x, f.sprite.position.y - fcp.y, f.sprite.position.z - fcp.z);
+      const sc = f.maxScale * (0.3 + 0.7 * t) * THREE.MathUtils.clamp(fDist / 14, 0.35, 1.5);
       f.sprite.scale.set(sc, sc, 1);
       (f.sprite.material as THREE.SpriteMaterial).opacity = 0.95 * (1 - t);
     }
     for (const c of this.comicPool) {
-      if (c.age >= 0.85) { c.sprite.visible = false; continue; }
+      if (c.age >= 1.5) { c.sprite.visible = false; continue; }
       c.age += dt;
-      const t = c.age / 0.85;
+      const t = c.age / 1.5;
       const pop = c.age < 0.18 ? 0.6 + (c.age / 0.18) * 0.55 : Math.max(1, 1.15 - (c.age - 0.18) * 0.4);
       // Keep words comic-sized but never camera-filling when a rival is spun up close.
       const cp = this.chase.camera.position;
       const camDist = Math.hypot(c.sprite.position.x - cp.x, c.sprite.position.y - cp.y, c.sprite.position.z - cp.z);
-      const distF = THREE.MathUtils.clamp(camDist / 18, 0.4, 1.15);
-      c.sprite.scale.set(3.8 * pop * distF, 1.9 * pop * distF, 1);
-      c.sprite.position.y = c.baseY + 2.3 + t * 1.7;
-      const nearFade = THREE.MathUtils.clamp((camDist - 2.5) / 3, 0, 1);
-      (c.sprite.material as THREE.SpriteMaterial).opacity = (t > 0.62 ? 1 - (t - 0.62) / 0.38 : 1) * nearFade;
+      const distF = THREE.MathUtils.clamp(camDist / 16, 0.85, 1.9);
+      c.sprite.scale.set(5.4 * pop * distF, 2.7 * pop * distF, 1);
+      c.sprite.position.y = c.baseY + 2.9 + t * 2.2;
+      const nearFade = THREE.MathUtils.clamp((camDist - 1.5) / 2, 0, 1);
+      (c.sprite.material as THREE.SpriteMaterial).opacity = (t > 0.7 ? 1 - (t - 0.7) / 0.3 : 1) * nearFade;
     }
     if (!this.finishCelebrated && this.session.phase === 'finished') {
       this.finishCelebrated = true;
@@ -1948,7 +1969,9 @@ export class GameWorld {
             if (r.ownerId === 'player') {
               this.stats.doubleStrikeHits += 1;
               this.showMessage(r.shotNumber === 2 ? 'DOUBLE STRIKE — DIRECT HIT AGAIN!' : 'DOUBLE STRIKE HIT!', 1.4);
-              this.triggerHaptic([30]);
+              this.triggerHaptic([35, 20, 35]);
+              this.chase.shake(0.2);
+              this.spawnFlash(target.x, target.y + 0.4, target.z, 0xffa02e, 9, 0.3);
             } else if (Math.hypot(target.x - st.x, target.z - st.z) < 50) {
               this.audio.playRocketHit();
             }
@@ -2021,7 +2044,137 @@ export class GameWorld {
    * Fires an Energy Blast projectile. Aimed with lead prediction at the target but
    * flown straight - a moving or jinking rival can dodge, so hits are never guaranteed.
    */
-  private fireBlast(ownerId: string, from: KartState, target: KartState | null, isPlayerShot: boolean): void {
+  /** Stable id for a racer state reference (for blast target locks). */
+  private idForState(s: KartState): string | null {
+    if (s === this.physics.state) return 'player';
+    if (this.bossActive && s === this.rival.state) return 'boss';
+    const i = this.opponentField.entries.findIndex((e) => e.racer.state === s);
+    return i >= 0 ? `opp-${i}` : null;
+  }
+
+  /** Nearest rival ahead of an AI shooter within blast range (fresh lock at launch). */
+  private nearestAheadForAi(ownerId: string, from: KartState): { id: string; state: KartState } | null {
+    const racer = this.findAiRacer(ownerId);
+    if (!racer) return null;
+    let bestId: string | null = null;
+    let bestState: KartState | null = null;
+    let bestAlong = Infinity;
+    const consider = (cid: string, s: KartState) => {
+      if (cid === ownerId || s === from) return;
+      const { along, across } = this.relativeOffsets(racer.index, from.x, from.z, s.x, s.z);
+      if (along > 2 && along < POWERUP.blast_range && Math.abs(across) < 12 && along < bestAlong) { bestAlong = along; bestId = cid; bestState = s; }
+    };
+    consider('player', this.physics.state);
+    for (const r of this.allAiRacers()) consider(r.id, r.racer.state);
+    return bestState && bestId ? { id: bestId, state: bestState } : null;
+  }
+
+  /** Driver rig for a racer id (carried-missile hand tracking). */
+  private driverForId(ownerId: string) {
+    if (ownerId === 'player') return this.kart.driver;
+    if (ownerId === 'boss') return this.rivalKart.driver;
+    const m = /^opp-(\d+)$/.exec(ownerId);
+    return m ? this.opponentModels[Number(m[1])]?.driver ?? null : null;
+  }
+
+  /** Shooter state for a racer id. */
+  private stateForId(ownerId: string): KartState | null {
+    return ownerId === 'player' ? this.physics.state : this.resolveRacerState(ownerId);
+  }
+
+  /** Recoil spike for a carry sequence just after launch. */
+  private carryRecoilFor(c: { t: number; fired: boolean }): number {
+    if (!c.fired) return 0;
+    const since = c.t - POWERUP.blast_carry_seconds * POWERUP.blast_launch_point;
+    return Math.max(0, 1 - since / 0.22);
+  }
+
+  /** Bearing of a target relative to a shooter's heading (carry aim poses / prop aim). */
+  private aimYawFor(from: KartState, targetId: string | null): number {
+    if (!targetId) return 0;
+    const ts = this.resolveRacerState(targetId);
+    if (!ts) return 0;
+    let yaw = Math.atan2(ts.x - from.x, ts.z - from.z) - from.heading;
+    while (yaw > Math.PI) yaw -= Math.PI * 2;
+    while (yaw < -Math.PI) yaw += Math.PI * 2;
+    return yaw;
+  }
+
+  /** Launches a carried blast missile from the driver's hand with a fresh lock. */
+  private launchBlast(ownerId: string, isPlayerShot: boolean): void {
+    const from = this.stateForId(ownerId);
+    if (!from) return;
+    let target: KartState | null = null;
+    let targetId: string | null = null;
+    if (isPlayerShot) {
+      const t = this.nearestRivalAhead(from, this.kartIndex, POWERUP.blast_range);
+      if (t) { target = t.state; targetId = this.idForState(t.state); }
+    } else {
+      const res = this.nearestAheadForAi(ownerId, from);
+      if (res) { target = res.state; targetId = res.id; }
+    }
+    const muzzle = { x: from.x + Math.sin(from.heading) * 1.6, y: from.y + 1.5, z: from.z + Math.cos(from.heading) * 1.6 };
+    const rig = this.driverForId(ownerId);
+    if (rig) {
+      rig.bone('Hand.R').getWorldPosition(this.tmpCarryVec);
+      muzzle.x = this.tmpCarryVec.x; muzzle.y = this.tmpCarryVec.y; muzzle.z = this.tmpCarryVec.z;
+    }
+    this.fireBlast(ownerId, from, targetId, target, isPlayerShot, muzzle);
+  }
+
+  /** Advances Energy Blast carry shows: grab from the rack, lift, fire, settle (player + AI). */
+  private advanceBlastCarries(dt: number): void {
+    if (!this.blastCarryPlayer && this.carryProps[0]) this.carryProps[0].visible = false;
+    const dur = POWERUP.blast_carry_seconds;
+    const stepCarry = (ownerId: string, c: { t: number; fired: boolean; targetId: string | null }, isPlayerShot: boolean): boolean => {
+      c.t += dt;
+      const p = c.t / dur;
+      const from = this.stateForId(ownerId);
+      if (!from) c.t = dur;
+      if (from) {
+        if (isPlayerShot) {
+          const t = this.nearestRivalAhead(from, this.kartIndex, POWERUP.blast_range);
+          c.targetId = t ? this.idForState(t.state) : c.targetId;
+        } else {
+          const res = this.nearestAheadForAi(ownerId, from);
+          if (res) c.targetId = res.id;
+        }
+      }
+      if (!c.fired && p >= POWERUP.blast_launch_point) {
+        c.fired = true;
+        this.launchBlast(ownerId, isPlayerShot);
+      }
+      const propIndex = ownerId === 'player' ? 0 : ownerId === 'boss' ? 1 : 2;
+      const prop = this.carryProps[propIndex];
+      if (prop && from && !c.fired) {
+        const H = from.heading, sH = Math.sin(H), cH = Math.cos(H);
+        let x: number, y: number, z: number;
+        const rig = this.driverForId(ownerId);
+        if (p < 0.3 || !rig) {
+          const lx = 0.35, lz = -1.9;
+          x = from.x + lx * cH + lz * sH;
+          z = from.z - lx * sH + lz * cH;
+          y = from.y + 1.05;
+        } else {
+          rig.bone('Hand.R').getWorldPosition(this.tmpCarryVec);
+          x = this.tmpCarryVec.x; y = this.tmpCarryVec.y; z = this.tmpCarryVec.z;
+        }
+        prop.position.set(x, y, z);
+        const dir = H + this.aimYawFor(from, c.targetId);
+        prop.lookAt(x + Math.sin(dir), y, z + Math.cos(dir));
+        prop.visible = true;
+      } else if (prop) {
+        prop.visible = false;
+      }
+      return p >= 1;
+    };
+    if (this.blastCarryPlayer && stepCarry('player', this.blastCarryPlayer, true)) this.blastCarryPlayer = null;
+    for (const [id, c] of [...this.blastCarries]) {
+      if (stepCarry(id, c, false)) this.blastCarries.delete(id);
+    }
+  }
+
+  private fireBlast(ownerId: string, from: KartState, targetId: string | null, target: KartState | null, isPlayerShot: boolean, muzzle?: { x: number; y: number; z: number }): void {
     const p = this.projectiles.find((q) => !q.active);
     if (!p) return;
     let dx = Math.sin(from.heading), dz = Math.cos(from.heading);
@@ -2039,9 +2192,11 @@ export class GameWorld {
     p.active = true;
     p.age = 0;
     p.ownerId = ownerId;
-    p.x = from.x + dx * 2.2;
-    p.z = from.z + dz * 2.2;
-    p.y = from.y + 0.5;
+    p.targetId = targetId ?? '';
+    p.turnRate = isPlayerShot ? POWERUP.blast_turn_player : POWERUP.blast_turn_ai;
+    p.x = muzzle ? muzzle.x : from.x + dx * 2.2;
+    p.z = muzzle ? muzzle.z : from.z + dz * 2.2;
+    p.y = muzzle ? muzzle.y : from.y + 0.5;
     p.vx = dx * POWERUP.blast_speed;
     p.vz = dz * POWERUP.blast_speed;
     p.mesh.visible = true;
@@ -2080,6 +2235,22 @@ export class GameWorld {
     for (const p of this.projectiles) {
       if (!p.active) continue;
       p.age += dt;
+      if (p.targetId && p.turnRate > 0) {
+        const ts = this.resolveRacerState(p.targetId);
+        if (ts) {
+          const desired = Math.atan2(ts.x + ts.vx * 0.18 - p.x, ts.z + ts.vz * 0.18 - p.z);
+          const cur = Math.atan2(p.vx, p.vz);
+          let diff = desired - cur;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          const maxTurn = p.turnRate * dt;
+          const na = cur + THREE.MathUtils.clamp(diff, -maxTurn, maxTurn);
+          p.vx = Math.sin(na) * POWERUP.blast_speed;
+          p.vz = Math.cos(na) * POWERUP.blast_speed;
+          const ty = ts.y + 0.6;
+          p.y += THREE.MathUtils.clamp(ty - p.y, -3.2 * dt, 3.2 * dt);
+        }
+      }
       p.x += p.vx * dt;
       p.z += p.vz * dt;
       if (p.age > POWERUP.blast_lifetime) { p.active = false; p.mesh.visible = false; continue; }
@@ -2099,9 +2270,9 @@ export class GameWorld {
             this.stats.blastHitsTaken += 1;
             this.impactFlashTimer = 0.45;
             this.audio.playBlastHit();
-            this.burstSparks(p.x, p.y, p.z, 0xffa02e, 34, 16);
+            this.burstSparks(p.x, p.y, p.z, 0xffa02e, 52, 20);
             this.shockwaves.spawn(p.x, p.y, p.z, 0xffa02e, 11, 0.55);
-            this.spawnFlash(p.x, p.y + 0.4, p.z, 0xffa02e, 8, 0.3);
+            this.spawnFlash(p.x, p.y + 0.4, p.z, 0xffa02e, 11, 0.35);
             this.spawnComic(2, p.x, p.y, p.z);
             this.chase.shake(0.5);
             this.kart.reactImpact(7);
@@ -2123,11 +2294,14 @@ export class GameWorld {
           if (Math.hypot(rs.x - st.x, rs.z - st.z) < 45) this.audio.playShieldAbsorb();
         } else {
           r.racer.applyImpact(POWERUP.blast_disrupt_seconds, POWERUP.blast_speed_keep);
-          this.burstSparks(rs.x, rs.y, rs.z, 0xffa02e, 22, 12);
+          this.burstSparks(rs.x, rs.y, rs.z, 0xffa02e, 40, 17);
+          if (Math.hypot(rs.x - st.x, rs.z - st.z) < 60) this.spawnComic(2, rs.x, rs.y, rs.z);
           if (p.ownerId === 'player') {
             this.stats.blastHits += 1;
             this.showMessage('DIRECT HIT!', 1.3);
-            this.triggerHaptic([30]);
+            this.triggerHaptic([35, 20, 35]);
+            this.chase.shake(0.22);
+            this.spawnFlash(rs.x, rs.y + 0.4, rs.z, 0xffa02e, 9, 0.3);
           } else if (Math.hypot(rs.x - st.x, rs.z - st.z) < 45) {
             this.audio.playBlastHit();
           }
@@ -2206,7 +2380,7 @@ export class GameWorld {
   }
 
   /** Visible, audible execution of an AI activation. */
-  private executeAiPowerUp(id: string, racer: RivalRacer, kind: PlayerPowerUp, rivalAhead: number | null): void {
+  private executeAiPowerUp(id: string, racer: RivalRacer, kind: PlayerPowerUp, _rivalAhead: number | null): void {
     const rs = racer.state;
     const st = this.physics.state;
     const nearPlayer = Math.hypot(rs.x - st.x, rs.z - st.z) < 55;
@@ -2252,18 +2426,9 @@ export class GameWorld {
     } else if (kind === 'cloneDecoys') {
       this.m8SpawnDecoys(id);
     } else {
-      // energyBlast: aim at the rival ahead (with honest AI aim error in fireBlast).
-      const index = racer.index;
-      let target: KartState | null = null;
-      let best = Infinity;
-      const consider = (s: KartState) => {
-        if (s === rs) return;
-        const { along } = this.relativeOffsets(index, rs.x, rs.z, s.x, s.z);
-        if (along > 2 && (rivalAhead === null || along < rivalAhead + 20) && along < best) { best = along; target = s; }
-      };
-      consider(st);
-      for (const r of this.allAiRacers()) consider(r.racer.state);
-      this.fireBlast(id, rs, target, false);
+      // energyBlast: carry show first (grab the missile, lift, fire with a fresh lock).
+      const initialTarget = this.nearestAheadForAi(id, rs);
+      this.blastCarries.set(id, { t: 0, fired: false, targetId: initialTarget?.id ?? null });
     }
   }
 
@@ -2965,6 +3130,7 @@ export class GameWorld {
     // four afterwards) for the player AND the AI, under identical slot rules.
     if (this.session.phase === 'racing' && !this.recovering) {
       this.updateAiPowerUps();
+      this.advanceBlastCarries(dt);
       this.updateProjectiles(dt);
       this.updateRockets(dt);
       const results = this.powerGates.evaluateRacer('player', st.x, st.z, this.playerPowerUps.held !== null);
@@ -3055,9 +3221,9 @@ export class GameWorld {
         } else if (me.type === 'hit') {
           const racer = this.findAiRacer(me.racerId);
           if (racer) {
-            racer.applyImpact(1.3, 0.45, true);
+            racer.applyImpact(POWERUP.mine_disrupt_seconds, POWERUP.mine_speed_keep, true);
             this.stats.aiMineHits += 1;
-            this.burstSparks(me.x, me.y + 0.6, me.z, 0xff8a2b, 38, 16);
+            this.burstSparks(me.x, me.y + 0.6, me.z, 0xff8a2b, 48, 18);
             if (Math.hypot(me.x - st.x, me.z - st.z) < 55) { this.spawnComic(1, me.x, me.y, me.z); this.spawnFlash(me.x, me.y + 0.6, me.z, 0xff8a2b, 8, 0.3); }
             this.shockwaves.spawn(me.x, me.y, me.z, 0xff4054, 12, 0.6);
             if (me.racerId === 'boss') this.rivalSparks = 18;
@@ -3155,7 +3321,7 @@ export class GameWorld {
   }
 
   /** Weapon-frame aim: converts the locked target into a vehicle-local aim yaw. */
-  private weaponFrameFor(from: KartState, progress: number, targetId: string, recoil: number) {
+  private weaponFrameFor(from: KartState, progress: number, targetId: string, recoil: number, carry = false) {
     const target = this.resolveRacerState(targetId);
     let aimYaw = 0;
     if (target) {
@@ -3165,7 +3331,7 @@ export class GameWorld {
       const localZ = dx * Math.sin(from.heading) + dz * Math.cos(from.heading);
       aimYaw = Math.atan2(localX, localZ);
     }
-    return { p: Math.min(1, Math.max(0, progress)), aimYaw, recoil };
+    return { p: Math.min(1, Math.max(0, progress)), aimYaw, recoil, carry: carry || undefined };
   }
 
   /** Per-frame presentation: transforms, effects, audio, camera and track visuals. */
@@ -3193,7 +3359,9 @@ export class GameWorld {
     } : undefined;
     const heroWeapon = this.playerStrike
       ? this.weaponFrameFor(st, this.playerStrike.elapsed / POWERUP.double_strike_seconds, this.playerStrike.targetId, this.playerStrike.recoil)
-      : undefined;
+      : this.blastCarryPlayer
+        ? this.weaponFrameFor(st, this.blastCarryPlayer.t / POWERUP.blast_carry_seconds, this.blastCarryPlayer.targetId ?? '', this.carryRecoilFor(this.blastCarryPlayer), true)
+        : undefined;
     this.kart.update(st, dt, this.clock, result, 0, heroDeploy, heroWeapon);
     this.heroHandMineProp.visible = !!this.playerDeploy && this.playerDeploy.t < POWERUP.mine_plant_point;
     this.heroWeaponProp.visible = !!this.playerStrike && this.playerStrike.elapsed / POWERUP.double_strike_seconds > 0.1 && this.playerStrike.elapsed / POWERUP.double_strike_seconds < 0.9;
@@ -3212,7 +3380,9 @@ export class GameWorld {
         roadWorldY: rs.y - V.ride_height,
         plantAt: POWERUP.mine_plant_point,
         geo: deployGeometryFor('boss'),
-      } : undefined, this.rival.isStriking ? this.weaponFrameFor(rs, this.rival.strikeProgress, this.rival.strikeTargetId, this.strikeRecoil.get('boss') ?? 0) : undefined);
+      } : undefined, this.rival.isStriking ? this.weaponFrameFor(rs, this.rival.strikeProgress, this.rival.strikeTargetId, this.strikeRecoil.get('boss') ?? 0)
+        : this.blastCarries.has('boss') ? this.weaponFrameFor(rs, this.blastCarries.get('boss')!.t / POWERUP.blast_carry_seconds, this.blastCarries.get('boss')!.targetId ?? '', this.carryRecoilFor(this.blastCarries.get('boss')!), true)
+        : undefined);
       this.handMineProp.visible = deployingNow && this.rival.deployProgress < POWERUP.mine_plant_point;
       this.bossWeaponProp.visible = this.rival.isStriking && this.rival.strikeProgress > 0.1 && this.rival.strikeProgress < 0.9;
       this.rivalShadow.position.set(rs.x, rs.y - V.ride_height + 0.05, rs.z);
@@ -3239,6 +3409,9 @@ export class GameWorld {
       }
       if (e.racer.isStriking) {
         action.weapon = this.weaponFrameFor(os, e.racer.strikeProgress, e.racer.strikeTargetId, this.strikeRecoil.get(`opp-${oi}`) ?? 0);
+      } else {
+        const carry = this.blastCarries.get(`opp-${oi}`);
+        if (carry) action.weapon = this.weaponFrameFor(os, carry.t / POWERUP.blast_carry_seconds, carry.targetId ?? '', this.carryRecoilFor(carry), true);
       }
       vm.update(os, dt, this.clock, 'none', action);
       const handMine = this.opponentHandMines[oi];
@@ -3289,6 +3462,7 @@ export class GameWorld {
     for (const p of this.projectiles) {
       if (!p.active) continue;
       p.mesh.position.set(p.x, p.y, p.z);
+      if (p.active) p.mesh.lookAt(p.x + p.vx, p.y, p.z + p.vz);
       const pulse = 1 + Math.sin(this.clock * 38) * 0.25;
       p.mesh.scale.setScalar(pulse);
       if (Math.random() < 0.6) {

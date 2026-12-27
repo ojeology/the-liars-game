@@ -148,7 +148,7 @@ console.log('\n[5] Upgrades');
 {
   const s0 = defaultSave();
   const e0 = upgradeEffects(s0);
-  ok(e0.topSpeedMul === 1 && e0.accelMul === 1 && e0.gateCooldown === 5 && e0.shieldDuration === 4 && Math.abs(e0.mineDisrupt - 1.53) < 1e-9 && e0.mineSpeedKeep === 0.42 && !e0.startShield, 'Stock upgrades produce the known base handling values', `mineDisrupt ${e0.mineDisrupt.toFixed(2)}s (hero grit)`);
+  ok(e0.topSpeedMul === 1 && e0.accelMul === 1 && e0.gateCooldown === 5 && e0.shieldDuration === 4 && Math.abs(e0.mineDisrupt - 2.38) < 1e-9 && e0.mineSpeedKeep === 0.24 && !e0.startShield, 'Stock upgrades produce the known base handling values', `mineDisrupt ${e0.mineDisrupt.toFixed(2)}s (hero grit)`);
   let s = { ...s0, techParts: 10000 };
   for (const rd of RACE_DEFS) s.races[rd.id] = { stars: 3, completed: true, bestTimeMs: 80000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: true };
   for (const def of UPGRADE_DEFS) {
@@ -160,7 +160,7 @@ console.log('\n[5] Upgrades');
   }
   ok(UPGRADE_COSTS.reduce((a, b) => a + b, 0) === 795, 'Each category costs 795 Tech Parts to max');
   const e5 = upgradeEffects(s);
-  ok(e5.topSpeedMul > 1.05 && e5.accelMul > 1.13 && e5.gateCooldown < 3.7 && e5.shieldDuration > 6.4 && e5.mineDisrupt < 1.2 && e5.mineSpeedKeep > 0.65, 'Level 5 upgrades change every effect value', `top×${e5.topSpeedMul.toFixed(2)} accel×${e5.accelMul.toFixed(2)} gate ${e5.gateCooldown.toFixed(1)}s shield ${e5.shieldDuration.toFixed(1)}s`);
+  ok(e5.topSpeedMul > 1.05 && e5.accelMul > 1.13 && e5.gateCooldown < 3.7 && e5.shieldDuration > 6.4 && e5.mineDisrupt < 1.5 && e5.mineSpeedKeep > 0.4, 'Level 5 upgrades change every effect value', `top×${e5.topSpeedMul.toFixed(2)} accel×${e5.accelMul.toFixed(2)} gate ${e5.gateCooldown.toFixed(1)}s shield ${e5.shieldDuration.toFixed(1)}s`);
   const e1 = upgradeEffects(s, 'robot');
   ok(e1.startShield && e1.shieldDuration === e5.shieldDuration + 1 && e1.mineDisrupt > e5.mineDisrupt, 'Robot Champion gets +1s shield, a free starting shield and slower recovery than the hero');
   const poor = buyUpgrade({ ...s0, techParts: 5 }, 'engine');

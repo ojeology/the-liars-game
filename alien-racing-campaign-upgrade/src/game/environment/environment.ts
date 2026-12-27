@@ -127,7 +127,7 @@ export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien
   const sunLight = new THREE.DirectionalLight(spec.sunColor, spec.sunInt);
   sunLight.position.set(-38, 62, 26);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
+  sunLight.shadow.mapSize.set(1024, 1024);
   const shadowCam = sunLight.shadow.camera;
   shadowCam.left = -26;
   shadowCam.right = 26;

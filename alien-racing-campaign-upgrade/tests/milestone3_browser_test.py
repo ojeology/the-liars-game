@@ -54,7 +54,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
     page.add_init_script(f"try{{localStorage.setItem('{KEY}', {json.dumps(SAVE_JSON)})}}catch(e){{}}")
-    page.goto(URL + "?race=race5")
+    page.goto(URL + "?race=race5", timeout=120000)
     page.wait_for_function("window.__w !== null && window.__w !== undefined", timeout=60000)
     page.wait_for_timeout(600)
 
@@ -294,8 +294,10 @@ with sync_playwright() as p:
            aiDs["sawStrike"] and aiDs["rockets"] == 2, json.dumps(aiDs))
 
     # --- Earth Shockwave still separate, hero-only, once per race
-    sw = ev("""() => { const w = window.__w;
+    sw = ev("""() => { const w = window.__w, h = window.__harness;
         w.playerStrike = null; w.playerDeploy = null;
+        let guard = 0;
+        while (w.recovering && guard++ < 600) h.step(6, () => h.autoInput());
         const a = w.activateShockwave(); const b = w.activateShockwave();
         return { a, b, used: w.stats.shockwavesUsed }; }""")
     report("Earth Shockwave unchanged: fires once, second use refused", sw["a"] is True and sw["b"] is False and sw["used"] == 1, json.dumps(sw))
@@ -339,7 +341,7 @@ with sync_playwright() as p:
     # =========================================================== BOSS RACE: approved animation preserved
     page.set_viewport_size({"width": 1280, "height": 720})
     page.add_init_script(f"try{{localStorage.setItem('{KEY}', {json.dumps(SAVE_JSON)})}}catch(e){{}}")
-    page.goto(URL + "?race=race6")
+    page.goto(URL + "?race=race6", timeout=120000)
     page.wait_for_function("window.__w !== null && window.__w !== undefined", timeout=60000)
     page.wait_for_timeout(500)
     ev("""() => { const w = window.__w, h = window.__harness;
@@ -378,7 +380,9 @@ with sync_playwright() as p:
         const heldAfter = w.playerPowerUps.held;
         if (fired) { h.step(3, () => h.autoInput()); h.drawNow(); }
         return { fired, uses: w.stats.bossEmpUses, heldAfter }; }""")
-    page.screenshot(path=str(OUT / "m4-boss-emp.png"))
+    ev("window.__harness.step(45, () => window.__harness.autoInput()); window.__harness.drawNow()")
+    page.wait_for_timeout(5000)  # let the software-GPU queue drain before capture
+    page.screenshot(path=str(OUT / "m4-boss-emp.png"), timeout=120000)
     empAgain = ev("""() => { const w = window.__w, h = window.__harness;
         for (let c = 0; c < 30; c++) { h.placePlayer(w.rival.index + 7, w.rival.lateral, 32); h.step(6, () => h.autoInput()); }
         return { uses: w.stats.bossEmpUses }; }""")
@@ -389,7 +393,7 @@ with sync_playwright() as p:
     # --- Playable R0-Z1K: EMP Nova signature button (robot-only, once per race, no Earth Shockwave)
     robot_save = json.dumps({**make_save(), "characters": ["hero", "robot"], "selectedCharacter": "robot"})
     page.add_init_script(f"try{{localStorage.setItem('{KEY}', {json.dumps(robot_save)})}}catch(e){{}}")
-    page.goto(URL + "?race=race2")
+    page.goto(URL + "?race=race2", timeout=120000)
     page.wait_for_function("window.__w !== null && window.__w !== undefined", timeout=60000)
     page.wait_for_timeout(500)
     ev("""() => { const w = window.__w, h = window.__harness;
@@ -413,7 +417,9 @@ with sync_playwright() as p:
                  volt: e0.racer.voltRemaining, spin: +e0.racer.spin.toFixed(2),
                  spdBefore: Math.round(spdBefore), spdAfter: Math.round(e0.racer.speed),
                  statsUsed: w.stats.empNovasUsed, hits: w.stats.empNovaHits }; }""")
-    page.screenshot(path=str(OUT / "m4-robot-emp.png"))
+    ev("window.__harness.step(45, () => window.__harness.autoInput()); window.__harness.drawNow()")
+    page.wait_for_timeout(5000)  # let the software-GPU queue drain before capture
+    page.screenshot(path=str(OUT / "m4-robot-emp.png"), timeout=120000)
     report("Playable R0-Z1K: EMP Nova button (no Earth Shockwave), fries rival once per race",
            emp["empAvail"] and not emp["shockAvail"] and emp["hasEmpBtn"] and not emp["hasShockBtn"]
            and emp["acted"] and not emp["again"] and not emp["shockAsRobot"]

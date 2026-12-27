@@ -91,6 +91,8 @@ export interface WeaponFrame {
   aimYaw: number;
   /** 0..1 recoil spike in the moments after each shot. */
   recoil?: number;
+  /** Energy Blast carry: twist round, grab the missile from the rear rack, lift it, hold aim. */
+  carry?: boolean;
 }
 
 /** One frame of character action (mine deployment and/or weapon pose). */
@@ -130,7 +132,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
   const q = new THREE.Quaternion(), qw = new THREE.Quaternion(), m = new THREE.Matrix4(), mRest = new THREE.Matrix4();
   const e = new THREE.Euler();
   const f = new THREE.Vector3(), n = new THREE.Vector3(), s = new THREE.Vector3();
-  const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), hLocal = new THREE.Vector3();
+  const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), tmpD = new THREE.Vector3(), hLocal = new THREE.Vector3();
   let hipFromSeatValue = 0;
 
   const smooth = (x: number) => { const v = THREE.MathUtils.clamp(x, 0, 1); return v * v * (3 - 2 * v); };
@@ -274,6 +276,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       const wBlend = wp ? Math.min(1, Math.max(0, Math.min(smooth(wp.p / 0.16), 1 - smooth((wp.p - 0.8) / 0.16)))) : 0;
       const aimYaw = wp ? wp.aimYaw || 0 : 0;
       const recoil = wp ? Math.max(0, Math.min(1, wp.recoil || 0)) : 0;
+      const carry = wp && wp.carry ? 1 : 0;
 
       sm.brake += (pose.braking - sm.brake) * k(6);
       sm.boost += (pose.boosting - sm.boost) * k(4);
@@ -298,6 +301,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       c.bone('Abdomen').rotation.set(0.1 + sm.pitch * 0.4 + buzz - 0.1 * wBlend, sm.yaw * 0.4 + aimYaw * 0.5 * wBlend, sm.lean * 0.4);
       c.bone('Torso').rotation.set(0.08 + sm.pitch * 0.35 + breath - 0.08 * wBlend, sm.yaw * 0.3 + aimYaw * 0.42 * wBlend, sm.lean * 0.35);
       c.bone('Chest').rotation.set(0.05 + sm.pitch * 0.25 - breath - 0.06 * wBlend, sm.yaw * 0.3 + aimYaw * 0.34 * wBlend, sm.lean * 0.25);
+      if (carry && wBlend > 0.001) { c.bone('Torso').rotation.y += aimYaw * 0.3 * wBlend; c.bone('Head').rotation.y += aimYaw * 0.25 * wBlend; }
       c.bone('Neck').rotation.set(sm.headPitch * 0.3 - 0.06 - 0.08 * wBlend, sm.headYaw * 0.35 + aimYaw * 0.4 * wBlend, -sm.lean * 0.3);
       c.bone('Head').rotation.set(sm.headPitch * 0.7 - 0.04 + buzz - 0.1 * wBlend, sm.headYaw * 0.65 + aimYaw * 0.5 * wBlend, -sm.lean * 0.45 + sm.victory * Math.sin(time * 5) * 0.1);
       anchors.kartRoot.updateMatrixWorld(true);
@@ -341,6 +345,22 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
           );
           anchors.frame.localToWorld(tmpB);
           target.lerp(tmpB, Math.min(1, wBlend));
+        }
+        if (carry && wBlend > 0.001 && wp) {
+          const grab = smooth(wp.p / 0.3);
+          const lift = smooth((wp.p - 0.3) / 0.28);
+          const holdY = anchors.seat.y + 0.98 - recoil * 0.1;
+          if (armSide < 0) {
+            tmpB.set(anchors.seat.x + 0.35, anchors.seat.y + 0.12, anchors.seat.z - 1.5);
+            tmpD.set(anchors.seat.x + Math.sin(aimYaw) * 0.5 + 0.16, holdY, anchors.seat.z - 0.35 + Math.cos(aimYaw) * 0.5);
+            tmpB.lerp(tmpD, lift);
+            anchors.frame.localToWorld(tmpB);
+            target.lerp(tmpB, Math.min(1, wBlend * Math.max(grab, lift)));
+          } else {
+            tmpB.set(anchors.seat.x + Math.sin(aimYaw) * 0.5 - 0.18, holdY - 0.12, anchors.seat.z - 0.35 + Math.cos(aimYaw) * 0.5);
+            anchors.frame.localToWorld(tmpB);
+            target.lerp(tmpB, Math.min(1, wBlend * lift));
+          }
         }
         anchors.frame.localToWorld(pole.set(armSide * 1.0, 0.75 + free * 0.5, -0.15));
         reach(c.bone(`UpperArm.${K}`), c.bone(`LowerArm.${K}`), c.bone(`Hand.${K}`), target, pole);

@@ -195,8 +195,8 @@ export function upgradeEffects(save: CampaignSave, characterId: string = save.se
     voltDuration: 2 + 0.08 * lv('energy'),
     shieldDuration: 4 + 0.5 * lv('shield') + (robot ? 1.0 : 0),
     startShield: robot,
-    mineDisrupt: Math.max(0.7, 1.8 - 0.15 * lv('recovery')) * (robot ? 1 : 0.85),
-    mineSpeedKeep: Math.min(0.75, 0.42 + 0.05 * lv('recovery')),
+    mineDisrupt: Math.max(1.2, 2.8 - 0.22 * lv('recovery')) * (robot ? 1 : 0.85),
+    mineSpeedKeep: Math.min(0.6, 0.24 + 0.04 * lv('recovery')),
   };
 }
 
