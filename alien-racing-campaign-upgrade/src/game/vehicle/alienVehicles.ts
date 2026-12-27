@@ -61,6 +61,15 @@ function makeWheel(r: number, w: number, color: number, hub: number): { group: T
   rim.rotation.z = Math.PI / 2;
   const hubMesh = new THREE.Mesh(new THREE.BoxGeometry(w * 1.06, r * 0.95, r * 0.22), new THREE.MeshLambertMaterial({ color: hub }));
   spin.add(tyre, rim, hubMesh);
+  // Glowing rim rings so alien wheels read at distance and at night.
+  const ringGeo = new THREE.TorusGeometry(r * 0.55, Math.max(0.03, r * 0.09), 6, 18);
+  ringGeo.rotateY(Math.PI / 2);
+  const ringMat = new THREE.MeshBasicMaterial({ color: hub });
+  for (const fx of [-w / 2 - 0.015, w / 2 + 0.015]) {
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.position.x = fx;
+    spin.add(ring);
+  }
   group.add(spin);
   return { group, spin };
 }
@@ -172,28 +181,28 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   if (kind === 'speedster') {
     const k = new Kit();
     // Low, long arrow body with twin tail fins.
-    k.add(box(1.25, 0.34, 3.3), p.body, 0, 0.46, 0).add(cone(0.62, 1.5, 4), p.accent, 0, 0.46, 2.2, Math.PI / 2, 0, 0).add(box(0.9, 0.18, 1.5), p.body2, 0, 0.68, 0.2)
-      .add(box(0.12, 0.52, 0.9), p.accent, -0.52, 0.78, -1.45, -0.25, 0, 0).add(box(0.12, 0.52, 0.9), p.accent, 0.52, 0.78, -1.45, -0.25, 0, 0)
-      .add(box(1.5, 0.08, 0.38), p.glow, 0, 0.98, -1.5, 0, 0, 0, true).add(cyl(0.12, 0.16, 0.32), p.body2, -0.3, 0.62, -1.72, Math.PI / 2, 0, 0).add(cyl(0.12, 0.16, 0.32), p.body2, 0.3, 0.62, -1.72, Math.PI / 2, 0, 0);
+    k.add(box(1.45, 0.42, 3.5), p.body, 0, 0.5, 0).add(cone(0.7, 1.7, 4), p.accent, 0, 0.5, 2.3, Math.PI / 2, 0, 0).add(box(1.0, 0.2, 1.6), p.body2, 0, 0.74, 0.2)
+      .add(box(0.14, 0.7, 1.0), p.accent, -0.6, 0.88, -1.5, -0.25, 0, 0).add(box(0.14, 0.7, 1.0), p.accent, 0.6, 0.88, -1.5, -0.25, 0, 0)
+      .add(box(1.85, 0.09, 0.42), p.glow, 0, 1.08, -1.55, 0, 0, 0, true).add(cyl(0.14, 0.18, 0.36), p.body2, -0.32, 0.68, -1.85, Math.PI / 2, 0, 0).add(cyl(0.14, 0.18, 0.36), p.body2, 0.32, 0.68, -1.85, Math.PI / 2, 0, 0);
     body.add(k.build(litMat, glowMat));
-    wheels.push({ x: -0.78, y: 0.36, z: 1.25, r: 0.36, w: 0.24, front: true }, { x: 0.78, y: 0.36, z: 1.25, r: 0.36, w: 0.24, front: true }, { x: -0.78, y: 0.42, z: -1.2, r: 0.42, w: 0.3, front: false }, { x: 0.78, y: 0.42, z: -1.2, r: 0.42, w: 0.3, front: false });
+    wheels.push({ x: -0.84, y: 0.46, z: 1.3, r: 0.46, w: 0.34, front: true }, { x: 0.84, y: 0.46, z: 1.3, r: 0.46, w: 0.34, front: true }, { x: -0.84, y: 0.54, z: -1.25, r: 0.54, w: 0.42, front: false }, { x: 0.84, y: 0.54, z: -1.25, r: 0.54, w: 0.42, front: false });
     seat.set(0, 0.78, -0.62); wheelObj.position.set(0, 0.95, 0.05); wheelObj.rotation.x = -0.5; pedals = [new THREE.Vector3(-0.17, 0.55, 0.45), new THREE.Vector3(0.17, 0.55, 0.45)]; leanX = 0.16; steerMax = 0.3;
   } else if (kind === 'monster') {
     const k = new Kit();
-    k.add(box(1.95, 0.62, 2.9), p.body, 0, 1.25, 0).add(box(1.55, 0.72, 1.2), p.body2, 0, 1.78, 0.55).add(box(1.5, 0.2, 1.9), p.body2, 0, 1.02, 1.0, 0.12, 0, 0)
-      .add(box(2.1, 0.32, 0.35), p.accent, 0, 1.0, 1.95).add(box(0.14, 0.8, 0.14), p.accent, -0.72, 1.85, -0.1).add(box(0.14, 0.8, 0.14), p.accent, 0.72, 1.85, -0.1)
+    k.add(box(2.15, 0.7, 3.1), p.body, 0, 1.3, 0).add(box(1.7, 0.8, 1.3), p.body2, 0, 1.85, 0.55).add(box(1.5, 0.2, 1.9), p.body2, 0, 1.02, 1.0, 0.12, 0, 0)
+      .add(box(2.3, 0.38, 0.4), p.accent, 0, 1.05, 2.08).add(box(0.14, 0.8, 0.14), p.accent, -0.72, 1.85, -0.1).add(box(0.14, 0.8, 0.14), p.accent, 0.72, 1.85, -0.1)
       .add(box(1.65, 0.14, 0.14), p.accent, 0, 2.25, -0.1).add(cyl(0.15, 0.18, 0.8), p.body2, -0.55, 1.95, -1.35, 0.25, 0, 0).add(cyl(0.15, 0.18, 0.8), p.body2, 0.55, 1.95, -1.35, 0.25, 0, 0)
-      .add(box(1.7, 0.1, 0.14), p.glow, 0, 1.42, -1.48, 0, 0, 0, true).add(box(0.5, 0.1, 0.08), p.glow, -0.55, 1.15, 2.05, 0, 0, 0, true).add(box(0.5, 0.1, 0.08), p.glow, 0.55, 1.15, 2.05, 0, 0, 0, true);
+      .add(box(1.9, 0.12, 0.16), p.glow, 0, 1.48, -1.58, 0, 0, 0, true).add(box(0.5, 0.1, 0.08), p.glow, -0.55, 1.15, 2.05, 0, 0, 0, true).add(box(0.5, 0.1, 0.08), p.glow, 0.55, 1.15, 2.05, 0, 0, 0, true);
     body.add(k.build(litMat, glowMat));
-    wheels.push({ x: -1.28, y: 1.0, z: 1.2, r: 1.0, w: 0.82, front: true }, { x: 1.28, y: 1.0, z: 1.2, r: 1.0, w: 0.82, front: true }, { x: -1.28, y: 1.0, z: -1.2, r: 1.0, w: 0.82, front: false }, { x: 1.28, y: 1.0, z: -1.2, r: 1.0, w: 0.82, front: false });
+    wheels.push({ x: -1.35, y: 1.0, z: 1.2, r: 1.0, w: 0.95, front: true }, { x: 1.35, y: 1.0, z: 1.2, r: 1.0, w: 0.95, front: true }, { x: -1.35, y: 1.0, z: -1.2, r: 1.0, w: 0.95, front: false }, { x: 1.35, y: 1.0, z: -1.2, r: 1.0, w: 0.95, front: false });
     seat.set(0, 2.02, 0.55); wheelObj.position.set(0, 2.55, 1.12); wheelObj.rotation.x = 0.4; pedals = [new THREE.Vector3(-0.22, 1.8, 1.05), new THREE.Vector3(0.22, 1.8, 1.05)]; leanX = 0; steerMax = 0.28; wheelObj.scale.setScalar(1.3);
   } else if (kind === 'bike') {
     const k = new Kit();
-    k.add(box(0.36, 0.34, 1.8), p.body, 0, 0.9, -0.05).add(box(0.3, 0.42, 0.5), p.body2, 0, 1.05, 0.45, -0.35, 0, 0).add(box(0.46, 0.3, 0.62), p.accent, 0, 1.0, -0.78, 0.15, 0, 0)
+    k.add(box(0.44, 0.4, 2.0), p.body, 0, 0.94, -0.05).add(box(0.3, 0.42, 0.5), p.body2, 0, 1.05, 0.45, -0.35, 0, 0).add(box(0.56, 0.36, 0.72), p.accent, 0, 1.05, -0.82, 0.15, 0, 0)
       .add(cyl(0.06, 0.07, 0.72), p.body2, 0, 0.62, 0.95, 0.55, 0, 0).add(cyl(0.05, 0.06, 0.6), p.accent, 0, 1.32, 0.62, 0, 0, Math.PI / 2)
       .add(box(0.12, 0.1, 0.56), p.body2, 0, 1.96, 0.5, 0, 0, Math.PI / 2).add(box(0.2, 0.16, 0.3), p.glow, 0, 1.05, -1.05, 0, 0, 0, true).add(cone(0.14, 0.5, 6), p.glow, 0, 1.2, -1.28, -Math.PI / 2, 0, 0, true);
     body.add(k.build(litMat, glowMat));
-    wheels.push({ x: 0, y: 0.56, z: 1.12, r: 0.56, w: 0.28, front: true }, { x: 0, y: 0.62, z: -0.98, r: 0.62, w: 0.36, front: false });
+    wheels.push({ x: 0, y: 0.66, z: 1.18, r: 0.66, w: 0.36, front: true }, { x: 0, y: 0.74, z: -1.05, r: 0.74, w: 0.46, front: false });
     seat.set(0, 1.02, -0.42); wheelObj.position.set(0, 1.82, 0.1); wheelObj.rotation.x = 0.7; pedals = [new THREE.Vector3(-0.3, 0.68, -0.15), new THREE.Vector3(0.3, 0.68, -0.15)]; leanX = 0.22; steerMax = 0.35; wheelObj.scale.setScalar(1.25);
     // Lower the handlebar mount to the frame bar (driver hands reach it through IK).
     wheelObj.position.set(0, 1.3, 0.62); wheelObj.rotation.x = 0.2;
@@ -204,15 +213,15 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
       .add(cyl(0.13, 0.15, 1.1), p.accent, -0.8, 2.85, 0.35, 0.1, 0, 0).add(cyl(0.13, 0.15, 1.1), p.accent, -0.8, 2.85, 0.35, 0.1, 0, 0).add(cyl(0.13, 0.15, 1.0), p.accent, -0.78, 2.95, 0.95, 0.05, 0, 0)
       .add(box(1.5, 0.1, 0.1), p.glow, 0, 1.15, 3.0, 0, 0, 0, true).add(box(2.05, 0.16, 0.2), p.body2, 0, 1.1, 2.85).add(box(0.14, 0.55, 0.14), p.accent, -0.9, 2.4, -1.78).add(box(0.14, 0.55, 0.14), p.accent, 0.9, 2.4, -1.78);
     body.add(k.build(litMat, glowMat));
-    wheels.push({ x: -1.08, y: 0.62, z: 1.75, r: 0.62, w: 0.44, front: true }, { x: 1.08, y: 0.62, z: 1.75, r: 0.62, w: 0.44, front: true }, { x: -1.08, y: 0.62, z: -0.3, r: 0.62, w: 0.44, front: false }, { x: 1.08, y: 0.62, z: -0.3, r: 0.62, w: 0.44, front: false }, { x: -1.08, y: 0.62, z: -1.45, r: 0.62, w: 0.44, front: false }, { x: 1.08, y: 0.62, z: -1.45, r: 0.62, w: 0.44, front: false });
+    wheels.push({ x: -1.16, y: 0.72, z: 1.78, r: 0.72, w: 0.52, front: true }, { x: 1.16, y: 0.72, z: 1.78, r: 0.72, w: 0.52, front: true }, { x: -1.16, y: 0.72, z: -0.3, r: 0.72, w: 0.52, front: false }, { x: 1.16, y: 0.72, z: -0.3, r: 0.72, w: 0.52, front: false }, { x: -1.16, y: 0.72, z: -1.45, r: 0.72, w: 0.52, front: false }, { x: 1.16, y: 0.72, z: -1.45, r: 0.72, w: 0.52, front: false });
     seat.set(0, 2.02, 1.0); wheelObj.position.set(0, 2.42, 1.6); wheelObj.rotation.x = 0.35; pedals = [new THREE.Vector3(-0.24, 1.52, 1.85), new THREE.Vector3(0.24, 1.52, 1.85)]; leanX = 0; steerMax = 0.3; wheelObj.scale.setScalar(1.25);
   } else if (kind === 'hover') {
     const k = new Kit();
     // Lifted, rounded hover pod with glowing lift rings and outrigger pods.
-    const hull = new THREE.SphereGeometry(0.82, 14, 10); hull.scale(0.95, 0.52, 1.55);
+    const hull = new THREE.SphereGeometry(0.82, 14, 10); hull.scale(1.08, 0.6, 1.75);
     k.add(hull, p.body, 0, 0.95, 0).add(box(0.95, 0.34, 1.3), p.body2, 0, 1.06, -0.45, 0.12, 0, 0).add(cone(0.6, 1.15, 8), p.accent, 0, 0.95, 1.48, Math.PI / 2, 0, 0)
-      .add(new THREE.TorusGeometry(0.62, 0.08, 6, 22), p.glow, 0, 0.58, -0.62, Math.PI / 2, 0, 0, true).add(new THREE.TorusGeometry(0.72, 0.09, 6, 22), p.glow, 0, 0.58, 0.62, Math.PI / 2, 0, 0, true)
-      .add(box(0.36, 0.18, 1.5), p.body2, -0.98, 0.9, -0.1).add(box(0.36, 0.18, 1.5), p.body2, 0.98, 0.9, -0.1).add(cyl(0.13, 0.09, 0.35, 10), p.glow, -0.98, 0.65, -0.1, 0, 0, 0, true).add(cyl(0.13, 0.09, 0.35, 10), p.glow, 0.98, 0.65, -0.1, 0, 0, 0, true)
+      .add(new THREE.TorusGeometry(0.74, 0.1, 6, 22), p.glow, 0, 0.58, -0.66, Math.PI / 2, 0, 0, true).add(new THREE.TorusGeometry(0.86, 0.11, 6, 22), p.glow, 0, 0.58, 0.66, Math.PI / 2, 0, 0, true)
+      .add(box(0.4, 0.2, 1.6), p.body2, -1.14, 0.95, -0.1).add(box(0.4, 0.2, 1.6), p.body2, 1.14, 0.95, -0.1).add(cyl(0.15, 0.1, 0.38, 10), p.glow, -1.14, 0.68, -0.1, 0, 0, 0, true).add(cyl(0.15, 0.1, 0.38, 10), p.glow, 1.14, 0.68, -0.1, 0, 0, 0, true)
       .add(box(1.15, 0.07, 0.5), p.accent, 0, 1.06, -1.36, 0.2, 0, 0);
     const hullGroup = k.build(litMat, glowMat);
     body.add(hullGroup);
@@ -224,11 +233,11 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   } else {
     // trike: one front wheel, two wide rear wheels, low wedge with a single seat.
     const k = new Kit();
-    k.add(box(1.25, 0.32, 2.2), p.body, 0, 0.62, -0.1).add(cone(0.55, 1.3, 5), p.accent, 0, 0.62, 1.55, Math.PI / 2, 0, 0).add(box(0.9, 0.3, 0.9), p.body2, 0, 0.86, -0.25)
-      .add(box(0.14, 0.56, 0.14), p.accent, -0.6, 1.1, -0.95).add(box(0.14, 0.56, 0.14), p.accent, 0.6, 1.1, -0.95).add(box(1.4, 0.1, 0.34), p.accent, 0, 1.4, -1.05)
+    k.add(box(1.45, 0.38, 2.4), p.body, 0, 0.66, -0.1).add(cone(0.55, 1.3, 5), p.accent, 0, 0.62, 1.55, Math.PI / 2, 0, 0).add(box(0.9, 0.3, 0.9), p.body2, 0, 0.86, -0.25)
+      .add(box(0.14, 0.56, 0.14), p.accent, -0.6, 1.1, -0.95).add(box(0.14, 0.56, 0.14), p.accent, 0.6, 1.1, -0.95).add(box(1.75, 0.12, 0.4), p.accent, 0, 1.48, -1.1)
       .add(box(0.12, 0.14, 0.7), p.glow, -0.66, 0.82, -0.5, 0, 0, 0, true).add(box(0.12, 0.14, 0.7), p.glow, 0.66, 0.82, -0.5, 0, 0, 0, true);
     body.add(k.build(litMat, glowMat));
-    wheels.push({ x: 0, y: 0.5, z: 1.35, r: 0.5, w: 0.3, front: true }, { x: -0.92, y: 0.58, z: -0.95, r: 0.58, w: 0.5, front: false }, { x: 0.92, y: 0.58, z: -0.95, r: 0.58, w: 0.5, front: false });
+    wheels.push({ x: 0, y: 0.58, z: 1.4, r: 0.58, w: 0.36, front: true }, { x: -1.0, y: 0.68, z: -1.0, r: 0.68, w: 0.6, front: false }, { x: 1.0, y: 0.68, z: -1.0, r: 0.68, w: 0.6, front: false });
     seat.set(0, 1.0, -0.35); wheelObj.position.set(0, 1.3, 0.62); wheelObj.rotation.x = 0.35; pedals = [new THREE.Vector3(-0.2, 0.72, 0.62), new THREE.Vector3(0.2, 0.72, 0.62)]; leanX = 0.1; steerMax = 0.35; wheelObj.scale.setScalar(1.2);
   }
 
@@ -287,6 +296,8 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
       // Spare tire on the tailgate + roof light bar.
       addMesh(new THREE.CylinderGeometry(0.52, 0.52, 0.3, 14), lit, 0, 1.5, -1.62, Math.PI / 2);
       addMesh(new THREE.BoxGeometry(1.3, 0.12, 0.16), glow, 0, 2.32, -0.1);
+      for (const sd of [-1, 1]) addMesh(new THREE.BoxGeometry(0.08, 0.16, 2.2), glow, sd * 1.12, 1.45, -0.2);
+      for (let bI = -1; bI <= 1; bI++) addMesh(new THREE.SphereGeometry(0.11, 8, 6), glow, bI * 0.45, 2.44, -0.1);
       addMesh(new THREE.CylinderGeometry(0.09, 0.11, 0.7, 8), acc, -0.8, 1.9, -1.5, 0.3);
       addMesh(new THREE.CylinderGeometry(0.09, 0.11, 0.7, 8), acc, 0.8, 1.9, -1.5, 0.3);
     } else if (kind === 'bike') {
@@ -295,15 +306,18 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
       screen.castShadow = false;
       addMesh(new THREE.SphereGeometry(0.11, 10, 8), glow, 0, 1.12, 1.02);
       addMesh(new THREE.CylinderGeometry(0.05, 0.06, 0.8, 8), lit, 0.16, 0.85, -0.3, Math.PI / 2 - 0.25);
+      for (const sd of [-1, 1]) addMesh(new THREE.BoxGeometry(0.18, 0.34, 0.6), acc, sd * 0.36, 0.98, -0.88);
+      addMesh(new THREE.BoxGeometry(0.3, 0.08, 0.5), glow, 0, 1.3, -0.98);
     } else if (kind === 'truck') {
       // Cargo barrels on the bed + beacon mast.
       addMesh(new THREE.CylinderGeometry(0.34, 0.34, 0.9, 12), acc, -0.5, 2.85, -0.9);
       addMesh(new THREE.CylinderGeometry(0.34, 0.34, 0.9, 12), lit, 0.45, 2.85, -1.2);
       addMesh(new THREE.SphereGeometry(0.13, 10, 8), glow, 0, 3.35, 1.6);
       addMesh(new THREE.BoxGeometry(1.9, 0.1, 0.12), glow, 0, 1.25, 3.0);
+      for (const sd of [-1, 1]) addMesh(new THREE.BoxGeometry(0.08, 0.2, 2.0), glow, sd * 1.06, 1.7, -0.7);
     } else if (kind === 'hover') {
       // Thruster skirt glow disc (communicates hover) + antenna.
-      const disc = addMesh(new THREE.CircleGeometry(1.15, 24), new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }), 0, 0.42, 0, -Math.PI / 2);
+      const disc = addMesh(new THREE.CircleGeometry(1.4, 24), new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }), 0, 0.42, 0, -Math.PI / 2);
       disc.castShadow = false;
       addMesh(new THREE.CylinderGeometry(0.015, 0.025, 0.5, 6), lit, 0.3, 1.5, -0.8, 0, 0, -0.25);
       addMesh(new THREE.SphereGeometry(0.06, 8, 6), glow, 0.37, 1.76, -0.8);
@@ -314,7 +328,7 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
       addMesh(new THREE.CylinderGeometry(0.07, 0.09, 0.5, 8), lit, 0.35, 0.7, -1.8, Math.PI / 2);
     } else {
       // trike: rear wing light strip + twin tail pipes.
-      addMesh(new THREE.BoxGeometry(1.3, 0.09, 0.3), glow, 0, 1.48, -1.1);
+      addMesh(new THREE.BoxGeometry(1.65, 0.1, 0.34), glow, 0, 1.56, -1.14);
       addMesh(new THREE.CylinderGeometry(0.06, 0.08, 0.45, 8), lit, -0.3, 0.72, -1.25, Math.PI / 2);
       addMesh(new THREE.CylinderGeometry(0.06, 0.08, 0.45, 8), lit, 0.3, 0.72, -1.25, Math.PI / 2);
       addMesh(new THREE.SphereGeometry(0.09, 10, 8), glow, 0, 0.85, 2.05);

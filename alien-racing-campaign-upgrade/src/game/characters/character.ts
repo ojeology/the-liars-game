@@ -136,13 +136,13 @@ export function createCharacter(kind: CharacterKind, palette?: Palette): Charact
       keep(new THREE.MeshStandardMaterial({ color: colors.White, roughness: 0.32, metalness: 0.12 })),
     );
     shell.position.set(0, 1.712, -0.02);
-    shell.scale.set(1, 1.12, 1.08);
+    shell.scale.set(1.16, 1.3, 1.24);
     f.add(shell);
     const stripe = new THREE.Mesh(
-      keep(new THREE.BoxGeometry(0.045, 0.05, 0.25)),
+      keep(new THREE.BoxGeometry(0.06, 0.07, 0.3)),
       keep(new THREE.MeshStandardMaterial({ color: colors.Red_Dark, roughness: 0.4 })),
     );
-    stripe.position.set(0, 1.822, -0.018);
+    stripe.position.set(0, 1.868, -0.018);
     f.add(stripe);
     const visor = new THREE.Mesh(
       keep(new THREE.SphereGeometry(0.12, 18, 8, Math.PI / 2 - 0.85, 1.7, 1.42, 0.6)),
@@ -153,7 +153,7 @@ export function createCharacter(kind: CharacterKind, palette?: Palette): Charact
     f.add(visor);
     if (alien) {
       const fin = keep(new THREE.ConeGeometry(0.03, 0.13, 10));
-      for (const side of [-1, 1]) { const m = new THREE.Mesh(fin, skin); m.position.set(side * 0.125, 1.7, -0.01); m.rotation.z = -side * 1.05; m.scale.z = 0.4; f.add(m); }
+      for (const side of [-1, 1]) { const m = new THREE.Mesh(fin, skin); m.position.set(side * 0.15, 1.7, -0.01); m.rotation.z = -side * 1.05; m.scale.z = 0.4; f.add(m); }
     }
     f.traverse((o) => { o.castShadow = false; });
   }

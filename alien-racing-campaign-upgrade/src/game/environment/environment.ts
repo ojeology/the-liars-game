@@ -412,14 +412,14 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
   // speed by day and turns night/robot races into neon corridors.
   {
     const lampMat = new THREE.MeshBasicMaterial({ color: WORLD_THEMES[theme].lamp });
-    const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 4.4, 6);
-    poleGeo.translate(0, 2.2, 0);
-    const headGeo = new THREE.SphereGeometry(0.26, 10, 8);
-    const nLamps = Math.floor(track.count / 45);
+    const poleGeo = new THREE.CylinderGeometry(0.09, 0.13, 5.4, 6);
+    poleGeo.translate(0, 2.7, 0);
+    const headGeo = new THREE.SphereGeometry(0.36, 10, 8);
+    const nLamps = Math.floor(track.count / 30);
     const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshLambertMaterial({ color: 0x2e2748 }), nLamps);
     const heads = new THREE.InstancedMesh(headGeo, lampMat, nLamps);
     for (let k = 0; k < nLamps; k++) {
-      const i = (k * 45) % track.count;
+      const i = (k * 30) % track.count;
       const side = k % 2 === 0 ? 1 : -1;
       const off = side * (track.wallHalfWidth + 1.8);
       v3.set(track.points[i].x + track.rightX[i] * off, track.points[i].y - 0.3, track.points[i].z + track.rightZ[i] * off);
@@ -427,7 +427,7 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
       const one = new THREE.Vector3(1, 1, 1);
       m4.compose(v3, identity, one);
       poles.setMatrixAt(k, m4);
-      v3.y += 4.5;
+      v3.y += 5.5;
       m4.compose(v3, identity, one);
       heads.setMatrixAt(k, m4);
     }
