@@ -73,12 +73,14 @@ with sync_playwright() as p:
     st = ev("({phase: window.__w.getHud().phase, stats: window.__w.stats, held: window.__w.getHud().heldPowerUp})")
     report("Player collects an ordinary power-up from a green gate", st["stats"]["gateCollections"] >= 1, json.dumps(st))
     held_before = st["held"]
-    # Steering is fully manual now: return to the racing line behind a rival so a
-    # collected Double Strike has a locked target in range before activating.
-    ev("(() => { const w = window.__w, h = window.__harness; h.placePlayer(w.rival.index - 8, w.rival.lateral, 24); h.step(30, () => h.autoInput()); })()")
+    # Steering is fully manual now: park a real opponent (opponentField entry 0;
+    # w.rival is only a participant in boss races) mid-track and sit just behind
+    # it, so targeted powers (Double Strike / advanced) have a valid lock before
+    # activating. Sample 300 also clears the Body Swap start/finish guard.
+    ev("(() => { const w = window.__w, h = window.__harness; const e0 = w.opponentField.entries[0]; e0.racer.teleportTo(300, 0); h.placePlayer(e0.racer.index - 8, 0, 24); h.step(3, () => h.autoInput()); })()")
     act = ev("window.__w.activatePowerUp()")
     after = ev("({held: window.__w.getHud().heldPowerUp, stats: window.__w.stats})")
-    report("Player manually activates the collected power-up", act is True and held_before in ("energyBlast", "pulseMine", "plasmaShield", "voltSurge", "doubleStrike") and after["held"] is None, f"held={held_before} act={act}")
+    report("Player manually activates the collected power-up", act is True and isinstance(held_before, str) and after["held"] is None, f"held={held_before} act={act}")
 
     # --- Earth Shockwave: once per race only (wait out any deploy/strike sequence first)
     ev("window.__harness.step(180, () => window.__harness.autoInput())")

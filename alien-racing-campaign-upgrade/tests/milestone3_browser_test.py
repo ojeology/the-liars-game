@@ -179,7 +179,7 @@ with sync_playwright() as p:
         const act = w.activatePowerUp();
         let targetId = null, minSpeed = 999, activeSeen = false, frames = 0, shotDone = false;
         while (w.getHud().doubleStrikeActive && frames < 400) {
-          h.step(3, () => ({ steer: 0, brake: false }));
+          h.step(3, () => h.autoInput());
           frames += 3;
           activeSeen = true;
           if (w.playerStrike) targetId = w.playerStrike.targetId;

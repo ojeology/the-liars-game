@@ -3,6 +3,9 @@
  * Pure data and types, shared by gameplay, AI, UI and tests.
  */
 
+import type { TrackLayoutId } from '../track/trackLayout';
+import type { WorldTheme } from '../environment/environment';
+
 export type RaceId = 'race1' | 'race2' | 'race3' | 'race4' | 'race5' | 'race6';
 export type RaceKind = 'tutorial' | 'qualifier' | 'boss';
 export type VehicleKind = 'kart' | 'speedster' | 'monster' | 'bike' | 'truck' | 'hover' | 'trike' | 'boss';
@@ -74,6 +77,10 @@ export interface RaceDef {
   /** First-clear technology reward. */
   techReward: number;
   styleReward: number;
+  /** Circuit layout for this race (different stages, same sample-keyed systems). */
+  layout: TrackLayoutId;
+  /** World lighting/sky theme for this race. */
+  theme: WorldTheme;
 }
 
 export interface PlayableCharacterDef {
@@ -261,40 +268,40 @@ const opp = (id: string) => OPPONENT_ROSTER[id];
 
 export const RACE_DEFS: readonly RaceDef[] = [
   {
-    id: 'race1', order: 1, kind: 'tutorial', name: 'First Contact', subtitle: 'Tutorial · Solo Run',
+    id: 'race1', layout: 'ridge', theme: 'beach', order: 1, kind: 'tutorial', name: 'First Contact', subtitle: 'Tutorial · Solo Run',
     description: 'Your first taste of the Nebula Sprint circuit. Race alone, learn the controls and cross the finish line — no pressure, no rivals.',
     laps: 2, opponents: [], techReward: 25, styleReward: 0,
   },
   {
-    id: 'race2', order: 2, kind: 'qualifier', name: 'The Pursuit', subtitle: 'Qualifier · 4 rivals',
+    id: 'race2', layout: 'serpent', theme: 'alien', order: 2, kind: 'qualifier', name: 'The Pursuit', subtitle: 'Qualifier · 4 rivals',
     description: 'Four alien racers are already on the grid ahead of you. Overtake them, learn the track and chase down the leader.',
     laps: 3, opponents: [opp('zippit'), opp('skitter'), opp('bloop'), opp('trijax')],
     challenge: { kind: 'overtakes', label: 'Overtake 3 opponents', target: 3 },
     techReward: 50, styleReward: 0,
   },
   {
-    id: 'race3', order: 3, kind: 'qualifier', name: 'Heavy Metal', subtitle: 'Qualifier · 4 rivals',
+    id: 'race3', layout: 'serpent-m', theme: 'dusk', order: 3, kind: 'qualifier', name: 'Heavy Metal', subtitle: 'Qualifier · 4 rivals',
     description: 'Grumbol\'s monster truck and Thrum\'s armoured hauler are rolling walls. Find a way around the heavy metal.',
     laps: 3, opponents: [opp('grumbol'), opp('thrum'), opp('zippit'), opp('vexil')],
     challenge: { kind: 'powerups', label: 'Use 2 PowerGate power-ups', target: 2 },
     techReward: 50, styleReward: 0,
   },
   {
-    id: 'race4', order: 4, kind: 'qualifier', name: 'Alien Tactics', subtitle: 'Qualifier · 5 rivals',
+    id: 'race4', layout: 'grand', theme: 'night', order: 4, kind: 'qualifier', name: 'Alien Tactics', subtitle: 'Qualifier · 5 rivals',
     description: 'Five different machines and five different racing minds. Read their lines, use your PowerGates and out-think them.',
     laps: 3, opponents: [opp('bloop'), opp('trijax'), opp('skitter'), opp('grumbol'), opp('pogo')],
     challenge: { kind: 'time', label: 'Finish within 1:38', target: 98000 },
     techReward: 50, styleReward: 0,
   },
   {
-    id: 'race5', order: 5, kind: 'qualifier', name: 'Final Qualification', subtitle: 'Qualifier · 5 rivals',
+    id: 'race5', layout: 'grand', theme: 'alien', order: 5, kind: 'qualifier', name: 'Final Qualification', subtitle: 'Qualifier · 5 rivals',
     description: 'The last gate before the champion. The fastest field in the territory, all fighting for the same prize.',
     laps: 3, opponents: [opp('zippit'), opp('grumbol'), opp('skitter'), opp('bloop'), opp('thrum')],
     challenge: { kind: 'time', label: 'Finish within 1:28', target: 88000 },
     techReward: 50, styleReward: 0,
   },
   {
-    id: 'race6', order: 6, kind: 'boss', name: 'Robot Showdown', subtitle: 'Boss Race · R0-Z1K',
+    id: 'race6', layout: 'grand', theme: 'robot', order: 6, kind: 'boss', name: 'Robot Showdown', subtitle: 'Boss Race · R0-Z1K',
     description: 'The Robot Champion R0-Z1K has cheated the start, seeded the track with Pulse Mines and never lost a showdown. Beat him and his territorial crown is yours.',
     laps: 3, opponents: [], boss: BOSS_SPEC, requiredStars: BOSS_STAR_REQUIREMENT,
     techReward: 150, styleReward: 25,
@@ -306,7 +313,7 @@ export const RACE_BY_ID: Record<RaceId, RaceDef> = Object.fromEntries(RACE_DEFS.
 /** Training Grounds: a free practice session for testing every power's visuals. Not part of campaign progression — finishing it grants nothing (see applyRaceResult guard). */
 export const TRAINING_RACE_ID = 'training';
 export const TRAINING_RACE_DEF: RaceDef = {
-  id: TRAINING_RACE_ID as RaceId, order: 6, kind: 'qualifier', name: 'Training Grounds', subtitle: 'Free practice · test every power',
+  id: TRAINING_RACE_ID as RaceId, layout: 'ridge', theme: 'alien', order: 6, kind: 'qualifier', name: 'Training Grounds', subtitle: 'Free practice · test every power',
   description: 'A pressure-free session with four rival target dummies. Tap any power in the training bar to load it into your slot, then fire it exactly as you would in a race. No rewards, no stars — just effects.',
   laps: 99, opponents: [opp('zippit'), opp('skitter'), opp('bloop'), opp('trijax')],
   techReward: 0, styleReward: 0,

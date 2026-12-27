@@ -3,8 +3,7 @@ import { TrackData } from './trackData';
 import { PALETTE, colorOf } from '../render/palette';
 import { makeCheckerTexture, makeBoostPadTexture, makeCanvasTexture } from '../render/textures';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { BOOST_PAD_SAMPLES, CHEVRON_CORNER_SAMPLES } from '../config/raceSettings';
-import { DRIFT_STRIP_SPECS } from '../racing/driftStrips';
+import { TRACK_LAYOUTS, type TrackLayoutId } from './trackLayout';
 
 type Vec3 = [number, number, number];
 type PointFn = (i: number) => Vec3;
@@ -214,7 +213,8 @@ function frameAt(track: TrackData, i: number): { right: THREE.Vector3; up: THREE
   return { right, up, forward, centre };
 }
 
-export function buildTrackVisuals(track: TrackData): TrackVisuals {
+export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'ridge'): TrackVisuals {
+  const layout = TRACK_LAYOUTS[layoutId];
   const group = new THREE.Group();
   group.name = 'track';
 
@@ -275,7 +275,7 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
   const boostPadMat = new THREE.MeshBasicMaterial({ map: boostPadTex, side: THREE.DoubleSide });
   const boostPads: BoostPadInfo[] = [];
 
-  for (const sample of BOOST_PAD_SAMPLES) {
+  for (const sample of layout.boostPads) {
     const f = frameAt(track, sample);
     const padGeo = new THREE.PlaneGeometry(track.roadHalfWidth * 1.6, 6);
     padGeo.rotateX(-Math.PI / 2);
@@ -292,12 +292,59 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
     });
   }
 
+  // Apex-cut shortcuts: raised slabs on the inside of sharp corners with a boost pad,
+  // so a brave shoulder line (slower surface, shorter path) beats the long way round.
+  const apronTex = makeApexApronTexture();
+  const apronMat = new THREE.MeshLambertMaterial({ map: apronTex, side: THREE.DoubleSide });
+  const cutPostMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+  const wrapS = (i: number) => ((i % track.count) + track.count) % track.count;
+  for (const cut of layout.apexCuts) {
+    const half = Math.floor(cut.spanSamples / 2);
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    let row = 0;
+    for (let s = -half; s <= half; s += 2) {
+      const f = frameAt(track, wrapS(cut.centreSample + s));
+      const y = f.centre.y + 0.06;
+      const a = f.centre.clone().addScaledVector(f.right, cut.side * 7.4); a.y = y;
+      const b = f.centre.clone().addScaledVector(f.right, cut.side * 13.9); b.y = y;
+      pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+      uv.push(0, (s + half) * 0.32, 1, (s + half) * 0.32);
+      if (row > 0) { const p = (row - 1) * 2; idx.push(p, p + 2, p + 1, p + 2, p + 3, p + 1); }
+      row++;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    group.add(new THREE.Mesh(geo, apronMat));
+    // Boost pad riding on the cut.
+    const fc = frameAt(track, wrapS(cut.centreSample));
+    const padPos = fc.centre.clone().addScaledVector(fc.right, cut.side * 10.6);
+    const padGeo = new THREE.PlaneGeometry(7, 5);
+    padGeo.rotateX(-Math.PI / 2);
+    const padMesh = new THREE.Mesh(padGeo, boostPadMat);
+    const basis = new THREE.Matrix4().makeBasis(fc.right, fc.up, fc.forward.clone().negate());
+    padMesh.quaternion.setFromRotationMatrix(basis);
+    padMesh.position.copy(padPos).add(new THREE.Vector3(0, 0.1, 0));
+    group.add(padMesh);
+    boostPads.push({ index: cut.centreSample, position: padPos.clone(), radius: 4.2 });
+    // Glowing posts marking the cut entry/exit on the inside edge.
+    for (const s of [-half, half]) {
+      const f = frameAt(track, wrapS(cut.centreSample + s));
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.6, 0.35), cutPostMat);
+      post.position.copy(f.centre).addScaledVector(f.right, cut.side * 14.3);
+      post.position.y = f.centre.y + 1.3;
+      group.add(post);
+    }
+  }
+
   // Corner boards: lit arrows on posts, pointing the way round each sharp bend
   const boardMat = new THREE.MeshBasicMaterial({ map: cornerBoardTexture() });
   const backMat = new THREE.MeshLambertMaterial({ color: 0x2a2148 });
   const boardGeo = new THREE.BoxGeometry(6.6, 2.5, 0.18);
   const postGeo = new THREE.BoxGeometry(0.22, 4.4, 0.22);
-  for (const corner of CHEVRON_CORNER_SAMPLES) {
+  for (const corner of layout.chevrons) {
     let turn = track.headings[(corner.sample + 14) % track.count] - track.headings[(corner.sample - 14 + track.count) % track.count];
     while (turn > Math.PI) turn -= Math.PI * 2;
     while (turn < -Math.PI) turn += Math.PI * 2;
@@ -405,7 +452,7 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
   const stripMat = new THREE.MeshBasicMaterial({ map: stripTex, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false });
   const stripEdgeMat = new THREE.MeshBasicMaterial({ color: 0x2de2e6, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
   const stripHalf = road * 0.82;
-  for (const spec of DRIFT_STRIP_SPECS) {
+  for (const spec of layout.driftStrips) {
     const rows = spec.lengthSamples + 1;
     const pos: number[] = [], uv: number[] = [], idx: number[] = [];
     for (let k = 0; k < rows; k++) {
@@ -514,7 +561,7 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
       mesh.position.copy(f.centre).add(new THREE.Vector3(0, 0.05, 0));
       group.add(mesh);
     };
-    for (const corner of CHEVRON_CORNER_SAMPLES) { placeArrow(corner.sample - 60, cornerMat); placeArrow(corner.sample - 95, cornerMat); }
+    for (const corner of layout.chevrons) { placeArrow(corner.sample - 60, cornerMat); placeArrow(corner.sample - 95, cornerMat); }
     for (const ramp of track.ramps) placeArrow(ramp.startSample - 30, rampMat);
   }
 
@@ -627,6 +674,30 @@ function billboardTexture(word: string, sub: string, bg1: string, bg2: string, f
 }
 
 /** Amber arrows on a dark board (drawn pointing right). */
+function makeApexApronTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(128, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#c9d2e0';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#a8b2c4';
+    ctx.fillRect(0, 0, 12, h);
+    ctx.fillRect(w - 12, 0, 12, h);
+    ctx.strokeStyle = 'rgba(70,80,110,0.35)';
+    ctx.lineWidth = 2;
+    for (let y = 0; y < h; y += 42) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+    // Chevrons pointing along +v (direction of travel).
+    ctx.strokeStyle = '#ffb703';
+    ctx.lineWidth = 13;
+    ctx.lineCap = 'round';
+    for (const cy of [52, 128, 204]) {
+      ctx.beginPath();
+      ctx.moveTo(26, cy + 22);
+      ctx.lineTo(w / 2, cy - 16);
+      ctx.lineTo(w - 26, cy + 22);
+      ctx.stroke();
+    }
+  });
+}
+
 function cornerBoardTexture(): THREE.CanvasTexture {
   return makeCanvasTexture(256, 96, (c, w, h) => {
     c.fillStyle = '#1b1238'; c.fillRect(0, 0, w, h);

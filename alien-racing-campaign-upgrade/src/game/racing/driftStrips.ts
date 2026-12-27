@@ -29,9 +29,9 @@ export const DRIFT_STRIP_SPECS: readonly DriftStripSpec[] = [
 export const DRIFT_STRIP_CHARGE_RATE = 0.28;
 
 /** True when centreline sample `index` lies inside any drift strip (wrap-aware). */
-export function stripAtIndex(trackCount: number, index: number): boolean {
+export function stripAtIndex(trackCount: number, index: number, specs: readonly DriftStripSpec[] = DRIFT_STRIP_SPECS): boolean {
   const i = wrapIndex(index, trackCount);
-  for (const spec of DRIFT_STRIP_SPECS) {
+  for (const spec of specs) {
     const start = wrapIndex(spec.startSample, trackCount);
     const offset = wrapIndex(i - start, trackCount);
     if (offset < spec.lengthSamples) return true;

@@ -2,6 +2,7 @@
  * ALIEN RACING - race, recovery, track features and camera tuning.
  * Kept separate from the handling values in vehicleSettings.ts.
  */
+import { TRACK_LAYOUTS } from '../track/trackLayout';
 export const RACE_SETTINGS = {
   /** Number of laps in the first race. */
   total_laps: 3,
@@ -93,12 +94,7 @@ export const CAMERA_SETTINGS = {
 } as const;
 
 /** Sample indices where hyper-drive speed boost pads are placed on the track. */
-export const BOOST_PAD_SAMPLES: readonly number[] = [220, 530, 760];
+export const BOOST_PAD_SAMPLES: readonly number[] = TRACK_LAYOUTS.ridge.boostPads;
 
-/** Sharp corners where animated holographic neon chevron arrows are placed. */
-export const CHEVRON_CORNER_SAMPLES: ReadonlyArray<{ sample: number; side: 'left' | 'right'; count: number }> = [
-  { sample: 240, side: 'left', count: 3 }, // Long sweeper mid-apex
-  { sample: 440, side: 'left', count: 4 }, // Tight hairpin apex
-  { sample: 615, side: 'right', count: 3 }, // Infield chicane
-  { sample: 820, side: 'left', count: 3 }, // Western turn back to grid
-];
+/** Sharp corners where animated holographic neon chevron arrows are placed ('ridge' layout defaults). */
+export const CHEVRON_CORNER_SAMPLES: ReadonlyArray<{ sample: number; side: 'left' | 'right'; count: number }> = TRACK_LAYOUTS.ridge.chevrons;

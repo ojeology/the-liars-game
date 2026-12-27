@@ -4,10 +4,11 @@ import {
   RAMP_SPECS,
   ROAD_HALF_WIDTH,
   SHOULDER_HALF_WIDTH,
-  TRACK_CONTROL_POINTS,
+  TRACK_LAYOUTS,
   TRACK_SAMPLE_COUNT,
   WALL_HALF_WIDTH,
   WALL_HEIGHT,
+  type TrackLayoutId,
 } from './trackLayout';
 
 /** Resolved ramp on the sampled centreline (lip = last rising sample before the drop). */
@@ -61,9 +62,9 @@ export interface TrackProjection {
 
 const SEARCH_WINDOW = 30;
 
-export function buildTrackData(): TrackData {
+export function buildTrackData(layoutId: TrackLayoutId = 'ridge'): TrackData {
   const curve = new THREE.CatmullRomCurve3(
-    TRACK_CONTROL_POINTS.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
+    TRACK_LAYOUTS[layoutId].controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z)),
     true,
     'centripetal',
   );

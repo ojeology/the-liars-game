@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { VEHICLE_SETTINGS as V } from './config/vehicleSettings';
 import { CameraMode, RACE_SETTINGS, RECOVERY_SETTINGS } from './config/raceSettings';
 import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/trackData';
+import { TRACK_LAYOUTS, type TrackLayoutDef } from './track/trackLayout';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
 import { OBSTACLE_SPECS } from './track/obstacleSpecs';
@@ -233,6 +234,7 @@ export class GameWorld {
   private readonly obstacles: ObstacleSet;
   private readonly kart: KartModel;
   private readonly raceDef: RaceDef;
+  private readonly layoutDef: TrackLayoutDef;
   /** Training Grounds: free-power testing session (no rewards, 99 laps). */
   get training(): boolean { return (this.raceDef.id as string) === 'training'; }
   private readonly effects: UpgradeEffects;
@@ -421,10 +423,11 @@ export class GameWorld {
     this.renderer.domElement.style.touchAction = 'none';
     container.appendChild(this.renderer.domElement);
 
-    this.track = buildTrackData();
+    this.layoutDef = TRACK_LAYOUTS[this.raceDef.layout];
+    this.track = buildTrackData(this.raceDef.layout);
     this.opponentField = new OpponentField(this.track);
     this.physics.setUpgrades(this.effects.topSpeedMul, this.effects.accelMul);
-    this.trackVisuals = buildTrackVisuals(this.track);
+    this.trackVisuals = buildTrackVisuals(this.track, this.raceDef.layout);
     this.scene.add(this.trackVisuals.group);
     // The road receives shadows; karts, obstacles and scenery cast them.
     this.trackVisuals.group.traverse((o) => {
@@ -432,10 +435,7 @@ export class GameWorld {
     });
     // Per-race world theme: each race reads as a different place (beach tutorial,
     // alien day, sunset dusk, neon night, Robot Territory forge).
-    const worldTheme: WorldTheme = this.raceDef.kind === 'tutorial' ? 'beach'
-      : this.raceDef.kind === 'boss' ? 'robot'
-      : this.raceDef.id === 'race3' ? 'dusk'
-      : this.raceDef.id === 'race4' ? 'night' : 'alien';
+    const worldTheme: WorldTheme = this.raceDef.theme;
     addSkyAndLighting(this.scene, worldTheme);
     addEnvironmentDecor(this.track, this.scene, worldTheme);
 
@@ -1936,10 +1936,13 @@ export class GameWorld {
       }
       const target = this.resolveRacerState(r.targetId);
       if (target) {
-        const tHit = Math.hypot(target.x - r.x, target.z - r.z) / POWERUP.rocket_speed;
-        const aimX = target.x + target.vx * tHit * 0.65;
+        const dxT = target.x - r.x, dzT = target.z - r.z;
+        const distT = Math.hypot(dxT, dzT) || 1;
+        const closing = (target.vx * dxT + target.vz * dzT) / distT;
+        const tHit = distT / Math.max(25, POWERUP.rocket_speed - closing);
+        const aimX = target.x + target.vx * tHit * 0.9;
         const aimY = target.y - V.ride_height + 1.15;
-        const aimZ = target.z + target.vz * tHit * 0.65;
+        const aimZ = target.z + target.vz * tHit * 0.9;
         let dx = aimX - r.x, dy = aimY - r.y, dz = aimZ - r.z;
         const len = Math.hypot(dx, dy, dz) || 1;
         dx /= len; dy /= len; dz /= len;
@@ -1952,6 +1955,7 @@ export class GameWorld {
         r.vy = (r.vy / sp) * POWERUP.rocket_speed;
         r.vz = (r.vz / sp) * POWERUP.rocket_speed;
       }
+      const prevX = r.x, prevY = r.y, prevZ = r.z;
       r.x += r.vx * dt;
       r.y += r.vy * dt;
       r.z += r.vz * dt;
@@ -1960,9 +1964,16 @@ export class GameWorld {
       if (Math.random() < 0.75) {
         this.particles.emit(r.x, r.y, r.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2 - 0.5, (Math.random() - 0.5) * 2, 0.35, 1.0, 0.62, 0.18);
       }
-      if (r.age < 0.15 || !target) continue;
+      // Brief spawn grace only (rocket leaves the muzzle); longer values let
+      // point-blank shots against slow/close targets fly straight through.
+      if (r.age < 0.04 || !target) continue;
       const groundY = target.y - V.ride_height + 1.15;
-      if (Math.hypot(r.x - target.x, r.z - target.z) >= POWERUP.rocket_hit_radius || Math.abs(r.y - groundY) > 3.4) continue;
+      const segX = r.x - prevX, segZ = r.z - prevZ;
+      const segLenSq = segX * segX + segZ * segZ || 1e-6;
+      const u = Math.min(1, Math.max(0, ((target.x - prevX) * segX + (target.z - prevZ) * segZ) / segLenSq));
+      const hitX = prevX + segX * u, hitZ = prevZ + segZ * u;
+      const hitY = prevY + (r.y - prevY) * u;
+      if (Math.hypot(hitX - target.x, hitZ - target.z) >= POWERUP.rocket_hit_radius || Math.abs(hitY - groundY) > 3.4) continue;
       r.active = false; r.mesh.visible = false;
       this.explodeRocket(target.x, groundY, target.z);
       if (r.targetId === 'player') {
@@ -2892,7 +2903,7 @@ export class GameWorld {
     const phase = this.session.phase;
     if (this.bossActive) {
       // Robot Champion (boss race only): countdown cheat surge, Pulse Mine deployment and laps.
-      this.rival.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, this.rival.index);
+      this.rival.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, this.rival.index, this.layoutDef.driftStrips);
       this.rival.update(dt, phase === 'racing', 1, -this.gapToRival());
       if (this.rival.justFiredShot > 0) {
         this.strikeRecoil.set('boss', 1);
@@ -2928,7 +2939,7 @@ export class GameWorld {
       this.updateBossTaunts(dt);
     } else if (this.opponentField.count > 0) {
       // Qualifying races: a field of distinct alien racers (the tutorial has none).
-      for (const e of this.opponentField.entries) e.racer.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, e.racer.index);
+      for (const e of this.opponentField.entries) e.racer.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, e.racer.index, this.layoutDef.driftStrips);
       const snapshot = this.racerSnapshot();
       this.opponentField.update(dt, phase === 'racing', this.raceDef.laps, this.session.raceTime, this.lapTracker?.getProgress() ?? 0,
         (exclude) => snapshot.filter((_, i) => i === 0 || i - 1 !== exclude));
@@ -3037,7 +3048,7 @@ export class GameWorld {
 
       // Blue Drift Charge Strip: driving over one banks drift-meter charge with a
       // visible pour of blue energy into the kart (AI racers collect the same way).
-      const onStripNow = driving && !st.airborne && st.forwardSpeed > 4 && stripAtIndex(this.track.count, surfaceIdx);
+      const onStripNow = driving && !st.airborne && st.forwardSpeed > 4 && stripAtIndex(this.track.count, surfaceIdx, this.layoutDef.driftStrips);
       if (onStripNow) {
         this.physics.addStripCharge(dt * DRIFT_STRIP_CHARGE_RATE);
         if (!this.playerOnStrip) this.audio.playStripCharge();
