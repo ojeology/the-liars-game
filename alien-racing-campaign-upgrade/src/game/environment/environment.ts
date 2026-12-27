@@ -590,6 +590,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
   signAt(462, 'FORGE TUNNEL', 0xff8a2b);
   signAt(562, 'EMBERFALL', 0xff5a2e);
   signAt(682, 'CLOUD PLATEAU', 0xffd23f);
+  signAt(388, 'FROST HOLLOW', 0xbfe8ff);
+  signAt(806, 'PINE FOREST', 0x59ff8a);
 
   // ---- Sky Ridge: cliff cones hugging the sweeper -------------------------------
   {
@@ -645,11 +647,29 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     const strips = new THREE.InstancedMesh(stripGeo, lakeMat, stripSamples.length * 2);
     stripSamples.forEach((smp, k) => {
       for (const side of [-1, 1]) {
-        const c = ptAt(smp, side * 26);
-        setInst(strips, k * 2 + (side > 0 ? 1 : 0), c.x, Math.max(GROUND_Y + 0.22, c.y - 1.6), c.z, c.yaw, 20, 1, 15);
+        const c = ptAt(smp, side * 34);
+        setInst(strips, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y + 0.3, c.z, c.yaw, 26, 1, 20);
       }
     });
     finish(strips);
+    // Guard rails along the deck so the elevated hairpin reads as a bridge.
+    {
+      const railSamples: number[] = [];
+      for (let smp = 282; smp <= 380; smp += 6) railSamples.push(smp);
+      const railMat = new THREE.MeshLambertMaterial({ color: 0xd8d2f2 });
+      const postGeo = new THREE.BoxGeometry(0.22, 2.6, 0.22);
+      const posts = new THREE.InstancedMesh(postGeo, railMat, railSamples.length * 2);
+      const topGeo = new THREE.BoxGeometry(0.16, 0.16, track.spacing * 6.2);
+      const tops = new THREE.InstancedMesh(topGeo, railMat, railSamples.length * 2);
+      railSamples.forEach((smp, k) => {
+        for (const side of [-1, 1]) {
+          const c = ptAt(smp, side * (track.wallHalfWidth + 0.15));
+          setInst(posts, k * 2 + (side > 0 ? 1 : 0), c.x, c.y + 1.3, c.z, c.yaw, 1, 1, 1);
+          setInst(tops, k * 2 + (side > 0 ? 1 : 0), c.x, c.y + 2.62, c.z, c.yaw, 1, 1, 1);
+        }
+      });
+      finish(posts); finish(tops);
+    }
     // Waterfall spilling off the hillside beside the bridge.
     const fallMat = new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.4, depthWrite: false });
     waterfallMats.push(fallMat);
@@ -857,6 +877,158 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     scene.add(ferry);
   }
 
+  // ---- Frost Hollow (snowfield, 388-456) + Pine Forest (806-896) + distant hills --
+  let snowGeo: THREE.BufferGeometry | null = null;
+  let snowBase: Float32Array | null = null;
+  const clearOfTrack = (x: number, z: number, minD: number) => {
+    for (let j = 0; j < track.count; j += 3) {
+      const tp = track.points[j];
+      const dx = x - tp.x, dz = z - tp.z;
+      if (dx * dx + dz * dz < minD * minD) return false;
+    }
+    return true;
+  };
+  const addPines = (from: number, to: number, step: number, latMin: number, latMax: number, snowy: boolean, hue: number) => {
+    const spots: Array<{ x: number; y: number; z: number; yaw: number; h: number; w: number }> = [];
+    for (let smp = from; smp <= to; smp += step) {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (latMin + rnd() * (latMax - latMin)));
+        if (latMax >= 40 && !clearOfTrack(c.x, c.z, 16)) continue;
+        const baseY = GROUND_Y + (c.y - GROUND_Y) * 0.25;
+        spots.push({ x: c.x, y: baseY, z: c.z, yaw: rnd() * 6.3, h: 7 + rnd() * 5, w: 1.7 + rnd() * 0.9 });
+      }
+    }
+    const trunkGeo = new THREE.CylinderGeometry(0.22, 0.32, 1.8, 6);
+    trunkGeo.translate(0, 0.9, 0);
+    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x5a3a22 }), spots.length);
+    const folGeo = new THREE.ConeGeometry(1, 1, 7);
+    folGeo.translate(0, 0.5, 0);
+    const foliage = new THREE.InstancedMesh(folGeo, new THREE.MeshLambertMaterial({ color: hue, flatShading: true }), spots.length * 2);
+    spots.forEach((t, i) => {
+      setInst(trunks, i, t.x, t.y, t.z, t.yaw, 1, 1, 1);
+      setInst(foliage, i * 2, t.x, t.y + 1.1, t.z, t.yaw, t.w, t.h * 0.62, t.w);
+      setInst(foliage, i * 2 + 1, t.x, t.y + 1.1 + t.h * 0.42, t.z, t.yaw, t.w * 0.66, t.h * 0.55, t.w * 0.66);
+    });
+    finish(trunks); finish(foliage);
+    if (snowy) {
+      const caps = new THREE.InstancedMesh(folGeo, new THREE.MeshLambertMaterial({ color: 0xf4f8ff, flatShading: true }), spots.length);
+      spots.forEach((t, i) => {
+        setInst(caps, i, t.x, t.y + 1.1 + t.h * 0.72, t.z, t.yaw, t.w * 0.42, t.h * 0.3, t.w * 0.42);
+      });
+      finish(caps);
+    }
+  };
+  {
+    // Snowfield blankets + snow banks lining the road through Frost Hollow.
+    const discGeo = new THREE.CircleGeometry(1, 20);
+    discGeo.rotateX(-Math.PI / 2);
+    const snowMat = new THREE.MeshLambertMaterial({ color: 0xf4f8ff });
+    const discSamples: number[] = [];
+    for (let smp = 390; smp <= 454; smp += 7) discSamples.push(smp);
+    const discs = new THREE.InstancedMesh(discGeo, snowMat, discSamples.length * 2);
+    const bankGeo = new THREE.BoxGeometry(2.2, 1.0, track.spacing * 7.2);
+    const banks = new THREE.InstancedMesh(bankGeo, snowMat, discSamples.length * 2);
+    const shelfGeo = new THREE.BoxGeometry(5.5, 0.55, track.spacing * 7.2);
+    const shelves = new THREE.InstancedMesh(shelfGeo, snowMat, discSamples.length * 2);
+    discSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const j = k * 2 + (side > 0 ? 1 : 0);
+        const c = ptAt(smp, side * (24 + rnd() * 10));
+        const r = 16 + rnd() * 10;
+        setInst(discs, j, c.x, GROUND_Y + 0.16, c.z, c.yaw, r, 1, r * 0.65);
+        const b = ptAt(smp, side * (track.wallHalfWidth - 0.9));
+        setInst(banks, j, b.x, b.y + 0.22, b.z, b.yaw, 1, 1, 1);
+        const sh = ptAt(smp, side * (track.wallHalfWidth + 2.0));
+        setInst(shelves, j, sh.x, sh.y - 0.18, sh.z, sh.yaw, 1, 1, 1);
+      }
+    });
+    finish(discs); finish(banks); finish(shelves);
+    const moundGeo = new THREE.SphereGeometry(1, 12, 8);
+    const mounds = new THREE.InstancedMesh(moundGeo, snowMat, discSamples.length * 2);
+    discSamples.forEach((smp, k) => {
+      for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (19 + rnd() * 12));
+        const r = 5 + rnd() * 6;
+        setInst(mounds, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y + (c.y - GROUND_Y) * 0.3, c.z, c.yaw, r, r * 0.38, r * 0.8);
+      }
+    });
+    finish(mounds);
+    addPines(390, 454, 5, 15, 34, true, 0x1e5631);
+    // Snowmen keeping watch over the hollow.
+    const snowballMat = new THREE.MeshLambertMaterial({ color: 0xf8fbff });
+    const carrotMat = new THREE.MeshLambertMaterial({ color: 0xff8a2b });
+    const coalMat = new THREE.MeshBasicMaterial({ color: 0x14101e });
+    for (const [smp, off] of [[410, -13.5], [432, 13.5], [450, -13.5]] as Array<[number, number]>) {
+      const c = ptAt(smp, off);
+      const man = new THREE.Group();
+      man.position.set(c.x, c.y - 0.4, c.z);
+      man.rotation.y = c.yaw + Math.PI;
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 10), snowballMat);
+      body.position.y = 0.75;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), snowballMat);
+      head.position.y = 2.05;
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.7, 8), carrotMat);
+      nose.rotation.x = Math.PI / 2;
+      nose.position.set(0, 2.05, 0.75);
+      man.add(body, head, nose);
+      for (const ex of [-0.18, 0.18]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), coalMat);
+        eye.position.set(ex, 2.22, 0.5);
+        man.add(eye);
+      }
+      for (const armSide of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 1.4, 5), new THREE.MeshLambertMaterial({ color: 0x5a3a22 }));
+        arm.position.set(armSide * 0.95, 1.5, 0);
+        arm.rotation.z = armSide * -1.1;
+        man.add(arm);
+      }
+      scene.add(man);
+    }
+    // Falling snow over the hollow (animated in __zoneUpdate).
+    const SNOW_N = 240;
+    snowBase = new Float32Array(SNOW_N * 3);
+    const snowPos = new Float32Array(SNOW_N * 3);
+    for (let i = 0; i < SNOW_N; i++) {
+      const c = ptAt(Math.floor(388 + rnd() * 68), (rnd() - 0.5) * 56);
+      snowBase[i * 3] = c.x;
+      snowBase[i * 3 + 1] = c.y + 13;
+      snowBase[i * 3 + 2] = c.z;
+    }
+    snowPos.set(snowBase);
+    snowGeo = new THREE.BufferGeometry();
+    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
+    const snowfall = new THREE.Points(snowGeo, new THREE.PointsMaterial({ map: makeGlowDotTexture(), color: 0xffffff, size: 0.32, transparent: true, opacity: 0.85, depthWrite: false }));
+    snowfall.frustumCulled = false;
+    scene.add(snowfall);
+  }
+  {
+    // Pine Forest: dense dark pines pressing in on the home descent.
+    addPines(806, 894, 4, 13.5, 33, false, 0x14532d);
+    addPines(806, 894, 9, 34, 52, false, 0x1e6b3a);
+  }
+  {
+    // Distant hills ringing the Ridge and the climb, with snow caps.
+    const hillGeo = new THREE.ConeGeometry(1, 1, 8);
+    hillGeo.translate(0, 0.5, 0);
+    const hillMat = new THREE.MeshLambertMaterial({ color: 0x6d5aa8, flatShading: true });
+    const capMat = new THREE.MeshLambertMaterial({ color: 0xf4f8ff, flatShading: true });
+    const spots: Array<{ x: number; z: number; w: number; h: number }> = [];
+    for (const [fromS, toS] of [[90, 280], [660, 795]] as Array<[number, number]>) {
+      for (let smp = fromS; smp <= toS; smp += 15) for (const side of [-1, 1]) {
+        const c = ptAt(smp, side * (58 + rnd() * 42));
+        if (!clearOfTrack(c.x, c.z, 42)) continue;
+        spots.push({ x: c.x, z: c.z, w: 24 + rnd() * 20, h: 17 + rnd() * 18 });
+      }
+    }
+    const hills = new THREE.InstancedMesh(hillGeo, hillMat, spots.length);
+    const caps = new THREE.InstancedMesh(hillGeo, capMat, spots.length);
+    spots.forEach((t, i) => {
+      setInst(hills, i, t.x, GROUND_Y - 1, t.z, rnd() * 6.3, t.w, t.h, t.w);
+      setInst(caps, i, t.x, GROUND_Y - 1 + t.h * 0.66, t.z, rnd() * 6.3, t.w * 0.42, t.h * 0.34, t.w * 0.42);
+    });
+    finish(hills); finish(caps);
+  }
+
   // ---- Rolling boulders on the Sky Ridge hillside (never on the road) -------------
   const zoneCentre = ptAt(190, 0);
   const boulders: Array<{ mesh: THREE.Mesh; sx: number; sy: number; sz: number; ex: number; ey: number; ez: number; r: number; off: number }> = [];
@@ -905,6 +1077,15 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       for (let i = 0; i < pos.count; i++) {
         const life = (t * 0.13 + (i % 23) / 23) % 1;
         pos.setXYZ(i, emberBase[i * 3] + Math.sin(t * 0.9 + i * 1.71) * 0.6 * life, emberBase[i * 3 + 1] + life * 5.5, emberBase[i * 3 + 2] + Math.cos(t * 0.7 + i * 2.33) * 0.5 * life);
+      }
+      pos.needsUpdate = true;
+    }
+    // Frost Hollow snowfall drifting down.
+    if (snowGeo && snowBase) {
+      const pos = snowGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const fall = (t * 1.5 + (i % 29) * 0.48) % 13;
+        pos.setXYZ(i, snowBase[i * 3] + Math.sin(t * 0.8 + i * 1.3) * 0.8, snowBase[i * 3 + 1] - fall, snowBase[i * 3 + 2] + Math.cos(t * 0.6 + i * 2.1) * 0.6);
       }
       pos.needsUpdate = true;
     }

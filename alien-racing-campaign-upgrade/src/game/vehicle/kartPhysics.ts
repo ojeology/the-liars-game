@@ -325,6 +325,21 @@ export class KartPhysics {
     s.impactSpeed = Math.max(s.impactSpeed, 6 * severity);
   }
 
+  /** Kart-to-kart contact: adds a world-space impulse (sideswipe shove / shove forward). */
+  addWorldImpulse(wx: number, wz: number): void {
+    this.setVelocity(this.state.vx + wx, this.state.vz + wz);
+  }
+
+  /** Kart-to-kart rear-end: caps forward speed (keeps lateral slide) so the hero checks up behind a slower kart. */
+  capSpeed(maxSpeed: number): void {
+    const s = this.state;
+    if (s.forwardSpeed <= maxSpeed) return;
+    s.forwardSpeed = Math.max(0, maxSpeed);
+    const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+    s.vx = s.forwardSpeed * fx + s.lateralSpeed * -fz;
+    s.vz = s.forwardSpeed * fz + s.lateralSpeed * fx;
+  }
+
   /**
    * Volt Surge: manual activation from the single power-up slot (or the rival's scripted cheat).
    * Uses a moderate, capped speed and normal steering limits.
@@ -576,8 +591,8 @@ export class KartPhysics {
         s.gravitySpin = 0;
         s.suspensionVel += 3.2;
         s.forwardSpeed = Math.max(6, s.forwardSpeed * 0.62);
-        s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, 0.5);
-        s.mineDisruptDuration = Math.max(s.mineDisruptDuration, 0.5);
+        s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, 1.2);
+        s.mineDisruptDuration = Math.max(s.mineDisruptDuration, 1.2);
         this.disruptClock = 0;
       }
     } else {
@@ -703,13 +718,15 @@ export class KartPhysics {
 
     // Yaw: steering authority scales with speed and reduces at very high speed.
     const lowSpeed = clamp(Math.abs(s.forwardSpeed) / S.low_speed_steering_threshold, 0, 1);
-    const highSpeed = 1 - S.high_speed_steering_reduction * clamp(Math.abs(s.forwardSpeed) / S.maximum_speed, 0, 1);
+    const boosting = s.nitroActive || s.padBoostActive || s.headBoostActive;
+    const highSpeedReduction = boosting ? S.high_speed_steering_reduction * 0.5 : S.high_speed_steering_reduction;
+    const highSpeed = 1 - highSpeedReduction * clamp(Math.abs(s.forwardSpeed) / S.maximum_speed, 0, 1);
     const reverseSign = s.forwardSpeed < -0.5 ? -1 : 1;
     let yawRate = -s.steer * S.steering_strength * lowSpeed * highSpeed * reverseSign;
     if (s.drifting) yawRate *= S.drift_yaw_multiplier;
     if (s.airborne) yawRate *= 0.45; // limited air control - enough to choose a landing line
     if (s.gravityRemaining > 0) yawRate *= 0.35; // floating helplessly: barely steerable
-    const yawCap = s.drifting ? S.max_drift_yaw_rate : S.max_yaw_rate;
+    const yawCap = (s.drifting ? S.max_drift_yaw_rate : S.max_yaw_rate) * (boosting ? 1.3 : 1);
     yawRate = clamp(yawRate, -yawCap, yawCap);
     s.heading += yawRate * dt;
 
@@ -742,7 +759,9 @@ export class KartPhysics {
       }
     } else if (allowDriving) {
       const boostMult = s.voltSurgeActive ? POWERUP.volt_surge_accel_multiplier : s.nitroActive || s.padBoostActive || s.headBoostActive ? S.nitro_acceleration_multiplier : 1;
-      const accel = S.acceleration * this.accelMul * boostMult;
+      const accel0 = S.acceleration * this.accelMul * boostMult;
+      const disruptFrac = s.mineDisruptRemaining > 0 && s.mineDisruptDuration > 0 ? clamp(s.mineDisruptRemaining / s.mineDisruptDuration, 0, 1) : 0;
+      const accel = accel0 * (1 - 0.68 * disruptFrac);
       if (s.forwardSpeed < topSpeed) {
         s.forwardSpeed += accel * Math.max(0, 1 - s.forwardSpeed / topSpeed) * dt;
       } else {
@@ -799,7 +818,7 @@ export class KartPhysics {
     // Bumps: kerb edges and off-road rumble push the body up through the spring.
     if (Math.abs(surface.lateral) > 8.4 && Math.abs(surface.lateral) < 10.2 && Math.abs(s.forwardSpeed) > 6) {
       if (this.kerbCooldown <= 0) {
-        s.suspensionVel += S.kerb_bump_impulse;
+        s.suspensionVel += S.kerb_bump_impulse * (this.wallContact ? 0.3 : 1);
         this.kerbCooldown = 0.16;
       }
     }

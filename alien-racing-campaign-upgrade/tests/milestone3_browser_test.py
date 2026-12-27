@@ -406,7 +406,7 @@ with sync_playwright() as p:
         const e0 = w.opponentField.entries[0];
         e0.racer.shieldRemaining = 3; e0.racer.heldPowerUp = 'voltSurge'; e0.racer.voltRemaining = 2;
         const spdBefore = e0.racer.speed;
-        h.placePlayer(e0.racer.index - 3, e0.racer.lateral, 24);
+        h.placePlayer(e0.racer.index - 7, e0.racer.lateral, 24); // outside kart-contact range so the EMP speed cut reads cleanly
         const acted = w.activateEmpNova();
         const again = w.activateEmpNova();
         const shockAsRobot = w.activateShockwave();

@@ -370,6 +370,11 @@ export class RivalRacer {
     this.lateral = Math.max(-8, Math.min(8, this.lateral + amount));
   }
 
+  /** Kart-to-kart contact: instant speed change (shoved forward when rammed, checked up when he runs into someone). */
+  bumpSpeed(delta: number): void {
+    this.speed = Math.max(0, this.speed + delta);
+  }
+
   /**
    * @param active false before the GO signal
    * @param speedMultiplier below 1 while the HEAD BOOST trap slows him

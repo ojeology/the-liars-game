@@ -69,7 +69,9 @@ const RIVAL_GRID_OFFSET = 3;
 const HERO_GRID_LATERAL = -2.8;
 const RIVAL_GRID_LATERAL = 2.8;
 /** Karts closer than this touch. */
-const KART_CONTACT = 2.3;
+// Kart-to-kart contact box (track frame): half-lengths sum + half-widths sum.
+const KT_LEN = 3.5;
+const KT_WID = 1.9;
 
 export const HERO_NAME = 'MARCUS VALE';
 export const RIVAL_NAME = 'ZARNOK';
@@ -3028,30 +3030,96 @@ export class GameWorld {
       }
 
       // Kart-to-kart contact: hero vs every opponent on track (boss or qualifying field).
+      // Track-frame box test (along/lateral) so rear-ends can't phase through: karts are
+      // pushed out along the smaller penetration axis, a rammed kart trades speed with the
+      // rammer, and side-by-side contact shoves both karts apart. Nitro closing speeds step
+      // ~1.7 m/frame, still inside the 3.5 m along-window for several frames, so the full
+      // push-out each frame stops tunnelling through the middle.
       if (this.session.phase === 'racing') {
-        const rivals: Array<{ state: KartState; nudge: (v: number) => void; react?: (n: number) => void }> = [];
-        if (this.bossActive) rivals.push({ state: this.rival.state, nudge: (v) => this.rival.nudge(v), react: (n) => this.rivalKart.reactImpact(n) });
-        for (const e of this.opponentField.entries) rivals.push({ state: e.racer.state, nudge: (v) => e.racer.nudge(v) });
+        const rivals: Array<{ racer: RivalRacer; state: KartState; bump: (v: number) => void; react?: (n: number) => void }> = [];
+        if (this.bossActive) rivals.push({ racer: this.rival, state: this.rival.state, bump: (v) => this.rival.bumpSpeed(v), react: (n) => this.rivalKart.reactImpact(n) });
+        for (const e of this.opponentField.entries) rivals.push({ racer: e.racer, state: e.racer.state, bump: (v) => e.racer.bumpSpeed(v) });
+        const nSmp = this.track.count;
         for (const o of rivals) {
           const rs = o.state;
-          const dx = st.x - rs.x, dz = st.z - rs.z, dist = Math.hypot(dx, dz);
-          if (dist < KART_CONTACT && dist > 1e-3) {
-            const i = after.index, push = KART_CONTACT - dist;
-            const sideways = (dx * this.track.rightX[i] + dz * this.track.rightZ[i]) >= 0 ? 1 : -1;
-            st.x += this.track.rightX[i] * sideways * push * 0.6;
-            st.z += this.track.rightZ[i] * sideways * push * 0.6;
-            o.nudge(-sideways * push * 0.6);
-            if (this.contactTimer <= 0) {
-              this.contactTimer = 0.5;
-              this.audio.playCollision(5);
-              this.kart.reactImpact(4);
-              o.react?.(4);
-              this.pendingSparks = Math.min(14, this.pendingSparks + 5);
-              this.triggerHaptic([18]);
+          const wdx = st.x - rs.x, wdz = st.z - rs.z;
+          if (wdx * wdx + wdz * wdz > 25) continue;
+          const rp = projectToTrack(this.track, rs.x, rs.z, after.index);
+          let dSmp = rp.index - after.index;
+          if (dSmp > nSmp / 2) dSmp -= nSmp; else if (dSmp < -nSmp / 2) dSmp += nSmp;
+          const dAlong = dSmp * this.track.spacing; // >0: rival ahead of the hero
+          const dLat = rp.lateral - after.lateral;
+          if (Math.abs(dAlong) >= KT_LEN || Math.abs(dLat) >= KT_WID) continue;
+          const penA = KT_LEN - Math.abs(dAlong), penL = KT_WID - Math.abs(dLat);
+          const ri = after.index;
+          const trx = this.track.rightX[ri], trz = this.track.rightZ[ri];
+          const th = this.track.headings[ri];
+          const tfx = Math.sin(th), tfz = Math.cos(th);
+          const fresh = this.contactTimer <= 0;
+          let closing = 0;
+          if (penL <= penA) {
+            const dir = dLat >= 0 ? -1 : 1; // hero pushed away from the rival
+            st.x += trx * dir * penL * 0.75; st.z += trz * dir * penL * 0.75;
+            o.racer.nudge(-dir * penL * 0.55);
+            if (fresh) this.physics.addWorldImpulse(trx * dir * 3.4, trz * dir * 3.4);
+          } else if (dAlong >= 0) {
+            // Hero rear-ends the rival: hero checks up, rival is shoved forward.
+            st.x -= tfx * penA * 0.85; st.z -= tfz * penA * 0.85;
+            closing = st.forwardSpeed - rs.forwardSpeed;
+            if (closing > 0) {
+              this.physics.capSpeed(Math.max(6, st.forwardSpeed - closing * 0.6));
+              if (fresh) o.bump(closing * 0.25);
             }
+          } else {
+            // Rival rear-ends the hero: hero is pushed on, rival checks up.
+            st.x += tfx * penA * 0.85; st.z += tfz * penA * 0.85;
+            closing = rs.forwardSpeed - st.forwardSpeed;
+            if (closing > 0) {
+              if (fresh) {
+                this.physics.addWorldImpulse(tfx * closing * 0.22, tfz * closing * 0.22);
+                o.bump(-closing * 0.35);
+              }
+            }
+          }
+          if (fresh) {
+            this.contactTimer = 0.5;
+            this.audio.playCollision(5);
+            this.kart.reactImpact(4);
+            o.react?.(4);
+            this.pendingSparks = Math.min(14, this.pendingSparks + 5);
+            this.triggerHaptic([18]);
+            if (Math.abs(closing) > 16) this.spawnComic(0, st.x, st.y + 0.8, st.z);
           }
         }
         this.contactTimer = Math.max(0, this.contactTimer - dt);
+
+        // AI-to-AI contact: the field separates itself so rivals never overlap each other either.
+        const field: RivalRacer[] = [];
+        if (this.bossActive) field.push(this.rival);
+        for (const e of this.opponentField.entries) field.push(e.racer);
+        const lapLen = nSmp * this.track.spacing;
+        for (let i = 0; i < field.length; i++) {
+          for (let j = i + 1; j < field.length; j++) {
+            const ra = field[i], rb = field[j];
+            let ds = (ra.progressFloat - rb.progressFloat) * this.track.spacing; // >0: a ahead of b
+            if (ds > lapLen / 2) ds -= lapLen; else if (ds < -lapLen / 2) ds += lapLen;
+            const dl = ra.lateral - rb.lateral;
+            const absA = Math.abs(ds), absL = Math.abs(dl);
+            if (absA >= KT_LEN || absL >= KT_WID) continue;
+            const pA = KT_LEN - absA, pL = KT_WID - absL;
+            if (pL <= pA) {
+              const dir = dl >= 0 ? 1 : -1;
+              ra.nudge(dir * pL * 0.5); rb.nudge(-dir * pL * 0.5);
+            } else {
+              const aheadRacer = ds >= 0 ? ra : rb;
+              const behindRacer = ds >= 0 ? rb : ra;
+              aheadRacer.pullAlong((pA * 0.5) / this.track.spacing, 0);
+              behindRacer.pullAlong((-pA * 0.5) / this.track.spacing, 0);
+              behindRacer.bumpSpeed(-2.5);
+              aheadRacer.bumpSpeed(1.5);
+            }
+          }
+        }
       }
 
       this.kartIndex = after.index;

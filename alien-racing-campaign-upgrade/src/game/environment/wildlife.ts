@@ -35,6 +35,7 @@ interface Bird {
   radius: number;
   speed: number;
   phase: number;
+  scale: number;
   flapOffset: number;
   dir: number;
 }
@@ -75,12 +76,12 @@ interface Crosser {
   active: boolean;
 }
 
-const BIRD_COUNT = 18;
+const BIRD_COUNT = 26;
 const GRAZER_COUNT = 14;
 const BIRD_BAND = 120; // distance band from the track for bird flight centres
-const CROSS_COOLDOWN_RANGE: [number, number] = [16, 26]; // seconds between crossing events
+const CROSS_COOLDOWN_RANGE: [number, number] = [9, 15]; // seconds between crossing events
 const CROSS_WARNING_SECONDS = 1.6;
-const CROSS_AHEAD_SAMPLES = 95; // roughly 45 units ahead when triggered
+const CROSS_AHEAD_SAMPLES = 70; // roughly 90 units ahead when triggered
 const CROSS_SPEED = 5.2; // units/s, slow enough to steer around
 const CROSS_HALF_ROAD = 11; // creature walks from one verge to the other
 const CROSS_RADIUS = 1.3; // collision radius
@@ -99,14 +100,14 @@ const tmpColor = new THREE.Color();
 
 function birdGeometry(): THREE.BufferGeometry {
   // Body: a small stretched diamond; wings are separate instances so they can flap.
-  const geo = new THREE.ConeGeometry(0.22, 0.9, 5);
+  const geo = new THREE.ConeGeometry(0.3, 1.25, 5);
   geo.rotateX(Math.PI / 2);
   return geo;
 }
 
 function wingGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(1.1, 0.38);
-  geo.translate(0.55, 0, 0); // pivot at the wing root
+  const geo = new THREE.PlaneGeometry(1.6, 0.55);
+  geo.translate(0.8, 0, 0); // pivot at the wing root
   return geo;
 }
 
@@ -138,22 +139,24 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
   for (let i = 0; i < BIRD_COUNT; i++) {
     const idx = Math.floor(rnd() * track.count);
     const side = rnd() < 0.5 ? -1 : 1;
-    const dist = 45 + rnd() * 70;
+    const dist = 6 + rnd() * 30;
     const cx = track.points[idx].x + track.rightX[idx] * side * dist;
     const cz = track.points[idx].z + track.rightZ[idx] * side * dist;
     birds.push({
       cx,
       cz,
-      cy: 16 + rnd() * 14,
-      radius: 10 + rnd() * 16,
+      cy: track.points[idx].y + 9 + rnd() * 9,
+      radius: 12 + rnd() * 20,
       speed: 0.35 + rnd() * 0.3,
       phase: rnd() * Math.PI * 2,
+      scale: 1.6 + rnd() * 1.3,
       flapOffset: rnd() * Math.PI * 2,
       dir: rnd() < 0.5 ? 1 : -1,
     });
   }
-  tmpColor.setHex(0xfff4ff);
+  const plumage = [0xffffff, 0x2de2e6, 0xffb52e, 0xff8fb1, 0x9dff57];
   for (let i = 0; i < BIRD_COUNT; i++) {
+    tmpColor.setHex(plumage[Math.floor(rnd() * plumage.length)]);
     birdMesh.setColorAt(i, tmpColor);
     wingMesh.setColorAt(i * 2, tmpColor);
     wingMesh.setColorAt(i * 2 + 1, tmpColor);
@@ -184,14 +187,14 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
     for (let tries = 0; tries < 40; tries++) {
       idx = Math.floor(rnd() * track.count);
       const side = rnd() < 0.5 ? -1 : 1;
-      const d = 17 + rnd() * 13;
+      const d = 12.5 + rnd() * 7.5;
       x = track.points[idx].x + track.rightX[idx] * side * d;
       z = track.points[idx].z + track.rightZ[idx] * side * d;
       let ok = true;
       for (let j = 0; j < track.count; j += 6) {
         const dx = x - track.points[j].x;
         const dz = z - track.points[j].z;
-        if (dx * dx + dz * dz < 16.5 * 16.5) {
+        if (dx * dx + dz * dz < 13 * 13) {
           ok = false;
           break;
         }
@@ -205,7 +208,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
       heading: rnd() * Math.PI * 2,
       speed: 0,
       timer: rnd() * 3,
-      scale: 0.8 + rnd() * 0.5,
+      scale: 1.05 + rnd() * 0.75,
       hue,
       graze: rnd(),
       homeIndex: idx,
@@ -259,11 +262,12 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
     crossEyes.push(eye);
   }
   crossGroup.visible = false;
+  crossGroup.scale.setScalar(1.35);
   scene.add(crossGroup);
 
   // Roadside warning marker: a pulsing amber sign that appears before the creature crosses.
   const warnMat = new THREE.MeshBasicMaterial({ color: PALETTE.sun, transparent: true, opacity: 0.9, side: THREE.DoubleSide });
-  const warnSign = new THREE.Mesh(new THREE.CircleGeometry(1.1, 20), warnMat);
+  const warnSign = new THREE.Mesh(new THREE.CircleGeometry(1.5, 20), warnMat);
   const warnGlyph = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.9), new THREE.MeshBasicMaterial({ color: 0x120524 }));
   warnGlyph.position.z = 0.02;
   warnSign.add(warnGlyph);
@@ -375,7 +379,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
         const heading = Math.atan2(-Math.sin(a) * b.dir, Math.cos(a) * b.dir);
         dummy.position.set(x, y, z);
         dummy.rotation.set(0, heading, 0);
-        dummy.scale.setScalar(1);
+        dummy.scale.setScalar(b.scale);
         dummy.updateMatrix();
         birdMesh.setMatrixAt(i, dummy.matrix);
         const flap = Math.sin(time * 9 + b.flapOffset) * 0.9;
@@ -405,7 +409,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
           g.z += Math.cos(g.heading) * g.speed * dt;
           // Keep grazers on the verge: if they wander towards the road, turn them around.
           const p = projectToTrack(track, g.x, g.z, g.homeIndex);
-          if (Math.abs(p.lateral) < 16.5) {
+          if (Math.abs(p.lateral) < 11.8) {
             const side = p.lateral >= 0 ? 1 : -1;
             g.x += track.rightX[p.index] * side * 1.5;
             g.z += track.rightZ[p.index] * side * 1.5;

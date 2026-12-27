@@ -99,13 +99,13 @@ export const VEHICLE_SETTINGS = {
   offroad_drag: 0.65,
 
   /** Bounciness when the kart hits a barrier (0 = dead stop, 1 = perfect bounce). */
-  wall_restitution: 0.12,
+  wall_restitution: 0.04,
   /** Speed lost on first contact with a barrier, per unit of impact speed (capped at 30 %). */
   wall_impact_loss: 0.012,
   /** Extra drag per second while leaning on a barrier. */
   wall_scrape_drag: 0.35,
   /** How quickly a barrier turns the kart's nose along the track (1/second). */
-  wall_guide_rate: 6,
+  wall_guide_rate: 3.2,
   /** Impact speed above which a collision sound is played. */
   collision_sound_speed: 7.5,
 

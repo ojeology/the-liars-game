@@ -100,9 +100,9 @@ export const POWERUP = {
   /** Vertical tolerance (m) for touching a mine. Jumps clear a mine only when well airborne. */
   mine_height_tolerance: 3,
   /** Seconds of disruption after an unshielded mine hit. */
-  mine_disrupt_seconds: 2.8,
+  mine_disrupt_seconds: 3.6,
   /** Share of forward speed kept immediately after an unshielded mine hit. */
-  mine_speed_keep: 0.24,
+  mine_speed_keep: 0.16,
   /** Amplitude (input units, -1..1) of the gentle steering interference during disruption. */
   mine_steer_interference: 0.42,
 
@@ -115,9 +115,9 @@ export const POWERUP = {
   /** Vertical tolerance (m) for a blast hit. */
   blast_height_tolerance: 3.2,
   /** Share of speed kept after an unshielded Energy Blast hit. */
-  blast_speed_keep: 0.28,
+  blast_speed_keep: 0.20,
   /** Seconds of steering disruption after an unshielded Energy Blast hit. */
-  blast_disrupt_seconds: 2.1,
+  blast_disrupt_seconds: 3.0,
   /** Energy Blast only considers rivals within this distance ahead. */
   blast_range: 68,
   /** Energy Blast carry show: driver grabs the missile from the rear rack, lifts and fires. */
@@ -148,25 +148,25 @@ export const POWERUP = {
   /** Distance (m) at which a rocket touches a kart. */
   rocket_hit_radius: 3.0,
   /** Seconds of disruption after an unshielded rocket hit. */
-  double_strike_disrupt_seconds: 2.3,
+  double_strike_disrupt_seconds: 3.2,
   /** Share of speed kept after an unshielded rocket hit. */
-  double_strike_speed_keep: 0.20,
+  double_strike_speed_keep: 0.14,
   /** AI cooldown after using Double Strike (fair availability, seconds). */
   ai_double_strike_cooldown: 6,
 
   /** Earth Shockwave radius (m) - only racers inside it are affected. */
   shockwave_radius: 24,
   /** Share of speed kept by racers caught in Earth Shockwave. */
-  shockwave_speed_keep: 0.30,
+  shockwave_speed_keep: 0.22,
   /** Seconds of disruption inflicted by Earth Shockwave. */
-  shockwave_disrupt_seconds: 2.2,
+  shockwave_disrupt_seconds: 3.0,
 
   /** EMP Nova radius (m) — R0-Z1K's robot-exclusive signature (once per race). */
   emp_radius: 30,
   /** Share of speed kept by a racer whose systems were fried by EMP Nova. */
-  emp_speed_keep: 0.22,
+  emp_speed_keep: 0.16,
   /** Seconds of disruption inflicted by EMP Nova. */
-  emp_disrupt_seconds: 2.6,
+  emp_disrupt_seconds: 3.4,
   /** Boss R0-Z1K fires his EMP Nova when the hero is within this range (m). */
   emp_boss_trigger_range: 26,
 
