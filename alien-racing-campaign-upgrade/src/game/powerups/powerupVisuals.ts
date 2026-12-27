@@ -549,3 +549,116 @@ export class ShockwavePool {
     for (const it of this.items) { it.mesh.visible = false; it.t = 99; }
   }
 }
+
+/** Weapon flavours for Double Strike, matched to character/vehicle identity. */
+export type WeaponFlavor = 'bazooka' | 'cannon' | 'gun';
+
+/**
+ * Builds the weapon a driver brings out for Double Strike. Origin at the grip,
+ * barrel pointing along +Z (the character's forward), ready to mount on the
+ * Chest bone so the torso twist carries the aim.
+ */
+export function buildWeaponProp(flavor: WeaponFlavor, accent = 0xffa02e): THREE.Group {
+  const g = new THREE.Group();
+  const dark = new THREE.MeshLambertMaterial({ color: 0x23202e });
+  const metal = new THREE.MeshLambertMaterial({ color: 0x8f97ad });
+  const glow = new THREE.MeshBasicMaterial({ color: accent });
+  if (flavor === 'bazooka') {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.5, 12), dark);
+    tube.rotation.x = Math.PI / 2;
+    tube.position.z = 0.45;
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.13, 0.3, 12), metal);
+    muzzle.rotation.x = Math.PI / 2;
+    muzzle.position.z = 1.28;
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.16, 0.22), glow);
+    sight.position.set(0, 0.18, 0.55);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.09), dark);
+    grip.position.set(0, -0.16, 0.18);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.5, 8), glow);
+    tank.rotation.x = Math.PI / 2;
+    tank.position.set(0.16, -0.05, 0.2);
+    g.add(tube, muzzle, sight, grip, tank);
+  } else if (flavor === 'cannon') {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 1.15, 12), metal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.z = 0.4;
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.55), dark);
+    housing.position.z = -0.15;
+    const coreGlow = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), glow);
+    coreGlow.position.set(0, 0.05, 0.12);
+    const finL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.4), glow);
+    finL.position.set(-0.2, 0.12, -0.1);
+    const finR = finL.clone();
+    finR.position.x = 0.2;
+    const twin = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.85, 8), dark);
+    twin.rotation.x = Math.PI / 2;
+    twin.position.set(0.16, -0.14, 0.3);
+    const twin2 = twin.clone();
+    twin2.position.x = -0.16;
+    g.add(barrel, housing, coreGlow, finL, finR, twin, twin2);
+  } else {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.2, 0.62), metal);
+    body.position.z = 0.18;
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.4, 8), dark);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.05, 0.62);
+    const cell = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 0.2), glow);
+    cell.position.set(0, 0.05, 0.1);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.08), dark);
+    grip.position.set(0, -0.16, -0.02);
+    grip.rotation.x = 0.3;
+    g.add(body, barrel, cell, grip);
+  }
+  return g;
+}
+
+/**
+ * Lock-on marker floated above a Double Strike target: a spinning reticle ring
+ * with four corner brackets. Billboarding and placement are owned by GameWorld.
+ */
+export function buildLockOnMarker(): { group: THREE.Group; setColor(hex: number): void } {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshBasicMaterial({ color: 0xff3040, transparent: true, opacity: 0.95, depthWrite: false });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.055, 8, 40), mat);
+  group.add(ring);
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2 + Math.PI / 4;
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.07, 0.07), mat);
+    arm.position.set(Math.cos(a) * 1.45, Math.sin(a) * 1.45, 0);
+    arm.rotation.z = a + Math.PI / 2;
+    group.add(arm);
+  }
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mat);
+  group.add(dot);
+  group.visible = false;
+  return {
+    group,
+    setColor(hex: number) { mat.color.setHex(hex); },
+  };
+}
+
+/** Double Strike rocket projectile prop (nose along +Z, for lookAt steering). */
+export function buildRocketProp(): THREE.Group {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.85, 10), new THREE.MeshLambertMaterial({ color: 0xd8d3c8 }));
+  body.rotation.x = Math.PI / 2;
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.4, 10), new THREE.MeshBasicMaterial({ color: 0xff5a26 }));
+  nose.rotation.x = Math.PI / 2;
+  nose.position.z = 0.62;
+  const finMat = new THREE.MeshBasicMaterial({ color: 0xffa02e });
+  for (let k = 0; k < 3; k++) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.3, 0.26), finMat);
+    const a = (k * Math.PI * 2) / 3;
+    fin.position.set(Math.cos(a) * 0.16, Math.sin(a) * 0.16, -0.34);
+    fin.rotation.z = a;
+    g.add(fin);
+  }
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.5, 8), new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9 }));
+  flame.rotation.x = -Math.PI / 2;
+  flame.position.z = -0.62;
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0xff8a2b, transparent: true, opacity: 0.55, depthWrite: false }));
+  halo.scale.set(1.6, 1.6, 1);
+  g.add(body, nose, flame, halo);
+  g.visible = false;
+  return g;
+}

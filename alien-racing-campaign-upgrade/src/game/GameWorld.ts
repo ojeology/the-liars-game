@@ -15,14 +15,16 @@ import { PowerGateSystem } from './powerups/powerGate';
 import { PlayerPowerUps } from './powerups/playerPowerUps';
 import { PulseMineField } from './powerups/pulseMine';
 import { BEGINNER_POWER_UPS, POWERUP, PlayerPowerUp, powerUpName, STARTER_POWER_UPS } from './powerups/powerupTypes';
-import { decideAiPowerUp } from './powerups/aiPowerUpBrain';
+import { decideAiPowerUp, pickDoubleStrikeTarget } from './powerups/aiPowerUpBrain';
 import { assistedSteer, cornerAhead } from './racing/assistedDrift';
+import { DRIFT_STRIP_CHARGE_RATE, stripAtIndex } from './racing/driftStrips';
+import { deployGeometryFor, DriverRig, RigAction } from './characters/driverRig';
 import { MineDirector } from './racing/mineDirector';
 import { unlockPulseMine, isPulseMineUnlocked } from './racing/progression';
 import {
   createGateVisual, GateVisual, createMineVisual, MineVisual,
   createShieldVisual, ShieldVisual, createVoltVisual, VoltVisual,
-  ShockwavePool, buildHandMineProp,
+  ShockwavePool, buildHandMineProp, buildWeaponProp, buildLockOnMarker, buildRocketProp, WeaponFlavor,
 } from './powerups/powerupVisuals';
 import { createWildlife, WildlifeSystem } from './environment/wildlife';
 import { RaceEvent, RacePhase, RaceSession, RACE_INTRO_SECONDS } from './racing/raceSession';
@@ -66,6 +68,22 @@ interface BlastProjectile {
   vx: number;
   vz: number;
   ownerId: string;
+  age: number;
+  mesh: THREE.Group;
+}
+
+/** One pooled Double Strike rocket in flight (homing, target-locked). */
+interface RocketProjectile {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  ownerId: string;
+  targetId: string;
+  shotNumber: number;
   age: number;
   mesh: THREE.Group;
 }
@@ -152,6 +170,12 @@ export interface HudSnapshot {
   beginnerUnlocked: boolean;
   /** Assisted drift currently steering the kart into a corner. */
   assistedDrift: boolean;
+  /** Player kart is over a Blue Drift Charge Strip right now. */
+  onDriftStrip: boolean;
+  /** Player is mid jump-out Pulse Mine deployment. */
+  deployingMine: boolean;
+  /** Player Double Strike weapon sequence is running. */
+  doubleStrikeActive: boolean;
   /** Kart airborne off a ramp. */
   airborne: boolean;
 }
@@ -211,9 +235,32 @@ export class GameWorld {
   private readonly voltVisual: VoltVisual;
   private readonly rivalVoltVisual: VoltVisual;
   private readonly handMineProp: THREE.Group;
+  private readonly heroHandMineProp: THREE.Group;
+  private readonly heroWeaponProp: THREE.Group;
+  private readonly bossWeaponProp: THREE.Group;
   private readonly beginnerUnlocked: boolean;
-  private deploySide = 1;
-  private mineSpawnPending = false;
+  /** Per-racer deploy sides for AI mine animations (towards road centre). */
+  private readonly aiDeploySide = new Map<string, number>();
+  /** Per-opponent hand-mine and weapon props (parallel to opponentModels). */
+  private opponentHandMines: THREE.Group[] = [];
+  private opponentWeapons: THREE.Group[] = [];
+  /** Racer ids whose mine plant point was crossed this step (planted in render). */
+  private readonly pendingPlantIds: string[] = [];
+  /** Player jump-out mine deployment state (null when seated normally). */
+  private playerDeploy: { t: number; side: number; planted: boolean } | null = null;
+  /** Player Double Strike sequence state (null when idle). */
+  private playerStrike: { elapsed: number; targetId: string; shots: number; recoil: number } | null = null;
+  /** Player over a drift strip this frame (HUD + audio edge). */
+  private playerOnStrip = false;
+  /** Double Strike / deploy camera blend 0..1 (eased in and out). */
+  private strikeCamBlend = 0;
+  private readonly camLookSm = new THREE.Vector3();
+  /** Double Strike rockets (pooled). */
+  private readonly rockets: RocketProjectile[] = [];
+  /** Lock-on reticle shown over the current strike target. */
+  private readonly lockOn: { group: THREE.Group; setColor(hex: number): void };
+  /** Recoil spike per racer id (decays in render). */
+  private readonly strikeRecoil = new Map<string, number>();
   private impactFlashTimer = 0;
   private slotFullHintTimer = 0;
   private pulseMineJustUnlocked = false;
@@ -231,6 +278,7 @@ export class GameWorld {
     gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0,
     minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
     blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0,
+    doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
   };
   private readonly session = new RaceSession();
   private readonly shadow: THREE.Mesh;
@@ -373,6 +421,25 @@ export class GameWorld {
     this.handMineProp.position.set(0, 0.12, 0.05);
     this.handMineProp.visible = false;
     this.rivalKart.driver?.bone('Hand.R').add(this.handMineProp);
+    // Marcus carries his own hand mine for the physical jump-out deployment.
+    this.heroHandMineProp = buildHandMineProp();
+    this.heroHandMineProp.position.set(0, 0.12, 0.05);
+    this.heroHandMineProp.visible = false;
+    this.kart.driver?.bone('Hand.R').add(this.heroHandMineProp);
+    // Double Strike weapons, matched to each driver's identity.
+    this.heroWeaponProp = buildWeaponProp('bazooka', 0xffa02e);
+    this.bossWeaponProp = buildWeaponProp('cannon', 0xff4058);
+    this.bossWeaponProp.scale.setScalar(1.25);
+    this.attachWeaponProp(this.kart.driver, this.heroWeaponProp);
+    this.attachWeaponProp(this.rivalKart.driver, this.bossWeaponProp);
+    this.lockOn = buildLockOnMarker();
+    this.scene.add(this.lockOn.group);
+    // Double Strike rocket pool.
+    for (let i = 0; i < 6; i++) {
+      const mesh = buildRocketProp();
+      this.scene.add(mesh);
+      this.rockets.push({ active: false, x: 0, y: -50, z: 0, vx: 0, vy: 0, vz: 0, ownerId: '', targetId: '', shotNumber: 0, age: 0, mesh });
+    }
     // Energy Blast projectile pool + AI shield bubbles.
     for (let i = 0; i < 6; i++) {
       const grp = new THREE.Group();
@@ -402,6 +469,19 @@ export class GameWorld {
     this.rival.reset(this.rival.index);
     this.lastTime = performance.now();
     this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  /** Mounts a weapon prop on the driver's chest so torso twist carries the aim. */
+  private attachWeaponProp(driver: DriverRig | null, prop: THREE.Group): void {
+    prop.visible = false;
+    if (!driver) return;
+    prop.position.set(0.34, 0.24, 0.16);
+    driver.bone('Chest').add(prop);
+  }
+
+  /** Weapon flavour per vehicle category (cannon for heavy machines, gun otherwise). */
+  private weaponFlavorFor(kind: string): WeaponFlavor {
+    return kind === 'monster' || kind === 'truck' || kind === 'boss' ? 'cannon' : 'gun';
   }
 
   private makeShadow(radius: number): THREE.Mesh {
@@ -585,7 +665,7 @@ export class GameWorld {
       bossActive: this.bossActive,
       heroCharacter: this.heroCharacter,
       overtakes: this.overtakes,
-      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations + this.stats.blastActivations + this.stats.mineActivations,
+      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations + this.stats.blastActivations + this.stats.mineActivations + this.stats.doubleStrikeActivations,
       hitsTaken: this.stats.mineHitsTaken,
       tutorialCue: this.tutorialCueText(),
       racers: this.buildRacerMarkers(),
@@ -611,6 +691,9 @@ export class GameWorld {
       shockwaveUsed: this.shockwaveUsed,
       beginnerUnlocked: this.beginnerUnlocked,
       assistedDrift: this.assistedDriftActive,
+      onDriftStrip: this.playerOnStrip,
+      deployingMine: this.playerDeploy !== null,
+      doubleStrikeActive: this.playerStrike !== null,
       airborne: st.airborne,
     };
   }
@@ -646,6 +729,16 @@ export class GameWorld {
    */
   activatePowerUp(): boolean {
     if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
+    if (this.playerDeploy || this.playerStrike) return false;
+    // Double Strike never burns the slot without a valid locked target.
+    let strikeTargetId: string | null = null;
+    if (this.playerPowerUps.held === 'doubleStrike') {
+      strikeTargetId = this.pickPlayerStrikeTarget();
+      if (!strikeTargetId) {
+        this.showMessage('DOUBLE STRIKE: NO TARGET IN RANGE', 1.4);
+        return false;
+      }
+    }
     const ev = this.playerPowerUps.activate();
     if (!ev || ev.type !== 'activated') return false;
     const st = this.physics.state;
@@ -668,14 +761,58 @@ export class GameWorld {
       this.fireBlast('player', st, target?.state ?? null, true);
       this.showMessage(target ? 'ENERGY BLAST FIRED!' : 'ENERGY BLAST!', 1.2);
       this.triggerHaptic([25, 15, 25]);
+    } else if (ev.powerUp === 'doubleStrike') {
+      this.stats.doubleStrikeActivations += 1;
+      if (strikeTargetId) {
+        this.playerStrike = { elapsed: 0, targetId: strikeTargetId, shots: 0, recoil: 0 };
+        this.audio.playLockOn();
+        this.showMessage('DOUBLE STRIKE LOCKED ON!', 1.4);
+      }
+      this.triggerHaptic([25, 15, 25]);
     } else {
-      // pulseMine (player-planted behind the kart; the boss keeps its physical animation)
+      // pulseMine: Marcus physically jumps out, plants the bomb and jumps back in.
       this.stats.mineActivations += 1;
-      this.plantMineBehind('player', st);
-      this.showMessage('PULSE MINE DEPLOYED!', 1.2);
+      this.startPlayerMineDeploy();
+      this.showMessage('JUMPING OUT — PLANTING MINE!', 1.3);
       this.triggerHaptic([25, 15, 25]);
     }
     return true;
+  }
+
+  /** Chooses the side of the road centre Marcus hops out on (local +X = track-left). */
+  private startPlayerMineDeploy(): void {
+    const st = this.physics.state;
+    const proj = projectToTrack(this.track, st.x, st.z, this.kartIndex);
+    this.playerDeploy = { t: 0, side: proj.lateral >= 0 ? 1 : -1, planted: false };
+  }
+
+  /** Advances the player's deployment / Double Strike sequences (called per sim step). */
+  private advancePlayerSequences(dt: number): void {
+    if (this.playerDeploy) {
+      const d = this.playerDeploy;
+      const prev = d.t;
+      d.t = Math.min(1, d.t + dt / POWERUP.player_mine_deploy_seconds);
+      if (!d.planted && prev < POWERUP.mine_plant_point && d.t >= POWERUP.mine_plant_point) {
+        d.planted = true;
+        this.pendingPlantIds.push('player');
+      }
+      if (d.t >= 1) this.playerDeploy = null;
+    }
+    if (this.playerStrike) {
+      const s = this.playerStrike;
+      s.elapsed += dt;
+      s.recoil = Math.max(0, s.recoil - dt * 3.2);
+      if (s.shots === 0 && s.elapsed >= POWERUP.double_strike_shot_1) {
+        s.shots = 1;
+        s.recoil = 1;
+        this.fireRocket('player', this.physics.state, s.targetId, 1);
+      } else if (s.shots === 1 && s.elapsed >= POWERUP.double_strike_shot_2) {
+        s.shots = 2;
+        s.recoil = 1;
+        this.fireRocket('player', this.physics.state, s.targetId, 2);
+      }
+      if (s.elapsed >= POWERUP.double_strike_seconds) this.playerStrike = null;
+    }
   }
 
   /**
@@ -688,6 +825,7 @@ export class GameWorld {
     if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
     if (this.heroCharacter !== 'hero') return false;
     if (this.shockwaveUsed) return false;
+    if (this.playerDeploy || this.playerStrike) return false;
     this.shockwaveUsed = true;
     this.stats.shockwavesUsed += 1;
     const st = this.physics.state;
@@ -726,6 +864,163 @@ export class GameWorld {
 
   private findAiRacer(id: string): RivalRacer | null {
     return this.allAiRacers().find((r) => r.id === id)?.racer ?? null;
+  }
+
+  /** Resolves any racer id ('player' | 'boss' | 'opp-i') to its state, driver and track index. */
+  private resolveRacer(id: string): { state: KartState; driver: DriverRig | null; index: number } | null {
+    if (id === 'player') return { state: this.physics.state, driver: this.kart.driver, index: this.kartIndex };
+    if (id === 'boss') return { state: this.rival.state, driver: this.rivalKart.driver, index: this.rival.index };
+    const m = /^opp-(\d+)$/.exec(id);
+    if (m) {
+      const i = Number(m[1]);
+      const e = this.opponentField.entries[i];
+      if (e) return { state: e.racer.state, driver: this.opponentModels[i]?.driver ?? null, index: e.racer.index };
+    }
+    return null;
+  }
+
+  private resolveRacerState(id: string): KartState | null {
+    return this.resolveRacer(id)?.state ?? null;
+  }
+
+  /** Double Strike target for an AI shooter: ahead preferred, nearby behind allowed. */
+  private pickStrikeTargetFor(shooterId: string, from: KartState, index: number): string | null {
+    const candidates: Array<{ id: string; along: number; across: number }> = [];
+    const consider = (cid: string, s: KartState) => {
+      if (cid === shooterId) return;
+      const { along, across } = this.relativeOffsets(index, from.x, from.z, s.x, s.z);
+      candidates.push({ id: cid, along, across });
+    };
+    consider('player', this.physics.state);
+    for (const r of this.allAiRacers()) consider(r.id, r.racer.state);
+    return pickDoubleStrikeTarget(candidates);
+  }
+
+  /** Double Strike target for Marcus (uses his current projected track index). */
+  private pickPlayerStrikeTarget(): string | null {
+    const st = this.physics.state;
+    const idx = projectToTrack(this.track, st.x, st.z, this.kartIndex).index;
+    return this.pickStrikeTargetFor('player', st, idx);
+  }
+
+  /** Fires one Double Strike rocket from the shooter's raised weapon (muzzle flash + report). */
+  private fireRocket(ownerId: string, from: KartState, targetId: string, shotNumber: number): void {
+    const r = this.rockets.find((q) => !q.active);
+    if (!r) return;
+    const target = this.resolveRacerState(targetId);
+    const fx = Math.sin(from.heading), fz = Math.cos(from.heading);
+    const lx = Math.cos(from.heading), lz = -Math.sin(from.heading);
+    let dx = fx, dz = fz;
+    if (target) {
+      dx = target.x - from.x;
+      dz = target.z - from.z;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len; dz /= len;
+    }
+    r.active = true;
+    r.age = 0;
+    r.ownerId = ownerId;
+    r.targetId = targetId;
+    r.shotNumber = shotNumber;
+    r.x = from.x + fx * 2.0 + lx * 0.35;
+    r.z = from.z + fz * 2.0 + lz * 0.35;
+    r.y = from.y + 1.15;
+    r.vx = dx * POWERUP.rocket_speed;
+    r.vz = dz * POWERUP.rocket_speed;
+    r.vy = 0;
+    r.mesh.visible = true;
+    r.mesh.position.set(r.x, r.y, r.z);
+    // Muzzle flash at the weapon.
+    this.burstSparks(r.x, r.y, r.z, 0xffa02e, 10, 6);
+    this.shockwaves.spawn(r.x, r.y, r.z, 0xffa02e, 3.6, 0.3);
+    const nearPlayer = ownerId === 'player' || Math.hypot(from.x - this.physics.state.x, from.z - this.physics.state.z) < 60;
+    if (nearPlayer) this.audio.playRocketLaunch();
+  }
+
+  /** Small explosion shared by rocket hits (sparks + ring). */
+  private explodeRocket(x: number, y: number, z: number): void {
+    this.burstSparks(x, y, z, 0xff8a2b, 30, 14);
+    this.burstSparks(x, y, z, 0xffd23f, 16, 9);
+    this.shockwaves.spawn(x, y, z, 0xff8a2b, 9, 0.5);
+    this.shockwaves.spawn(x, y, z, 0xff4054, 6, 0.4);
+  }
+
+  /** Advances Double Strike rockets: gentle homing onto the locked target, then impact. */
+  private updateRockets(dt: number): void {
+    const st = this.physics.state;
+    for (const r of this.rockets) {
+      if (!r.active) continue;
+      r.age += dt;
+      if (r.age > POWERUP.rocket_lifetime) {
+        r.active = false; r.mesh.visible = false;
+        continue;
+      }
+      const target = this.resolveRacerState(r.targetId);
+      if (target) {
+        const tHit = Math.hypot(target.x - r.x, target.z - r.z) / POWERUP.rocket_speed;
+        const aimX = target.x + target.vx * tHit * 0.65;
+        const aimY = target.y - V.ride_height + 1.15;
+        const aimZ = target.z + target.vz * tHit * 0.65;
+        let dx = aimX - r.x, dy = aimY - r.y, dz = aimZ - r.z;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        dx /= len; dy /= len; dz /= len;
+        const k = 1 - Math.exp(-3.0 * dt);
+        r.vx += (dx * POWERUP.rocket_speed - r.vx) * k;
+        r.vy += (dy * POWERUP.rocket_speed - r.vy) * k;
+        r.vz += (dz * POWERUP.rocket_speed - r.vz) * k;
+        const sp = Math.hypot(r.vx, r.vy, r.vz) || 1;
+        r.vx = (r.vx / sp) * POWERUP.rocket_speed;
+        r.vy = (r.vy / sp) * POWERUP.rocket_speed;
+        r.vz = (r.vz / sp) * POWERUP.rocket_speed;
+      }
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      r.z += r.vz * dt;
+      r.mesh.position.set(r.x, r.y, r.z);
+      r.mesh.lookAt(r.x + r.vx, r.y + r.vy, r.z + r.vz);
+      if (Math.random() < 0.75) {
+        this.particles.emit(r.x, r.y, r.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2 - 0.5, (Math.random() - 0.5) * 2, 0.35, 1.0, 0.62, 0.18);
+      }
+      if (r.age < 0.15 || !target) continue;
+      const groundY = target.y - V.ride_height + 1.15;
+      if (Math.hypot(r.x - target.x, r.z - target.z) >= POWERUP.rocket_hit_radius || Math.abs(r.y - groundY) > 3.4) continue;
+      r.active = false; r.mesh.visible = false;
+      this.explodeRocket(target.x, groundY, target.z);
+      if (r.targetId === 'player') {
+        if (this.playerPowerUps.tryAbsorb()) {
+          this.stats.blastAbsorbed += 1;
+          this.audio.playShieldAbsorb();
+          this.showMessage('SHIELD BLOCKED IT!', 1.4);
+          this.triggerHaptic([25, 20, 25]);
+        } else {
+          this.physics.applyRocketDisruption();
+          this.stats.doubleStrikeHitsTaken += 1;
+          this.impactFlashTimer = 0.35;
+          this.audio.playRocketHit();
+          this.chase.shake(0.42);
+          this.kart.reactImpact(6);
+          this.showMessage('ROCKET HIT!', 1.4);
+          this.triggerHaptic([50, 30, 50]);
+        }
+      } else {
+        const racer = this.findAiRacer(r.targetId);
+        if (racer) {
+          if (racer.absorbShield()) {
+            this.burstSparks(target.x, target.y, target.z, 0x3be8ff, 18, 11);
+            if (Math.hypot(target.x - st.x, target.z - st.z) < 50) this.audio.playShieldAbsorb();
+          } else {
+            racer.applyRocketHit();
+            if (r.ownerId === 'player') {
+              this.stats.doubleStrikeHits += 1;
+              this.showMessage(r.shotNumber === 2 ? 'DOUBLE STRIKE — DIRECT HIT AGAIN!' : 'DOUBLE STRIKE HIT!', 1.4);
+              this.triggerHaptic([30]);
+            } else if (Math.hypot(target.x - st.x, target.z - st.z) < 50) {
+              this.audio.playRocketHit();
+            }
+          }
+        }
+      }
+    }
   }
 
   /** Along/across offsets of `other` relative to a racer at `index` (metres). */
@@ -819,6 +1114,31 @@ export class GameWorld {
   /** Advances projectiles and resolves hits (shield absorb / disruption). */
   private updateProjectiles(dt: number): void {
     const st = this.physics.state;
+    // Lock-on reticle over the active Double Strike target (the player's own first).
+    {
+      let lockTarget: KartState | null = null;
+      let lockColor = 0xff3040;
+      if (this.playerStrike) {
+        lockTarget = this.resolveRacerState(this.playerStrike.targetId);
+      } else {
+        for (const r of this.allAiRacers()) {
+          if (!r.racer.isStriking) continue;
+          const ts = this.resolveRacerState(r.racer.strikeTargetId);
+          if (ts && Math.hypot(ts.x - st.x, ts.z - st.z) < 75) { lockTarget = ts; lockColor = 0xffa02e; break; }
+        }
+      }
+      if (lockTarget) {
+        const g = this.lockOn.group;
+        g.visible = true;
+        this.lockOn.setColor(lockColor);
+        g.position.set(lockTarget.x, lockTarget.y + 2.9, lockTarget.z);
+        g.lookAt(this.chase.camera.position);
+        g.rotateZ(this.clock * 1.8);
+        g.scale.setScalar(1 + Math.sin(this.clock * 9) * 0.1);
+      } else {
+        this.lockOn.group.visible = false;
+      }
+    }
     for (const p of this.projectiles) {
       if (!p.active) continue;
       p.age += dt;
@@ -930,6 +1250,9 @@ export class GameWorld {
         shielded: racer.shielded,
         voltActive: racer.voltRemaining > 0,
         deployingMine: racer.isDeployingMine,
+        doubleStrikeAhead: ahead,
+        doubleStrikeBehind: behind,
+        striking: racer.isStriking,
         metresBehindPlayer: -playerAhead,
         onStraight: cornerAhead(this.track, racer.index).cornerSign === 0,
         cooldownReady: racer.aiCooldown <= 0,
@@ -956,11 +1279,18 @@ export class GameWorld {
       this.burstSparks(rs.x, rs.y, rs.z, 0x59f3ff, 14, 9);
       if (nearPlayer) this.audio.playVoltSurge();
     } else if (kind === 'pulseMine') {
-      if (id === 'boss') {
-        // The Robot Champion keeps his approved physical deployment animation.
-        this.startRivalMineDeploy();
-      } else {
-        this.plantMineBehind(id, rs);
+      // Every AI racer physically jumps out and plants the mine (boss included).
+      this.startAiMineDeploy(id, racer);
+    } else if (kind === 'doubleStrike') {
+      const targetId = this.pickStrikeTargetFor(id, rs, racer.index);
+      if (targetId && racer.startDoubleStrike(targetId)) {
+        racer.aiCooldown = POWERUP.ai_double_strike_cooldown;
+        this.stats.aiDoubleStrikes += 1;
+        this.strikeRecoil.set(id, 0);
+        if (nearPlayer) {
+          this.audio.playLockOn();
+          this.showMessage(`${id === 'boss' ? this.bossName() : 'RIVAL'} LOCKED ON!`, 1.3);
+        }
       }
     } else {
       // energyBlast: aim at the rival ahead (with honest AI aim error in fireBlast).
@@ -1045,11 +1375,22 @@ export class GameWorld {
     this.mines.reset();
     this.mineDirector.reset();
     this.shockwaves.clear();
-    this.mineSpawnPending = false;
+    this.playerDeploy = null;
+    this.playerStrike = null;
+    this.pendingPlantIds.length = 0;
+    this.aiDeploySide.clear();
+    this.strikeRecoil.clear();
+    this.playerOnStrip = false;
+    this.strikeCamBlend = 0;
+    this.lockOn.group.visible = false;
+    for (const r of this.rockets) { r.active = false; r.mesh.visible = false; }
     this.impactFlashTimer = 0;
     this.slotFullHintTimer = 0;
     this.pulseMineJustUnlocked = false;
     this.handMineProp.visible = false;
+    this.heroHandMineProp.visible = false;
+    this.heroWeaponProp.visible = false;
+    this.bossWeaponProp.visible = false;
     this.tutorialSteered = false;
     this.tutorialDrifted = false;
     this.rivalVoltVisual.update(false, 0, 0, 0, 0);
@@ -1062,6 +1403,7 @@ export class GameWorld {
       gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0,
       minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
       blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0,
+      doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
     });
     if (this.bossActive) this.audio.playBossAlarm();
   }
@@ -1069,6 +1411,16 @@ export class GameWorld {
   private clearOpponentModels(): void {
     for (const m of this.opponentModels) m.dispose();
     this.opponentModels = [];
+    for (const prop of [...this.opponentHandMines, ...this.opponentWeapons]) {
+      prop.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).forEach((mt) => mt.dispose());
+      });
+      prop.removeFromParent();
+    }
+    this.opponentHandMines = [];
+    this.opponentWeapons = [];
     for (const sh of this.opponentShadows) {
       this.scene.remove(sh);
       sh.geometry.dispose();
@@ -1088,6 +1440,17 @@ export class GameWorld {
       this.scene.add(vm.root);
       this.opponentModels.push(vm);
       this.opponentShadows.push(this.makeShadow(1.75));
+      // Universal deployment + Double Strike props for this racer.
+      const handMine = buildHandMineProp();
+      handMine.position.set(0, 0.12, 0.05);
+      handMine.visible = false;
+      vm.driver?.bone('Hand.R').add(handMine);
+      this.opponentHandMines.push(handMine);
+      const flavor = this.weaponFlavorFor(e.spec.vehicle);
+      const weapon = buildWeaponProp(flavor, e.spec.palette.glow);
+      if (flavor === 'cannon') weapon.scale.setScalar(1.35);
+      this.attachWeaponProp(vm.driver ?? null, weapon);
+      this.opponentWeapons.push(weapon);
     }
   }
 
@@ -1131,15 +1494,15 @@ export class GameWorld {
     return above.length ? -Math.max(0, (Math.min(...above) - me) * this.track.spacing) : 0;
   }
 
-  private updateTutorial(state: KartState, input: { steer: number; drift: boolean }): void {
+  private updateTutorial(state: KartState, input: { steer: number }): void {
     if (Math.abs(input.steer) > 0.35) this.tutorialSteered = true;
-    if (state.drifting || input.drift) this.tutorialDrifted = true;
+    if (state.drifting) this.tutorialDrifted = true;
   }
 
   private tutorialCueText(): string | null {
     if (this.raceDef.kind !== 'tutorial' || this.session.phase !== 'racing') return null;
     if (!this.tutorialSteered) return 'STEER: hold ◀ or ▶ to follow the track';
-    if (!this.tutorialDrifted) return 'DRIFT: hold DRIFT + steer, release to boost';
+    if (!this.tutorialDrifted) return 'BLUE STRIP: drive over it — the kart drifts the corner itself';
     if (this.stats.gateCollections === 0) return 'GREEN GATE: drive through for a power-up';
     if (this.playerPowerUps.held) return 'TAP the power-up slot on the left to use it';
     if (this.heroCharacter === 'hero' && !this.shockwaveUsed) return 'GOLD button / R key: EARTH SHOCKWAVE — once per race!';
@@ -1307,6 +1670,47 @@ export class GameWorld {
     this.resize();
   }
 
+  private capPlayerSpeed(v: number): void {
+    const st = this.physics.state;
+    st.forwardSpeed = v;
+    st.vx = Math.sin(st.heading) * v;
+    st.vz = Math.cos(st.heading) * v;
+  }
+
+  /**
+   * Auto-drive steering for the deployment/weapon shows: follows the centreline
+   * with gentle centring, steers around obstacles and slows before ramps instead
+   * of launching off them. The kart never stops and never leaves the road.
+   */
+  private autoDriveSteer(st: KartState, index: number): { steer: number; brake: boolean } {
+    const t = this.track;
+    const proj = projectToTrack(t, st.x, st.z, index);
+    let targetLat = Math.max(-3, Math.min(3, proj.lateral)) * 0.6;
+    const tx = t.tangentX[proj.index], tz = t.tangentZ[proj.index];
+    const rx = t.rightX[proj.index], rz = t.rightZ[proj.index];
+    for (const ob of this.obstacles.instances) {
+      const dx = ob.x - st.x, dz = ob.z - st.z;
+      const along = dx * tx + dz * tz;
+      if (along < 3 || along > 22) continue;
+      const obLat = proj.lateral + (dx * rx + dz * rz);
+      if (Math.abs(obLat - targetLat) < ob.radius + 2.2) {
+        targetLat = Math.max(-6.2, Math.min(6.2, obLat + (targetLat >= obLat ? 4.2 : -4.2)));
+      }
+    }
+    // Ramps span the whole road, so roll over them slowly instead of launching.
+    let brake = false;
+    for (const ramp of t.ramps) {
+      if (wrapIndex(ramp.startSample - proj.index, t.count) < 30 && st.forwardSpeed > 19) brake = true;
+    }
+    const aheadIdx = wrapIndex(proj.index + 10, t.count);
+    const px = t.points[aheadIdx].x + t.rightX[aheadIdx] * targetLat;
+    const pz = t.points[aheadIdx].z + t.rightZ[aheadIdx] * targetLat;
+    let e = Math.atan2(px - st.x, pz - st.z) - st.heading;
+    while (e > Math.PI) e -= Math.PI * 2;
+    while (e < -Math.PI) e += Math.PI * 2;
+    return { steer: Math.max(-1, Math.min(1, -e * 2.2)), brake };
+  }
+
   /** Fixed-step gameplay update: race state, physics, rival, lap detection, recovery. */
   private simulate(dt: number): void {
     this.simTime += dt;
@@ -1323,7 +1727,12 @@ export class GameWorld {
     const phase = this.session.phase;
     if (this.bossActive) {
       // Robot Champion (boss race only): countdown cheat surge, Pulse Mine deployment and laps.
+      this.rival.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, this.rival.index);
       this.rival.update(dt, phase === 'racing', 1, -this.gapToRival());
+      if (this.rival.justFiredShot > 0) {
+        this.strikeRecoil.set('boss', 1);
+        this.fireRocket('boss', this.rival.state, this.rival.strikeTargetId, this.rival.justFiredShot);
+      }
       if (this.rival.justCrashed && phase === 'racing') {
         this.rivalKart.reactImpact(9);
         this.rivalSparks = 16;
@@ -1349,18 +1758,24 @@ export class GameWorld {
       })) {
         this.startRivalMineDeploy();
       }
-      if (this.rival.justPlantedMine) this.mineSpawnPending = true;
+      if (this.rival.justPlantedMine) this.pendingPlantIds.push('boss');
     } else if (this.opponentField.count > 0) {
       // Qualifying races: a field of distinct alien racers (the tutorial has none).
+      for (const e of this.opponentField.entries) e.racer.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, e.racer.index);
       const snapshot = this.racerSnapshot();
       this.opponentField.update(dt, phase === 'racing', this.raceDef.laps, this.session.raceTime, this.lapTracker?.getProgress() ?? 0,
         (exclude) => snapshot.filter((_, i) => i === 0 || i - 1 !== exclude));
-      for (const e of this.opponentField.entries) {
+      this.opponentField.entries.forEach((e, oi) => {
         if (e.racer.justCrashed && phase === 'racing') {
           const away = Math.hypot(e.racer.state.x - st.x, e.racer.state.z - st.z);
           if (away < 42) this.audio.playCollision(8 * (1 - away / 55));
         }
-      }
+        if (e.racer.justPlantedMine) this.pendingPlantIds.push(`opp-${oi}`);
+        if (e.racer.justFiredShot > 0) {
+          this.strikeRecoil.set(`opp-${oi}`, 1);
+          this.fireRocket(`opp-${oi}`, e.racer.state, e.racer.strikeTargetId, e.racer.justFiredShot);
+        }
+      });
     }
     if (phase === 'racing' || phase === 'countdown') this.updateStandings();
 
@@ -1368,13 +1783,26 @@ export class GameWorld {
       const raw = this.input.read();
       // Steering sensitivity is applied here so the physics tuning stays in one place.
       let steer = Math.max(-1, Math.min(1, raw.steer * this.steerSensitivity));
-      // Assisted drifting: holding DRIFT into a real corner blends a gentle steering
-      // assist toward the corner; straights get no assist (see assistedDrift.ts).
-      const corner = raw.drift && driving ? cornerAhead(this.track, this.kartIndex) : { cornerSign: 0, strength: 0 };
-      const assist = assistedSteer(steer, corner, raw.drift && st.forwardSpeed >= 10 && !st.airborne);
-      steer = assist.steer;
-      this.assistedDriftActive = assist.assisting && st.drifting;
-      const input = { ...raw, steer };
+      let brake = raw.brake;
+      let autoDrift = false;
+      const sequenceActive = this.playerDeploy !== null || this.playerStrike !== null;
+      if (driving && !sequenceActive) {
+        // Automatic corner drifting (no DRIFT button): a real corner ahead blends a
+        // gentle steering assist and signals the drift; straights never drift.
+        const corner = cornerAhead(this.track, this.kartIndex);
+        const assist = assistedSteer(steer, corner, st.forwardSpeed >= 10 && !st.airborne);
+        steer = assist.steer;
+        autoDrift = assist.assisting;
+        this.assistedDriftActive = assist.assisting && st.drifting;
+      } else if (driving && sequenceActive) {
+        // Deployment/weapon show: the kart auto-drives a safe line at a capped speed.
+        const auto = this.autoDriveSteer(st, this.kartIndex);
+        steer = auto.steer;
+        brake = auto.brake;
+        this.assistedDriftActive = false;
+      }
+      const input = { steer, autoDrift, brake };
+      this.advancePlayerSequences(dt);
       if (this.raceDef.kind === 'tutorial' && this.session.phase === 'racing') this.updateTutorial(st, input);
       const before = projectToTrack(this.track, st.x, st.z, this.kartIndex);
       const surfaceIdx = before.index;
@@ -1409,11 +1837,27 @@ export class GameWorld {
       }
       // Past the flag the kart rolls to a stop instead of coasting on.
       if (this.session.phase === 'finished') st.forwardSpeed *= Math.exp(-1.5 * dt);
+      // During the deployment/weapon shows the kart holds a safe, capped trajectory.
+      if (this.playerDeploy && st.forwardSpeed > 26) this.capPlayerSpeed(26);
+      if (this.playerStrike && st.forwardSpeed > POWERUP.double_strike_auto_speed) this.capPlayerSpeed(POWERUP.double_strike_auto_speed);
 
       // Barrier collision constraint
       const after = projectToTrack(this.track, st.x, st.z, surfaceIdx);
       const limit = this.track.wallHalfWidth - V.collision_half_width;
       this.physics.constrainToBarrier(after.lateral, this.track.rightX[after.index], this.track.rightZ[after.index], limit);
+
+      // Blue Drift Charge Strip: driving over one banks drift-meter charge with a
+      // visible pour of blue energy into the kart (AI racers collect the same way).
+      const onStripNow = driving && !st.airborne && st.forwardSpeed > 4 && stripAtIndex(this.track.count, surfaceIdx);
+      if (onStripNow) {
+        this.physics.addStripCharge(dt * DRIFT_STRIP_CHARGE_RATE);
+        if (!this.playerOnStrip) this.audio.playStripCharge();
+        for (let k = 0; k < 2; k++) {
+          const ox = (Math.random() - 0.5) * 3.4, oz = (Math.random() - 0.5) * 3.4;
+          this.particles.emit(st.x + ox, st.y + 0.3 + Math.random() * 0.5, st.z + oz, -ox * 4, 2.5 + Math.random() * 2, -oz * 4, 0.45, 0.25, 0.9, 1.0);
+        }
+      }
+      this.playerOnStrip = onStripNow;
 
       // Solid obstacles: rocks and crystal pillars push the kart back and cost speed.
       for (const ob of this.obstacles.instances) {
@@ -1528,6 +1972,7 @@ export class GameWorld {
     if (this.session.phase === 'racing' && !this.recovering) {
       this.updateAiPowerUps();
       this.updateProjectiles(dt);
+      this.updateRockets(dt);
       const results = this.powerGates.evaluateRacer('player', st.x, st.z, this.playerPowerUps.held !== null);
       for (const r of results) {
         if (r.outcome === 'awarded') {
@@ -1632,35 +2077,46 @@ export class GameWorld {
     this.updateRecovery(dt);
   }
 
-  /** Starts Zarnok's 1-second jump-out deployment, choosing the side nearer the middle of the road. */
-  startRivalMineDeploy(): boolean {
-    if (!this.rival.startMineDeploy()) return false;
-    // Kart local +X points towards track-left (decreasing lateral), so pick side that moves toward centre.
-    this.deploySide = this.rival.lateral >= 0 ? 1 : -1;
+  /** Starts any AI racer's jump-out mine deployment (hop side towards the road centre). */
+  startAiMineDeploy(id: string, racer: RivalRacer): boolean {
+    if (!racer.startMineDeploy()) return false;
+    // Kart local +X points towards track-left (decreasing lateral), so pick the side that moves toward centre.
+    this.aiDeploySide.set(id, racer.lateral >= 0 ? 1 : -1);
     return true;
   }
 
-  /** Places the mine on the asphalt exactly where Zarnok's planting hand touched down. */
-  private placeMineAtHand(): void {
-    const rs = this.rival.state;
-    const handWorld = this.rivalKart.driver ? this.rivalKart.driver.bone('Hand.R').getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(rs.x, rs.y, rs.z);
-    let proj = projectToTrack(this.track, handWorld.x, handWorld.z, this.rival.index);
+  /** Starts Zarnok's jump-out deployment (MineDirector + boss brain). */
+  startRivalMineDeploy(): boolean {
+    return this.startAiMineDeploy('boss', this.rival);
+  }
+
+  /** Places a Pulse Mine on the asphalt exactly where the owner's planting hand touched down. */
+  private placeMineAtHandFor(ownerId: string): void {
+    const resolved = this.resolveRacer(ownerId);
+    if (!resolved) return;
+    const { state, driver, index } = resolved;
+    if (!driver) { this.plantMineBehind(ownerId, state); return; }
+    const handWorld = driver.bone('Hand.R').getWorldPosition(new THREE.Vector3());
+    const proj = projectToTrack(this.track, handWorld.x, handWorld.z, index);
     const lat = Math.max(-6.2, Math.min(6.2, proj.lateral));
     const i = proj.index;
     let mx = this.track.points[i].x + this.track.rightX[i] * lat;
     let mz = this.track.points[i].z + this.track.rightZ[i] * lat;
     const st = this.physics.state;
-    // Never drop a mine on top of the player.
-    if (Math.hypot(st.x - mx, st.z - mz) < 10) {
-      proj = projectToTrack(this.track, rs.x, rs.z, this.rival.index);
-      mx = this.track.points[proj.index].x + this.track.rightX[proj.index] * Math.max(-5, Math.min(5, this.rival.lateral));
-      mz = this.track.points[proj.index].z + this.track.rightZ[proj.index] * Math.max(-5, Math.min(5, this.rival.lateral));
+    if (ownerId !== 'player' && Math.hypot(st.x - mx, st.z - mz) < 10) {
+      // Never drop a mine on top of the player: plant behind the owner instead.
+      const back = projectToTrack(this.track, state.x - Math.sin(state.heading) * 3.4, state.z - Math.cos(state.heading) * 3.4, index);
+      mx = this.track.points[back.index].x + this.track.rightX[back.index] * Math.max(-5, Math.min(5, back.lateral));
+      mz = this.track.points[back.index].z + this.track.rightZ[back.index] * Math.max(-5, Math.min(5, back.lateral));
       if (Math.hypot(st.x - mx, st.z - mz) < 8) return;
     }
     this.mines.plant(mx, this.track.points[i].y, mz, this.track.headings[i]);
     this.stats.minesPlanted += 1;
-    this.audio.playMineDeploy();
-    this.shockwaves.spawn(mx, this.track.points[i].y, mz, 0xff4054, 5.5, 0.4);
+    const nearPlayer = ownerId === 'player' || Math.hypot(mx - st.x, mz - st.z) < 48;
+    if (nearPlayer) {
+      this.audio.playMineDeploy();
+      this.shockwaves.spawn(mx, this.track.points[i].y, mz, 0xff4054, 5.5, 0.4);
+    }
   }
 
   private updateHealth(dt: number, braking: boolean, lateral: number): void {
@@ -1697,6 +2153,20 @@ export class GameWorld {
     }
   }
 
+  /** Weapon-frame aim: converts the locked target into a vehicle-local aim yaw. */
+  private weaponFrameFor(from: KartState, progress: number, targetId: string, recoil: number) {
+    const target = this.resolveRacerState(targetId);
+    let aimYaw = 0;
+    if (target) {
+      const dx = target.x - from.x, dz = target.z - from.z;
+      const lx = Math.cos(from.heading), lz = -Math.sin(from.heading);
+      const localX = dx * lx + dz * lz;
+      const localZ = dx * Math.sin(from.heading) + dz * Math.cos(from.heading);
+      aimYaw = Math.atan2(localX, localZ);
+    }
+    return { p: Math.min(1, Math.max(0, progress)), aimYaw, recoil };
+  }
+
   /** Per-frame presentation: transforms, effects, audio, camera and track visuals. */
   private render(dt: number): void {
     const st: KartState = this.physics.state;
@@ -1712,7 +2182,19 @@ export class GameWorld {
     const lean = st.steer * 0.025 * speedFactor;
     this.kart.root.position.set(st.x, st.y + st.hopOffset + st.launchOffset, st.z);
     this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch - st.airPitch, st.heading, lean + st.launchSpin, 'YXZ');
-    this.kart.update(st, dt, this.clock, result);
+    const heroDeploy = this.playerDeploy ? {
+      p: this.playerDeploy.t,
+      side: this.playerDeploy.side,
+      roadWorldY: st.y - V.ride_height,
+      plantAt: POWERUP.mine_plant_point,
+      geo: deployGeometryFor(this.heroCharacter === 'robot' ? 'boss' : 'kart'),
+    } : undefined;
+    const heroWeapon = this.playerStrike
+      ? this.weaponFrameFor(st, this.playerStrike.elapsed / POWERUP.double_strike_seconds, this.playerStrike.targetId, this.playerStrike.recoil)
+      : undefined;
+    this.kart.update(st, dt, this.clock, result, 0, heroDeploy, heroWeapon);
+    this.heroHandMineProp.visible = !!this.playerDeploy && this.playerDeploy.t < POWERUP.mine_plant_point;
+    this.heroWeaponProp.visible = !!this.playerStrike && this.playerStrike.elapsed / POWERUP.double_strike_seconds > 0.1 && this.playerStrike.elapsed / POWERUP.double_strike_seconds < 0.9;
     this.shadow.position.set(st.x, st.y - V.ride_height + 0.05, st.z);
 
     // Robot Champion (boss race only).
@@ -1723,15 +2205,13 @@ export class GameWorld {
       const deployingNow = this.rival.isDeployingMine;
       this.rivalKart.update(rs, dt, this.clock, result === 'lose' ? 'win' : result === 'win' ? 'lose' : 'none', 0, deployingNow ? {
         p: this.rival.deployProgress,
-        side: this.deploySide,
+        side: this.aiDeploySide.get('boss') ?? 1,
         roadWorldY: rs.y - V.ride_height,
         plantAt: POWERUP.mine_plant_point,
-      } : undefined);
+        geo: deployGeometryFor('boss'),
+      } : undefined, this.rival.isStriking ? this.weaponFrameFor(rs, this.rival.strikeProgress, this.rival.strikeTargetId, this.strikeRecoil.get('boss') ?? 0) : undefined);
       this.handMineProp.visible = deployingNow && this.rival.deployProgress < POWERUP.mine_plant_point;
-      if (this.mineSpawnPending) {
-        this.mineSpawnPending = false;
-        this.placeMineAtHand();
-      }
+      this.bossWeaponProp.visible = this.rival.isStriking && this.rival.strikeProgress > 0.1 && this.rival.strikeProgress < 0.9;
       this.rivalShadow.position.set(rs.x, rs.y - V.ride_height + 0.05, rs.z);
     }
 
@@ -1743,12 +2223,39 @@ export class GameWorld {
       if (!vm) continue;
       vm.root.position.set(os.x, os.y, os.z);
       vm.root.rotation.set(0, os.heading, 0, 'YXZ');
-      vm.update(os, dt, this.clock, 'none');
+      const action: RigAction = {};
+      if (e.racer.isDeployingMine) {
+        action.deploy = {
+          p: e.racer.deployProgress,
+          side: this.aiDeploySide.get(`opp-${oi}`) ?? 1,
+          roadWorldY: os.y - V.ride_height,
+          plantAt: POWERUP.mine_plant_point,
+          geo: deployGeometryFor(e.spec.vehicle),
+        };
+      }
+      if (e.racer.isStriking) {
+        action.weapon = this.weaponFrameFor(os, e.racer.strikeProgress, e.racer.strikeTargetId, this.strikeRecoil.get(`opp-${oi}`) ?? 0);
+      }
+      vm.update(os, dt, this.clock, 'none', action);
+      const handMine = this.opponentHandMines[oi];
+      if (handMine) handMine.visible = e.racer.isDeployingMine && e.racer.deployProgress < POWERUP.mine_plant_point;
+      const weaponProp = this.opponentWeapons[oi];
+      if (weaponProp) weaponProp.visible = e.racer.isStriking && e.racer.strikeProgress > 0.1 && e.racer.strikeProgress < 0.9;
       const sh = this.opponentShadows[oi];
       if (sh) sh.position.set(os.x, os.y - V.ride_height + 0.05, os.z);
       if (e.racer.justCrashed) {
         this.spawnCrashSparks(os.x, os.y + 0.4, os.z);
       }
+    }
+
+    // Plant mines exactly where each deploying driver's hand touched down, and decay recoil.
+    if (this.pendingPlantIds.length) {
+      for (const id of this.pendingPlantIds) this.placeMineAtHandFor(id);
+      this.pendingPlantIds.length = 0;
+    }
+    for (const [id, v] of this.strikeRecoil) {
+      const nv = Math.max(0, v - dt * 3.2);
+      if (nv <= 0) this.strikeRecoil.delete(id); else this.strikeRecoil.set(id, nv);
     }
 
     // PowerGates, mines, shields and Volt Surge visuals.
@@ -1816,6 +2323,39 @@ export class GameWorld {
     } else {
       this.finishTime = 0;
       this.chase.update(dt, st, this.track, this.kartIndex);
+      // Brief show framing: swing wide enough to see the jump-out / weapon and the
+      // target, then ease smoothly back to the normal chase view.
+      const camActive = this.playerStrike !== null || this.playerDeploy !== null;
+      this.strikeCamBlend += ((camActive ? 1 : 0) - this.strikeCamBlend) * Math.min(1, dt * 3.2);
+      if (this.strikeCamBlend > 0.02 && this.session.phase === 'racing') {
+        const cam = this.chase.camera;
+        const chasePos = cam.position.clone();
+        const fx = Math.sin(st.heading), fz = Math.cos(st.heading);
+        const lx = Math.cos(st.heading), lz = -Math.sin(st.heading);
+        let wantPos = chasePos.clone();
+        let wantLook = new THREE.Vector3(st.x + fx * 6, st.y + 1.2, st.z + fz * 6);
+        if (camActive) {
+          const side = this.playerDeploy ? this.playerDeploy.side : 1;
+          wantPos = new THREE.Vector3(
+            st.x - fx * 11 + lx * side * 4.5,
+            st.y + 3.4,
+            st.z - fz * 11 + lz * side * 4.5,
+          );
+          if (this.playerStrike) {
+            const ts = this.resolveRacerState(this.playerStrike.targetId);
+            wantLook = ts
+              ? new THREE.Vector3((st.x + ts.x) / 2, (st.y + ts.y) / 2 + 1.0, (st.z + ts.z) / 2)
+              : new THREE.Vector3(st.x + fx * 4, st.y + 1.4, st.z + fz * 4);
+          } else {
+            wantLook = new THREE.Vector3(st.x - fx * 1.5, st.y + 1.1, st.z - fz * 1.5);
+          }
+        }
+        cam.position.copy(chasePos.lerp(wantPos, this.strikeCamBlend));
+        // Never aim at a stale world point (e.g. after a recovery teleport).
+        if (this.camLookSm.lengthSq() === 0 || this.camLookSm.distanceToSquared(wantLook) > 900) this.camLookSm.copy(wantLook);
+        this.camLookSm.lerp(wantLook, Math.min(1, dt * 5));
+        cam.lookAt(this.camLookSm);
+      }
     }
     this.renderer.render(this.scene, this.chase.camera);
   }

@@ -1,17 +1,17 @@
 /**
  * ALIEN RACING - beginner power-up rules & tuning (pure data, shared by gameplay, UI and tests).
  *
- * The beginner collection has four ordinary power-ups that live in the single inventory slot:
- * Energy Blast, Pulse Mine, Plasma Shield and Volt Surge. Names, effects and models stay
+ * The beginner collection has five ordinary power-ups that live in the single inventory slot:
+ * Energy Blast, Pulse Mine, Plasma Shield, Volt Surge and Double Strike. Names, effects and models stay
  * modular so the collection can grow later. Earth Shockwave is NOT an ordinary power-up:
  * it is the human hero's exclusive once-per-race ability and never comes from a PowerGate.
  */
 
 /** Ordinary (slot) power-ups a racer can collect from a green PowerGate. */
-export type PlayerPowerUp = 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge';
+export type PlayerPowerUp = 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge' | 'doubleStrike';
 
 /** All four beginner power-ups, unlocked for the player after Race 1 (First Contact). */
-export const BEGINNER_POWER_UPS: readonly PlayerPowerUp[] = ['energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge'];
+export const BEGINNER_POWER_UPS: readonly PlayerPowerUp[] = ['energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge', 'doubleStrike'];
 
 /** The starter pool used during Race 1 itself, before the beginner collection unlocks. */
 export const STARTER_POWER_UPS: readonly PlayerPowerUp[] = ['plasmaShield', 'voltSurge'];
@@ -22,6 +22,7 @@ export const POWERUP_NAMES: Record<PlayerPowerUp, string> = {
   pulseMine: 'Pulse Mine',
   plasmaShield: 'Plasma Shield',
   voltSurge: 'Volt Surge',
+  doubleStrike: 'Double Strike',
 };
 
 /** PowerGate categories. The Mystery Gate is reserved for future levels and does not exist here. */
@@ -44,6 +45,8 @@ export const POWERUP = {
   /** Seconds after activation before Volt Surge boost strength begins easing out (fraction of duration). */
   volt_smooth_end_fraction: 0.2,
 
+  /** Player Pulse Mine deployment length in seconds (the full jump-out / plant / return show). */
+  player_mine_deploy_seconds: 1.3,
   /** Total length of the rival's jump-out, plant, jump-back sequence (seconds). */
   mine_deploy_seconds: 1.0,
   /** Point in the sequence (0..1) at which Zarnok places the mine on the road. */
@@ -80,6 +83,31 @@ export const POWERUP = {
   /** Energy Blast only considers rivals within this distance ahead. */
   blast_range: 68,
 
+  /** Double Strike: total auto-drive + weapon sequence length (seconds). */
+  double_strike_seconds: 2.6,
+  /** Double Strike: elapsed seconds when shot 1 leaves the weapon. */
+  double_strike_shot_1: 0.95,
+  /** Double Strike: elapsed seconds when shot 2 leaves the weapon (~0.7s after shot 1). */
+  double_strike_shot_2: 1.65,
+  /** Double Strike: furthest valid rival ahead (m). */
+  double_strike_range_ahead: 72,
+  /** Double Strike: furthest valid rival behind (m). */
+  double_strike_range_behind: 48,
+  /** Double Strike: capped cruising speed while the weapon sequence plays (auto-drive). */
+  double_strike_auto_speed: 30,
+  /** Double Strike rocket speed (world units / second), gently homing so both hits read clearly. */
+  rocket_speed: 150,
+  /** Double Strike rocket lifetime before it fades out. */
+  rocket_lifetime: 2.6,
+  /** Distance (m) at which a rocket touches a kart. */
+  rocket_hit_radius: 3.0,
+  /** Seconds of disruption after an unshielded rocket hit. */
+  double_strike_disrupt_seconds: 1.3,
+  /** Share of speed kept after an unshielded rocket hit. */
+  double_strike_speed_keep: 0.35,
+  /** AI cooldown after using Double Strike (fair availability, seconds). */
+  ai_double_strike_cooldown: 6,
+
   /** Earth Shockwave radius (m) - only racers inside it are affected. */
   shockwave_radius: 24,
   /** Share of speed kept by racers caught in Earth Shockwave. */
@@ -96,9 +124,9 @@ export const POWERUP = {
   cheat_at_remaining: 1.8,
 } as const;
 
-/** Returns true only for the four ordinary beginner power-ups the green gate can award. */
+/** Returns true only for the five ordinary beginner power-ups the green gate can award. */
 export function isGreenPowerUp(value: unknown): value is PlayerPowerUp {
-  return value === 'energyBlast' || value === 'pulseMine' || value === 'plasmaShield' || value === 'voltSurge';
+  return value === 'energyBlast' || value === 'pulseMine' || value === 'plasmaShield' || value === 'voltSurge' || value === 'doubleStrike';
 }
 
 /** Display name helper (keeps callers free of long lookup chains). */

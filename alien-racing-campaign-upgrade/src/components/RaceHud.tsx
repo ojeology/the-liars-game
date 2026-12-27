@@ -37,10 +37,18 @@ function Standing({ hud }: { hud: HudSnapshot }) {
   );
 }
 
-/** Bottom-centre: speed and the three-stage drift boost meter. */
+/** Bottom-centre: speed and the drift boost meter (charged by blue strips + automatic corner drifts). */
 function SpeedNitro({ hud }: { hud: HudSnapshot }) {
   const active = hud.nitroState === 'active';
-  const label = active ? 'Boost!' : hud.driftTier > 0 ? `Let go: boost ${hud.driftTier}` : hud.drifting ? 'Charging' : 'Drift to charge';
+  const label = active
+    ? 'Boost!'
+    : hud.onDriftStrip
+      ? 'Strip charging +'
+      : hud.driftTier > 0
+        ? `Boost ready ${hud.driftTier}`
+        : hud.drifting
+          ? 'Drifting…'
+          : 'Blue strips charge drift';
   return (
     <div className="speed-nitro">
       <div className="speed">{hud.speedKph}<span>km/h</span></div>

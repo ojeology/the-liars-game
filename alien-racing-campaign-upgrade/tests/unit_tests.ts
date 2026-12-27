@@ -105,20 +105,20 @@ function testKartPhysics() {
 
   // 2. Auto-acceleration
   for (let i = 0; i < 60; i++) {
-    physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   }
   assert(physics.state.forwardSpeed > 20, 'Auto-acceleration increases forward speed (> 20 u/s)');
 
   // Accelerate towards top speed (360 frames = 6 seconds)
   for (let i = 0; i < 300; i++) {
-    physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   }
   assert(physics.state.forwardSpeed > 45, `Kart reaches near maximum top speed (${physics.state.forwardSpeed.toFixed(1)} u/s)`);
 
   // 3. Braking
   const speedBeforeBrake = physics.state.forwardSpeed;
   for (let i = 0; i < 40; i++) {
-    physics.step(1 / 60, { steer: 0, drift: false, brake: true }, dummySurface, true);
+    physics.step(1 / 60, { steer: 0, autoDrift: false, brake: true }, dummySurface, true);
   }
   assert(physics.state.forwardSpeed < speedBeforeBrake * 0.6, 'Braking rapidly decelerates kart');
 
@@ -126,69 +126,69 @@ function testKartPhysics() {
   physics.reset(0, 0, 0, 0.4);
   // At standstill, holding drift + steer must NOT drift
   for (let i = 0; i < 15; i++) {
-    physics.step(1 / 60, { steer: 1, drift: true, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(!physics.state.drifting, 'Drift does not start below drift_minimum_speed');
 
   // Accelerate to sufficient speed (above drift_minimum_speed)
   for (let i = 0; i < 60; i++) {
-    physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   }
   assert(physics.state.forwardSpeed >= VEHICLE_SETTINGS.drift_minimum_speed, 'Kart reached driftable speed');
 
   // Hold steer + drift for 15 frames so steering response ramps up
   for (let i = 0; i < 15; i++) {
-    physics.step(1 / 60, { steer: 1, drift: true, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(physics.state.drifting, 'Kart initiates drift with sufficient speed and steer input');
 
   // 5. Multi-tier drift charging
   // Step drift for 1.0s -> should reach Tier 1 Mini Boost
   for (let i = 0; i < 60; i++) {
-    physics.step(1 / 60, { steer: 1, drift: true, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(physics.state.driftCharge >= VEHICLE_SETTINGS.drift_tier_1_threshold, `Drift charges past Tier 1 threshold (${physics.state.driftCharge.toFixed(2)})`);
   assert(physics.state.driftTier >= 1, 'Drift tier reaches at least Tier 1');
 
   // Step drift for another 1.4s -> should reach Tier 3 Hyper Boost
   for (let i = 0; i < 84; i++) {
-    physics.step(1 / 60, { steer: 1, drift: true, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(physics.state.driftTier === 3, 'Drift tier reaches Tier 3 (Hyper Boost)');
 
   // 6. Release drift triggers Nitro Boost
-  physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+  physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   assert(physics.state.nitroActive, 'Releasing charged drift activates Nitro Boost');
   assert(physics.state.activeNitroTier === 3, 'Active nitro matches charged Tier 3');
   assert(physics.state.nitroRemaining > 2.5, `Nitro duration is set properly for Tier 3 (${physics.state.nitroRemaining.toFixed(1)}s)`);
 
   // 6b. A held drift must be a controlled slide, not a spin (about 65 deg/s, under 100).
   physics.reset(0, 0, 0, 0.4);
-  for (let i = 0; i < 180; i++) physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+  for (let i = 0; i < 180; i++) physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   const headingBeforeDrift = physics.state.heading;
-  for (let i = 0; i < 60; i++) physics.step(1 / 60, { steer: 1, drift: true, brake: false }, dummySurface, true);
+  for (let i = 0; i < 60; i++) physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   const driftTurnDeg = Math.abs(((physics.state.heading - headingBeforeDrift) * 180) / Math.PI);
   assert(driftTurnDeg > 30 && driftTurnDeg < 100, `Held drift turns at a controlled rate (${driftTurnDeg.toFixed(0)} deg per second)`);
   // Suspension reacts to kerbs with a vertical bump that settles
   physics.reset(0, 0, 0, 0.4);
   let maxBump = 0;
   for (let i = 0; i < 120; i++) {
-    physics.step(1 / 60, { steer: 0, drift: false, brake: false }, { lateral: 9.2, rightX: 1, rightZ: 0, onShoulder: false }, true);
+    physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, { lateral: 9.2, rightX: 1, rightZ: 0, onShoulder: false }, true);
     maxBump = Math.max(maxBump, Math.abs(physics.state.suspensionY));
   }
   assert(maxBump > 0.005, `Kerb crossing bumps the suspension (${maxBump.toFixed(3)})`);
 
   // Volt Surge surge holds a bounded top speed (never runs away)
   physics.reset(0, 0, 0, 0.4);
-  for (let i = 0; i < 120; i++) physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+  for (let i = 0; i < 120; i++) physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   physics.triggerVoltSurge(2, 68);
   let peak = 0;
   for (let i = 0; i < 120; i++) {
-    physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+    physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
     peak = Math.max(peak, physics.state.forwardSpeed);
   }
   assert(peak > 54 && peak <= 70, `Volt Surge raises speed but is capped (${peak.toFixed(1)} u/s)`);
-  for (let i = 0; i < 60; i++) physics.step(1 / 60, { steer: 0, drift: false, brake: false }, dummySurface, true);
+  for (let i = 0; i < 60; i++) physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   assert(!physics.state.voltSurgeActive, 'Volt Surge ends after its duration');
 
   // 7. Track boost pad surge
@@ -254,7 +254,7 @@ function testRivalFairness() {
   p.reset(0, 0, 0.5, 0.4);
   p.state.forwardSpeed = 45;
   for (let f = 0; f < 60; f++) {
-    p.step(1 / 60, { steer: 0, drift: false, brake: false }, { lateral: p.state.x, rightX: 1, rightZ: 0, onShoulder: false }, true);
+    p.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, { lateral: p.state.x, rightX: 1, rightZ: 0, onShoulder: false }, true);
     p.constrainToBarrier(p.state.x, 1, 0, 5);
   }
   assert(p.state.forwardSpeed > 28 && p.state.x <= 5.01, `A glancing barrier hit keeps the kart moving (${p.state.forwardSpeed.toFixed(0)} u/s after 1 s)`);

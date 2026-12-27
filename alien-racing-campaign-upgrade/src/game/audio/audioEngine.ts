@@ -494,6 +494,37 @@ export class AudioEngine {
     this.tone(440, 0.25, 'square', 0.07, 220, 0.3);
   }
 
+  /** Blue Drift Charge Strip entered: bright rising charge blip. */
+  playStripCharge(): void {
+    this.tone(740, 0.16, 'sine', 0.13, 1180);
+    this.tone(1108, 0.2, 'triangle', 0.11, 1480, 0.05);
+    this.playNoiseBurst(0.18, 0.08, 3400, 'highpass');
+  }
+
+  /** Double Strike locked on: two sharp targeting beeps. */
+  playLockOn(): void {
+    this.tone(1560, 0.07, 'square', 0.1);
+    this.tone(1560, 0.07, 'square', 0.1, undefined, 0.12);
+    this.tone(2340, 0.12, 'square', 0.11, undefined, 0.24);
+  }
+
+  /** Rocket launch: rushing whoosh with a heavy thump underneath. */
+  playRocketLaunch(): void {
+    this.playNoiseBurst(0.5, 0.3, 900, 'bandpass');
+    this.tone(180, 0.4, 'sawtooth', 0.16, 60);
+    this.tone(520, 0.3, 'sawtooth', 0.1, 980, 0.02);
+  }
+
+  /** Rocket impact: deep explosion boom with crackling debris. */
+  playRocketHit(): void {
+    this.tone(90, 0.9, 'sine', 0.42, 30);
+    this.tone(300, 0.5, 'sawtooth', 0.16, 45, 0.02);
+    this.playNoiseBurst(0.7, 0.36, 650, 'lowpass');
+    for (let i = 0; i < 5; i++) {
+      this.tone(700 + (i % 3) * 300, 0.08, 'square', 0.08, 180, 0.06 + i * 0.07);
+    }
+  }
+
   /** Shared short filtered noise burst used by the power-up sounds. */
   private playNoiseBurst(duration: number, volume: number, freq: number, type: BiquadFilterType): void {
     const ctx = this.ctx;

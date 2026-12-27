@@ -1,7 +1,7 @@
-import { PlayerPowerUp } from './powerupTypes';
+import { PlayerPowerUp, POWERUP } from './powerupTypes';
 
 /**
- * Situational AI decision-making for the four beginner power-ups.
+ * Situational AI decision-making for the five beginner power-ups.
  * Pure function of the racing situation so the same rules can be unit-tested:
  * the AI never fires just because it can - it reacts to who is near, who is
  * threatening and whether an overtake is on.
@@ -27,6 +27,43 @@ export interface AiSituation {
   onStraight: boolean;
   /** Seconds since this racer last activated any power-up. */
   cooldownReady: boolean;
+  /** Metres to the nearest valid Double Strike target ahead (defaults to rivalAhead). */
+  doubleStrikeAhead?: number | null;
+  /** Metres to the nearest valid Double Strike target behind (defaults to rivalBehind). */
+  doubleStrikeBehind?: number | null;
+  /** True while this racer's own Double Strike weapon sequence is already running. */
+  striking?: boolean;
+}
+
+/** One rival considered as a Double Strike target, in the shooter's track frame. */
+export interface StrikeCandidate {
+  id: string;
+  /** Metres ahead of the shooter (negative = behind). */
+  along: number;
+  /** Metres across from the shooter's line. */
+  across: number;
+}
+
+/**
+ * Picks the Double Strike target: a valid rival AHEAD is preferred (nearest first);
+ * if none is ahead, the nearest valid rival BEHIND may be engaged. Never returns a
+ * target outside the strike ranges, so a weapon sequence never fires into empty road.
+ */
+export function pickDoubleStrikeTarget(
+  candidates: readonly StrikeCandidate[],
+  rangeAhead: number = POWERUP.double_strike_range_ahead,
+  rangeBehind: number = POWERUP.double_strike_range_behind,
+): string | null {
+  let bestAhead: StrikeCandidate | null = null;
+  let bestBehind: StrikeCandidate | null = null;
+  for (const c of candidates) {
+    if (c.along > 2 && c.along <= rangeAhead && Math.abs(c.across) < 16) {
+      if (!bestAhead || c.along < bestAhead.along) bestAhead = c;
+    } else if (c.along < -2 && c.along >= -rangeBehind && Math.abs(c.across) < 16) {
+      if (!bestBehind || Math.abs(c.along) < Math.abs(bestBehind.along)) bestBehind = c;
+    }
+  }
+  return (bestAhead ?? bestBehind)?.id ?? null;
 }
 
 /**
@@ -56,6 +93,16 @@ export function decideAiPowerUp(s: AiSituation): PlayerPowerUp | null {
     // Drop behind when a rival is chasing close; pointless into empty road.
     if (s.deployingMine) return null;
     if (s.rivalBehind !== null && s.rivalBehind > 5 && s.rivalBehind < 30) return 'pulseMine';
+    return null;
+  }
+
+  if (held === 'doubleStrike') {
+    // Fire only with a real target in range: prefer ahead, allow nearby behind.
+    if (s.striking || s.deployingMine) return null;
+    const aheadDs = s.doubleStrikeAhead ?? s.rivalAhead;
+    const behindDs = s.doubleStrikeBehind ?? s.rivalBehind;
+    if (aheadDs !== null && aheadDs > 2 && aheadDs <= POWERUP.double_strike_range_ahead) return 'doubleStrike';
+    if (behindDs !== null && behindDs > 2 && behindDs <= POWERUP.double_strike_range_behind) return 'doubleStrike';
     return null;
   }
 

@@ -73,12 +73,12 @@ function HubHost() {
 }
 
 /** Advances the simulation by `steps` 1/60 s frames (logic + transforms, no GPU draw). */
-function step(steps: number, controller?: () => { steer?: number; drift?: boolean; brake?: boolean } | null): void {
+function step(steps: number, controller?: () => { steer?: number; brake?: boolean } | null): void {
   const w = window.__w!;
   const ww = w as unknown as {
     simulate(dt: number): void; render(dt: number): void;
     renderer: { render: (s: unknown, c: unknown) => void };
-    input: { read: () => { steer: number; drift: boolean; brake: boolean } };
+    input: { read: () => { steer: number; brake: boolean } };
   };
   const origInput = ww.input.read.bind(ww.input);
   const origRender = ww.renderer.render;
@@ -89,7 +89,6 @@ function step(steps: number, controller?: () => { steer?: number; drift?: boolea
       const orig = origInput();
       return {
         steer: c?.steer ?? orig.steer,
-        drift: c?.drift ?? orig.drift,
         brake: c?.brake ?? orig.brake,
       };
     };
@@ -105,7 +104,7 @@ function drawNow(): void {
 }
 
 /** Simple steering-line autopilot (follows the track, avoids rocks/crates, uses green gates). */
-function autoInput(): { steer: number; drift: boolean; brake: boolean } {
+function autoInput(): { steer: number; brake: boolean } {
   const w = window.__w! as unknown as {
     kartIndex: number;
     track: { count: number; headings: number[]; points: Array<{ x: number; z: number }>; rightX: number[]; rightZ: number[] };
@@ -130,7 +129,7 @@ function autoInput(): { steer: number; drift: boolean; brake: boolean } {
   let e = Math.atan2(tx - st.x, tz - st.z) - st.heading;
   while (e > Math.PI) e -= Math.PI * 2;
   while (e < -Math.PI) e += Math.PI * 2;
-  return { steer: Math.max(-1, Math.min(1, -e * 3.4)), drift: false, brake: false };
+  return { steer: Math.max(-1, Math.min(1, -e * 3.4)), brake: false };
 }
 
 /** Moves the player near a centre-line sample (debug positioning for screenshots). */

@@ -34,8 +34,9 @@ export class PlayerPowerUps {
   }
 
   /**
-   * Places a green-gate reward in the slot if and only if it is empty and the reward
-   * is a valid Level 1 player power-up. Pulse Mine is never accepted here.
+   * Places an ordinary power-up reward in the slot if and only if it is empty.
+   * Accepts green-gate rewards (including Double Strike) and the red-gate beta
+   * Pulse Mine. A held item is NEVER overwritten.
    */
   store(powerUp: unknown): PowerUpEvent {
     if (!isGreenPowerUp(powerUp)) return { type: 'rejectedFull' };

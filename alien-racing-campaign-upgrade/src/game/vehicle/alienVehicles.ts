@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createKartModel, RaceResult } from './kartModel';
-import { createDriverRig, DriverRig, DriverPose } from '../characters/driverRig';
+import { createDriverRig, DriverRig, DriverPose, RigAction } from '../characters/driverRig';
 import type { OpponentSpec, VehicleKind } from '../campaign/campaignData';
 import type { KartState } from './kartPhysics';
 
@@ -13,7 +13,9 @@ import type { KartState } from './kartPhysics';
  */
 export interface VehicleModel {
   root: THREE.Group;
-  update(state: KartState, dt: number, time: number, result?: RaceResult): void;
+  /** The seated driver rig (props and actions attach here), when this vehicle has one. */
+  driver?: DriverRig | null;
+  update(state: KartState, dt: number, time: number, result?: RaceResult, action?: RigAction): void;
   dispose(): void;
 }
 
@@ -141,7 +143,8 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
     kart.root.scale.setScalar(spec.scale);
     return {
       root: kart.root,
-      update(state, dt, time, result = 'none') { kart.update(state, dt, time, result); },
+      driver: kart.driver,
+      update(state, dt, time, result = 'none', action?: RigAction) { kart.update(state, dt, time, result, 0, action?.deploy, action?.weapon); },
       dispose() { kart.dispose(); },
     };
   }
@@ -311,7 +314,8 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   const tmpRoot = root;
   return {
     root,
-    update(state, dt, time, result = 'none') {
+    driver,
+    update(state, dt, time, result = 'none', action?: RigAction) {
       const speedNorm = Math.min(1, Math.abs(state.forwardSpeed) / 46);
       for (const w of spinner) {
         w.spin.rotation.x += (state.forwardSpeed * dt) / w.r;
@@ -328,7 +332,7 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
         ex.scale.setScalar(0.5 + speedNorm * 0.9 + Math.sin(time * 22) * 0.08);
         (ex.material as THREE.MeshBasicMaterial).opacity = 0.15 + speedNorm * 0.35;
       }
-      driver?.update(driverPoseFromState(state, result), dt, time);
+      driver?.update(driverPoseFromState(state, result), dt, time, action?.deploy, action?.weapon);
       tmpRoot.updateMatrixWorld(true);
     },
     dispose() {

@@ -69,13 +69,13 @@ with sync_playwright() as p:
     ev("window.__harness.step(520, () => window.__harness.autoInput())")
     ev("window.__w.powerGates.gates.forEach(g => { g.cooldownRemaining = 0; g.inside.clear(); })")
     ev("window.__harness.placePlayer(124, 0, 20)")
-    ev("window.__harness.step(300, () => ({ steer: 0, drift: false, brake: false }))")  # straight through gate at 134
+    ev("window.__harness.step(300, () => ({ steer: 0, brake: false }))")  # straight through gate at 134
     st = ev("({phase: window.__w.getHud().phase, stats: window.__w.stats, held: window.__w.getHud().heldPowerUp})")
     report("Player collects an ordinary power-up from a green gate", st["stats"]["gateCollections"] >= 1, json.dumps(st))
     held_before = st["held"]
     act = ev("window.__w.activatePowerUp()")
     after = ev("({held: window.__w.getHud().heldPowerUp, stats: window.__w.stats})")
-    report("Player manually activates the collected power-up", act is True and held_before in ("energyBlast", "pulseMine", "plasmaShield", "voltSurge") and after["held"] is None, f"held={held_before} act={act}")
+    report("Player manually activates the collected power-up", act is True and held_before in ("energyBlast", "pulseMine", "plasmaShield", "voltSurge", "doubleStrike") and after["held"] is None, f"held={held_before} act={act}")
 
     # --- Earth Shockwave: once per race only
     sw1 = ev("window.__w.activateShockwave()")
@@ -93,16 +93,16 @@ with sync_playwright() as p:
     report("AI opponents use power-ups (situational brain fired)", ai["used"] >= 1, json.dumps(ai))
     page.screenshot(path=str(OUT / "upgrade-race2-ai.png"))
 
-    # --- assisted drift: hold DRIFT with neutral steering into a corner
+    # --- automatic drift: NO drift input at all; the kart drifts the corner itself
     seen = ev("""(() => { const w = window.__w; window.__harness.placePlayer(408, 0, 34);
-        let drifted = false, assisted = false;
+        let drifted = false, assisted = false, charged = false;
         for (let c = 0; c < 40; c++) {
-          window.__harness.step(6, () => ({ steer: 0, drift: true, brake: false }));
-          const h = w.getHud(); drifted = drifted || h.drifting; assisted = assisted || h.assistedDrift;
-          if (drifted && assisted) break;
+          window.__harness.step(6, () => ({ steer: 0, brake: false }));
+          const h = w.getHud(); drifted = drifted || h.drifting; assisted = assisted || h.assistedDrift; charged = charged || h.nitroMeter > 0.01;
+          if (drifted && assisted && charged) break;
         }
-        return { drifted, assisted, speed: Math.round(w.getHud().speedKph) }; })()""")
-    report("Hold-to-drift: assisted corner drift engages with neutral steering", seen["drifted"] and seen["assisted"], json.dumps(seen))
+        return { drifted, assisted, charged, speed: Math.round(w.getHud().speedKph) }; })()""")
+    report("Automatic drift: corner drift + meter charge engage with neutral steering", seen["drifted"] and seen["assisted"] and seen["charged"], json.dumps(seen))
     ev("window.__harness.drawNow()")
     page.screenshot(path=str(OUT / "upgrade-assisted-drift.png"))
 
@@ -131,7 +131,7 @@ with sync_playwright() as p:
     # drive the second lap the same way (teleport near the line again is just debug positioning)
     if mid["phase"] != "finished":
         ev("window.__harness.placePlayer(880, 0, 30)")
-        ev("for (let c = 0; c < 60; c++) { if (window.__w.getHud().phase === 'finished') break; window.__harness.step(30, () => window.__harness.autoInput()); }")
+        ev("for (let c = 0; c < 140; c++) { if (window.__w.getHud().phase === 'finished') break; window.__harness.step(30, () => window.__harness.autoInput()); }")  # full final lap by autopilot (budget generous post auto-drift)
     fin = ev("({phase: window.__w.getHud().phase, starts: window.__worldStarts})")
     ev("window.__harness.step(600, () => window.__harness.autoInput())")
     fin2 = ev("({phase: window.__w.getHud().phase, starts: window.__worldStarts})")

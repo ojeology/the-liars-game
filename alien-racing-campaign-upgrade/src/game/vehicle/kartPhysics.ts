@@ -5,8 +5,11 @@ import { POWERUP } from '../powerups/powerupTypes';
 export interface DriveInput {
   /** -1 = full left, 0 = centre, +1 = full right. */
   steer: number;
-  /** DRIFT button held. */
-  drift: boolean;
+  /**
+   * Automatic drift signal computed by the game from corner detection
+   * (there is no DRIFT button): true while a suitable corner is ahead.
+   */
+  autoDrift: boolean;
   /** BRAKE button held. */
   brake: boolean;
 }
@@ -74,8 +77,8 @@ export interface KartState {
   padBoostJustStarted: boolean;
   /** Impact speed of a barrier hit this frame (0 when no collision). */
   impactSpeed: number;
-  /** True while DRIFT is held (used for drift-visual and sound). */
-  driftHeld: boolean;
+  /** True while the automatic corner-drift signal is active (drift visuals/sound). */
+  autoDrift: boolean;
   /** Whether the kart is currently on the shoulder (slower surface). */
   onShoulder: boolean;
   /** BRAKE held this frame (drives the driver's braking lean). */
@@ -146,7 +149,7 @@ export function createKartState(): KartState {
     headBoostTarget: 0,
     padBoostJustStarted: false,
     impactSpeed: 0,
-    driftHeld: false,
+    autoDrift: false,
     onShoulder: false,
     braking: false,
     suspensionY: 0,
@@ -218,7 +221,7 @@ export class KartPhysics {
     s.lateralSpeed = 0;
     s.steer = 0;
     s.drifting = false;
-    s.driftHeld = false;
+    s.autoDrift = false;
     s.driftCharge = 0;
     s.driftTier = 0;
     s.driftTierUp = false;
@@ -344,6 +347,43 @@ export class KartPhysics {
     s.suspensionVel += 1.6;
   }
 
+  /**
+   * Blue Drift Charge Strip: banks meter charge directly (works before the
+   * corner drift itself starts; the tier then applies on drift/corner exit).
+   */
+  addStripCharge(amount: number): void {
+    const s = this.state;
+    if (s.nitroActive || s.nitroCooldown > 0) return;
+    const prevTier = s.driftTier;
+    s.driftCharge = Math.min(1, s.driftCharge + amount);
+    let tier: 0 | 1 | 2 | 3 = 0;
+    if (s.driftCharge >= S.drift_tier_3_threshold) tier = 3;
+    else if (s.driftCharge >= S.drift_tier_2_threshold) tier = 2;
+    else if (s.driftCharge >= S.drift_tier_1_threshold) tier = 1;
+    s.driftTier = tier;
+    if (tier > prevTier) s.driftTierUp = true;
+  }
+
+  /**
+   * Double Strike rocket hit (unshielded): a hard speed cut, steering wobble and
+   * a strong launch into the air with one barrel roll. Brief and recoverable -
+   * never permanently immobilises the kart.
+   */
+  applyRocketDisruption(seconds: number = POWERUP.double_strike_disrupt_seconds, speedKeep: number = POWERUP.double_strike_speed_keep): void {
+    const s = this.state;
+    s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
+    this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
+    s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, seconds);
+    s.mineDisruptDuration = Math.max(s.mineDisruptDuration, seconds);
+    this.disruptClock = 0;
+    s.suspensionVel += 2.2;
+    const g = 21, v0 = 10.5;
+    s.launchVel = v0;
+    s.launchTime = (2 * v0) / g;
+    s.launchSpinVel = (s.steer >= 0 ? 1 : -1) * ((Math.PI * 2) / s.launchTime);
+    if (s.launchOffset < 0.01) s.launchOffset = 0.02;
+  }
+
   /** Airborne getter (ramp jumps; mine launches are tracked separately). */
   get isAirborne(): boolean {
     return this.state.airborne;
@@ -430,15 +470,15 @@ export class KartPhysics {
     const steerRate = Math.abs(steerTarget) >= Math.abs(s.steer) ? S.steering_response : S.steering_release_response;
     s.steer += (steerTarget - s.steer) * (1 - Math.exp(-steerRate * dt));
 
-    const wasDriftHeld = s.driftHeld;
-    s.driftHeld = allowDriving && input.drift;
+    const wasAutoDrift = s.autoDrift;
+    s.autoDrift = allowDriving && input.autoDrift;
 
     // Drift state with hysteresis so the slide does not flicker at the thresholds.
     const wasDrifting = s.drifting;
     const steerNeeded = wasDrifting ? S.drift_minimum_steer * 0.5 : S.drift_minimum_steer;
     const speedNeeded = wasDrifting ? S.drift_minimum_speed * 0.8 : S.drift_minimum_speed;
     const isDriftingNow =
-      s.driftHeld && !s.airborne && Math.abs(s.steer) >= steerNeeded && s.forwardSpeed >= speedNeeded;
+      s.autoDrift && !s.airborne && Math.abs(s.steer) >= steerNeeded && s.forwardSpeed >= speedNeeded;
 
     // Mini-hop when first initiating drift
     if (!wasDrifting && isDriftingNow && s.forwardSpeed >= S.drift_minimum_speed) {
@@ -473,8 +513,13 @@ export class KartPhysics {
       }
     }
 
-    // Nitro meter: charges while drifting, calculates tiers
+    // Nitro meter: charges while drifting (and from Drift Charge Strips), calculates tiers
     const prevTier = s.driftTier;
+    if (!s.drifting && !s.nitroActive && s.driftCharge > 0) {
+      // Strip charge banked on a corner approach slowly eases away if no drift follows.
+      s.driftCharge = Math.max(0, s.driftCharge - 0.07 * dt);
+      if (s.driftCharge < S.drift_tier_1_threshold) s.driftTier = 0;
+    }
     if (s.drifting && !s.nitroActive && s.nitroCooldown <= 0) {
       s.driftCharge = Math.min(1, s.driftCharge + S.drift_charge_rate * dt);
       let newTier: 0 | 1 | 2 | 3 = 0;
@@ -490,8 +535,8 @@ export class KartPhysics {
       s.driftTier = 0;
     }
 
-    // Release drift to activate nitro boost based on tier reached
-    if (wasDriftHeld && !s.driftHeld && !s.nitroActive) {
+    // Corner-exit (automatic drift release) activates nitro based on the tier reached
+    if (wasAutoDrift && !s.autoDrift && !s.nitroActive) {
       if (s.driftCharge >= S.drift_boost_threshold && s.nitroCooldown <= 0) {
         let tier: 1 | 2 | 3 = 1;
         let duration: number = S.nitro_tier_1_duration;

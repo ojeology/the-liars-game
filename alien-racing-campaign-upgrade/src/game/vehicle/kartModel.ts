@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { KartState } from './kartPhysics';
-import type { DeployFrame } from '../characters/driverRig';
+import type { DeployFrame, WeaponFrame } from '../characters/driverRig';
 import { createDriverRig, DriverRig, DriverStyle } from '../characters/driverRig';
 import { makeBannerTexture, makeGlowDotTexture } from '../render/textures';
 
@@ -45,7 +45,7 @@ export interface KartModel {
   /** Flame meshes shown during nitro. */
   flames: THREE.Mesh[];
   /** Advance the visual animation for this frame. */
-  update(state: KartState, dt: number, time: number, result: RaceResult, headBoost?: number, deploy?: DeployFrame): void;
+  update(state: KartState, dt: number, time: number, result: RaceResult, headBoost?: number, deploy?: DeployFrame, weapon?: WeaponFrame): void;
   /** Lets the driver react to a collision (strength ~ impact speed). */
   reactImpact(strength: number): void;
   dispose(): void;
@@ -399,7 +399,7 @@ export function createKartModel(options: KartOptions): KartModel {
     rearTireLeft: new THREE.Vector3(-1.0, 0.02, -1.0),
     rearTireRight: new THREE.Vector3(1.0, 0.02, -1.0),
     flames,
-    update(state, dt, time, result, headBoost, deploy) {
+    update(state, dt, time, result, headBoost, deploy, weapon) {
       // Front wheels steer visually; they droop slightly while airborne off a ramp.
       const steerAngle = -state.steer * WHEEL_STEER_MAX;
       for (const p of frontPivots) {
@@ -437,6 +437,7 @@ export function createKartModel(options: KartOptions): KartModel {
         dt,
         time,
         deploy,
+        weapon,
       );
 
       // Reactor pulse and nitro flames

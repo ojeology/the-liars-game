@@ -45,6 +45,58 @@ export interface DeployFrame {
   roadWorldY: number;
   /** Plant point in sequence progress (mine leaves his hand at this moment). */
   plantAt: number;
+  /** Per-vehicle exit geometry (defaults preserve the Robot Champion kart show). */
+  geo?: DeployGeometry;
+}
+
+/**
+ * Where the driver exits, floats/climbs down, plants and returns, in the vehicle
+ * body frame (+Z nose, -Z behind; X mirrored by the deploy side). Matched to each
+ * vehicle category so nobody teleports: karts jump out, the monster-truck driver
+ * climbs down, the bike rider dismounts, the hover pilot lowers out of the hover
+ * and the truck driver leaps from the high cab.
+ */
+export interface DeployGeometry {
+  hopX: number;
+  hopZ: number;
+  /** Hip height above the road at the plant spot. */
+  hopDY: number;
+  plantX: number;
+  plantZ: number;
+  plantDY: number;
+  arcOut: number;
+  arcBack: number;
+}
+
+export const DEPLOY_GEOMETRIES: Record<string, DeployGeometry> = {
+  kart: { hopX: 1.65, hopZ: -3.85, hopDY: 0.64, plantX: 1.55, plantZ: -4.25, plantDY: 0.16, arcOut: 1.65, arcBack: 1.55 },
+  boss: { hopX: 1.65, hopZ: -3.85, hopDY: 0.64, plantX: 1.55, plantZ: -4.25, plantDY: 0.16, arcOut: 1.65, arcBack: 1.55 },
+  speedster: { hopX: 1.5, hopZ: -3.3, hopDY: 0.5, plantX: 1.4, plantZ: -3.9, plantDY: 0.14, arcOut: 1.3, arcBack: 1.2 },
+  monster: { hopX: 2.15, hopZ: -2.3, hopDY: 0.75, plantX: 2.05, plantZ: -3.1, plantDY: 0.16, arcOut: 0.9, arcBack: 0.85 },
+  bike: { hopX: 1.35, hopZ: -1.9, hopDY: 0.55, plantX: 1.25, plantZ: -2.7, plantDY: 0.15, arcOut: 1.15, arcBack: 1.05 },
+  truck: { hopX: 1.95, hopZ: -0.7, hopDY: 0.85, plantX: 1.85, plantZ: -1.8, plantDY: 0.16, arcOut: 0.95, arcBack: 0.85 },
+  hover: { hopX: 1.8, hopZ: -2.7, hopDY: 0.55, plantX: 1.7, plantZ: -3.5, plantDY: 0.28, arcOut: 0.55, arcBack: 0.5 },
+  trike: { hopX: 1.55, hopZ: -3.1, hopDY: 0.55, plantX: 1.45, plantZ: -3.8, plantDY: 0.15, arcOut: 1.35, arcBack: 1.25 },
+};
+
+export function deployGeometryFor(kind: string): DeployGeometry {
+  return DEPLOY_GEOMETRIES[kind] ?? DEPLOY_GEOMETRIES.kart;
+}
+
+/** Double Strike weapon pose: character rises with the weapon out, aiming at `aimYaw`. */
+export interface WeaponFrame {
+  /** Sequence progress 0..1. */
+  p: number;
+  /** Aim direction relative to the vehicle nose (radians; + towards local +X). */
+  aimYaw: number;
+  /** 0..1 recoil spike in the moments after each shot. */
+  recoil?: number;
+}
+
+/** One frame of character action (mine deployment and/or weapon pose). */
+export interface RigAction {
+  deploy?: DeployFrame;
+  weapon?: WeaponFrame;
 }
 
 export interface DriverRig {
@@ -55,7 +107,7 @@ export interface DriverRig {
   readonly hipFromSeat: number;
   /** Jolts the driver on collisions. strength is roughly the impact speed. */
   reactImpact(strength: number): void;
-  update(pose: DriverPose, dt: number, time: number, deploy?: DeployFrame): void;
+  update(pose: DriverPose, dt: number, time: number, deploy?: DeployFrame, weapon?: WeaponFrame): void;
   dispose(): void;
 }
 
@@ -116,13 +168,15 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
     const groundP = frame.worldToLocal(tmpB.set(kroot.x, d.roadWorldY, kroot.z));
     const roadY = groundP.y;
 
-    const hpX = side * 1.65, hpY = roadY + 0.64, hpZ = -3.85;
+    const geo = d.geo;
+    const hpX = side * (geo ? geo.hopX : 1.65), hpY = roadY + (geo ? geo.hopDY : 0.64), hpZ = geo ? geo.hopZ : -3.85;
+    const arcOut = geo ? geo.arcOut : 1.65, arcBack = geo ? geo.arcBack : 1.55;
     hLocal.set(anchors.seat.x, anchors.seat.y, anchors.seat.z);
     if (p <= plantP) {
       const u = smooth(p / plantP);
       hLocal.set(
         anchors.seat.x + (hpX - anchors.seat.x) * u,
-        anchors.seat.y + (hpY - anchors.seat.y) * u + Math.sin((p / plantP) * Math.PI) * 1.65,
+        anchors.seat.y + (hpY - anchors.seat.y) * u + Math.sin((p / plantP) * Math.PI) * arcOut,
         anchors.seat.z + (hpZ - anchors.seat.z) * u,
       );
     } else if (p <= holdEnd) {
@@ -133,7 +187,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       const e = smooth(u);
       hLocal.set(
         hpX + (anchors.seat.x - hpX) * e,
-        hpY + (anchors.seat.y - hpY) * e + Math.sin(u * Math.PI) * 1.55,
+        hpY + (anchors.seat.y - hpY) * e + Math.sin(u * Math.PI) * arcBack,
         hpZ + (anchors.seat.z - hpZ) * e,
       );
     }
@@ -171,7 +225,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       const wheelLocal = frame.worldToLocal(anchors.wheel.localToWorld(new THREE.Vector3(armSide * WHEEL_RADIUS, 0.03, 0)));
       const hand = new THREE.Vector3();
       if (armSide === -1) {
-        const plantSpot = new THREE.Vector3(side * 1.55, roadY + 0.16, -4.25);
+        const plantSpot = new THREE.Vector3(side * (geo ? geo.plantX : 1.55), roadY + (geo ? geo.plantDY : 0.16), geo ? geo.plantZ : -4.25);
         if (p < plantP) {
           const carrySpot = new THREE.Vector3(hLocal.x - side * 0.3, hLocal.y + 0.25, hLocal.z + 0.35);
           const startMix = smooth(p / 0.16);
@@ -204,7 +258,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
     reactImpact(strength) {
       sm.impact = Math.min(1, Math.max(sm.impact, strength / 9));
     },
-    update(pose, dt, time, deploy) {
+    update(pose, dt, time, deploy, weapon) {
       const k = (rate: number) => 1 - Math.exp(-rate * dt);
       const steer = THREE.MathUtils.clamp(pose.steer, -1, 1);
 
@@ -215,6 +269,11 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
         return;
       }
       hipFromSeatValue = 0;
+      // Double Strike weapon blend: rises in, holds the aim, settles back down.
+      const wp = weapon && weapon.p >= 0 && weapon.p <= 1 ? weapon : null;
+      const wBlend = wp ? Math.min(1, Math.max(0, Math.min(smooth(wp.p / 0.16), 1 - smooth((wp.p - 0.8) / 0.16)))) : 0;
+      const aimYaw = wp ? wp.aimYaw || 0 : 0;
+      const recoil = wp ? Math.max(0, Math.min(1, wp.recoil || 0)) : 0;
 
       sm.brake += (pose.braking - sm.brake) * k(6);
       sm.boost += (pose.boosting - sm.boost) * k(4);
@@ -233,12 +292,14 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       c.reset();
       hips.position.copy(hipRest);
       hips.position.y += buzz * 0.6 + sm.victory * Math.abs(Math.sin(time * 7)) * 0.05;
+      hips.position.y += wBlend * 0.52; // standing tall in the vehicle, weapon out
+      hips.position.z -= recoil * 0.07;
       hips.rotation.set(-0.1, 0, 0);
-      c.bone('Abdomen').rotation.set(0.1 + sm.pitch * 0.4 + buzz, sm.yaw * 0.4, sm.lean * 0.4);
-      c.bone('Torso').rotation.set(0.08 + sm.pitch * 0.35 + breath, sm.yaw * 0.3, sm.lean * 0.35);
-      c.bone('Chest').rotation.set(0.05 + sm.pitch * 0.25 - breath, sm.yaw * 0.3, sm.lean * 0.25);
-      c.bone('Neck').rotation.set(sm.headPitch * 0.3 - 0.06, sm.headYaw * 0.35, -sm.lean * 0.3);
-      c.bone('Head').rotation.set(sm.headPitch * 0.7 - 0.04 + buzz, sm.headYaw * 0.65, -sm.lean * 0.45 + sm.victory * Math.sin(time * 5) * 0.1);
+      c.bone('Abdomen').rotation.set(0.1 + sm.pitch * 0.4 + buzz - 0.1 * wBlend, sm.yaw * 0.4 + aimYaw * 0.5 * wBlend, sm.lean * 0.4);
+      c.bone('Torso').rotation.set(0.08 + sm.pitch * 0.35 + breath - 0.08 * wBlend, sm.yaw * 0.3 + aimYaw * 0.42 * wBlend, sm.lean * 0.35);
+      c.bone('Chest').rotation.set(0.05 + sm.pitch * 0.25 - breath - 0.06 * wBlend, sm.yaw * 0.3 + aimYaw * 0.34 * wBlend, sm.lean * 0.25);
+      c.bone('Neck').rotation.set(sm.headPitch * 0.3 - 0.06 - 0.08 * wBlend, sm.headYaw * 0.35 + aimYaw * 0.4 * wBlend, -sm.lean * 0.3);
+      c.bone('Head').rotation.set(sm.headPitch * 0.7 - 0.04 + buzz - 0.1 * wBlend, sm.headYaw * 0.65 + aimYaw * 0.5 * wBlend, -sm.lean * 0.45 + sm.victory * Math.sin(time * 5) * 0.1);
       anchors.kartRoot.updateMatrixWorld(true);
       anchors.frame.getWorldQuaternion(q);
 
@@ -248,6 +309,10 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
         target.copy(legSide > 0 ? anchors.pedalBrake : anchors.pedalAccel);
         target.z += legSide > 0 ? sm.brake * 0.07 : (1 - sm.brake) * 0.03;
         target.y += 0.09;
+        if (wBlend > 0.001) {
+          tmpB.set(legSide * 0.42, 0.62, 0.55).lerp(target, 1 - wBlend);
+          target.copy(tmpB);
+        }
         anchors.frame.localToWorld(target);
         anchors.frame.localToWorld(pole.set(legSide * 0.55, 2.2, 0.9));
         reach(c.bone(`UpperLeg.${K}`), c.bone(`LowerLeg.${K}`), c.bone(`Foot.${K}`), target, pole);
@@ -267,9 +332,19 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
           pole.set(armSide * 0.46, 2.05 + pump, 0.12);
           target.lerp(anchors.frame.localToWorld(pole), free);
         }
+        if (wBlend > 0.001) {
+          const reachAmt = armSide < 0 ? 1.12 : 0.78;
+          tmpB.set(
+            anchors.seat.x + Math.sin(aimYaw) * reachAmt + (armSide > 0 ? -0.18 : 0.16),
+            anchors.seat.y + 0.64 + (armSide > 0 ? -0.14 : 0.02) - recoil * 0.04,
+            anchors.seat.z + Math.cos(aimYaw) * reachAmt - recoil * 0.12,
+          );
+          anchors.frame.localToWorld(tmpB);
+          target.lerp(tmpB, Math.min(1, wBlend));
+        }
         anchors.frame.localToWorld(pole.set(armSide * 1.0, 0.75 + free * 0.5, -0.15));
         reach(c.bone(`UpperArm.${K}`), c.bone(`LowerArm.${K}`), c.bone(`Hand.${K}`), target, pole);
-        if (free < 0.98) {
+        if (free < 0.98 && wBlend < 0.5) {
           const hand = c.bone(`Hand.${K}`);
           const loose = hand.quaternion.clone();
           setWorldQuaternion(hand, new THREE.Quaternion().copy(qw).multiply(grip[armSide > 0 ? 0 : 1]));
@@ -284,7 +359,7 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       sm.mouth += (shout - sm.mouth) * k(12);
       c.face({
         blink: Math.max(blink > 0 ? Math.sin((1 - blink / 0.16) * Math.PI) : 0, sm.defeat * 0.35, sm.impact * 0.5),
-        lookX: -steer * 0.8,
+        lookX: -steer * 0.8 + aimYaw * 0.6 * wBlend,
         lookY: -sm.defeat * 0.7,
         mouth: sm.mouth * (sm.victory > 0.5 ? 0.8 + Math.sin(time * 9) * 0.15 : 1),
         smile: 1 - sm.defeat * 2 - sm.impact * 1.5,

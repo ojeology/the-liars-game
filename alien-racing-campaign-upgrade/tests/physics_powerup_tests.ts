@@ -21,20 +21,20 @@ const surf = { lateral: 0, rightX: 1, rightZ: 0, onShoulder: false };
 // Volt Surge: never runs unless explicitly triggered.
 const p = new KartPhysics();
 p.reset(0, 0, 0, 0.4);
-for (let i = 0; i < 300; i++) p.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+for (let i = 0; i < 300; i++) p.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
 const normalTop = p.state.forwardSpeed;
 ok(!p.state.voltSurgeActive && normalTop < 56, `Without activation there is no Volt Surge (cruise ${normalTop.toFixed(1)} u/s)`);
 
 // Volt Surge top speed & duration & smooth ending.
 p.triggerVoltSurge(POWERUP.volt_duration, POWERUP.volt_surge_speed);
 let peak = 0;
-for (let i = 0; i < POWERUP.volt_duration * 60 - 4; i++) { p.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true); peak = Math.max(peak, p.state.forwardSpeed); }
+for (let i = 0; i < POWERUP.volt_duration * 60 - 4; i++) { p.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true); peak = Math.max(peak, p.state.forwardSpeed); }
 ok(p.state.voltSurgeActive && peak > normalTop + 6 && peak <= POWERUP.volt_surge_speed + 1.5, `Volt Surge gives a noticeable, bounded speed burst (${peak.toFixed(1)} vs normal ${normalTop.toFixed(1)} u/s)`);
 
 let maxDropStep = 0, prev = p.state.forwardSpeed;
 const endValues: number[] = [];
 for (let i = 0; i < 60; i++) {
-  p.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  p.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
   maxDropStep = Math.max(maxDropStep, prev - p.state.forwardSpeed);
   prev = p.state.forwardSpeed;
   if (i % 20 === 0) endValues.push(p.state.forwardSpeed);
@@ -43,29 +43,29 @@ ok(!p.state.voltSurgeActive && maxDropStep < 1.5, 'Volt Surge ends smoothly with
 
 // Volt Surge keeps normal steering behaviour (cannot be uncontrollable).
 p.reset(0, 0, 0, 0.4);
-for (let i = 0; i < 200; i++) p.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+for (let i = 0; i < 200; i++) p.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
 const a1 = p.state.heading;
-for (let i = 0; i < 60; i++) p.step(1 / 60, { steer: 0.6, drift: false, brake: false }, surf, true);
+for (let i = 0; i < 60; i++) p.step(1 / 60, { steer: 0.6, autoDrift: false, brake: false }, surf, true);
 const turnWithoutVolt = Math.abs(p.state.heading - a1);
 p.reset(0, 0, 0, 0.4);
-for (let i = 0; i < 200; i++) p.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+for (let i = 0; i < 200; i++) p.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
 p.triggerVoltSurge(3);
 const a2 = p.state.heading;
-for (let i = 0; i < 60; i++) p.step(1 / 60, { steer: 0.6, drift: false, brake: false }, surf, true);
+for (let i = 0; i < 60; i++) p.step(1 / 60, { steer: 0.6, autoDrift: false, brake: false }, surf, true);
 const turnWithVolt = Math.abs(p.state.heading - a2);
 ok(turnWithVolt >= turnWithoutVolt - 0.12 && turnWithVolt < S.max_yaw_rate * 1.1, 'Steering stays normal during Volt Surge', `${turnWithoutVolt.toFixed(2)} vs ${turnWithVolt.toFixed(2)} rad/s`);
 
 // Mine disruption: never airborne, never immobilised, recovers after ~1.8s.
 const d = new KartPhysics();
 d.reset(0, 0, 0, 0.4);
-for (let i = 0; i < 200; i++) d.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+for (let i = 0; i < 200; i++) d.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
 const beforeMine = d.state.forwardSpeed;
 d.applyMineDisruption(POWERUP.mine_disrupt_seconds, POWERUP.mine_speed_keep);
 ok(d.state.forwardSpeed < beforeMine * 0.6, 'Pulse Mine hit cuts speed sharply at impact', `${beforeMine.toFixed(0)} -> ${d.state.forwardSpeed.toFixed(0)}`);
 let minY = 999, maxHeightDelta = 0, minSpeed = 999;
 const startY = d.state.y;
 for (let i = 0; i < POWERUP.mine_disrupt_seconds * 60; i++) {
-  d.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  d.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
   minSpeed = Math.min(minSpeed, d.state.forwardSpeed);
   maxHeightDelta = Math.max(maxHeightDelta, Math.abs(d.state.hopOffset));
 }
@@ -75,11 +75,11 @@ ok(minSpeed > 5, 'Kart keeps rolling and never becomes permanently immobilised',
 {
   const b = new KartPhysics();
   b.reset(0, 0, 0, 0.4);
-  for (let i = 0; i < 180; i++) b.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  for (let i = 0; i < 180; i++) b.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
   b.applyMineDisruption();
   let peakLaunch = 0, peakSpin = 0, minSpd = 999, landedAt = -1;
   for (let i = 0; i < 120; i++) {
-    b.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+    b.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
     peakLaunch = Math.max(peakLaunch, b.state.launchOffset);
     peakSpin = Math.max(peakSpin, Math.abs(b.state.launchSpin));
     minSpd = Math.min(minSpd, b.state.forwardSpeed);
@@ -91,7 +91,7 @@ ok(minSpeed > 5, 'Kart keeps rolling and never becomes permanently immobilised',
   ok(maxHeightDelta < 0.01, 'The blast uses its own launch channel (no conflict with the drift hop)');
 }
 
-d.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+d.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
 ok(d.state.mineDisruptRemaining === 0, 'Mine disruption ends after ~1.8 seconds');
 
 // Race countdown: 3 -> 2 -> cheat (Volt Surge before GO) -> GO.

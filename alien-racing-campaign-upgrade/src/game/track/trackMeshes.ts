@@ -3,6 +3,7 @@ import { TrackData } from './trackData';
 import { PALETTE, colorOf } from '../render/palette';
 import { makeCheckerTexture, makeBoostPadTexture, makeCanvasTexture } from '../render/textures';
 import { BOOST_PAD_SAMPLES, CHEVRON_CORNER_SAMPLES } from '../config/raceSettings';
+import { DRIFT_STRIP_SPECS } from '../racing/driftStrips';
 
 type Vec3 = [number, number, number];
 type PointFn = (i: number) => Vec3;
@@ -354,6 +355,80 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
     group.add(beam);
   }
 
+  // Blue Drift Charge Strips: glowing chevron ribbons across the racing line on
+  // corner approaches. Driving over one charges the drift meter; the texture
+  // scrolls towards the corner so the energy visibly flows in.
+  const stripTex = makeCanvasTexture(128, 128, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    c.fillStyle = 'rgba(8,60,140,0.55)';
+    c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#59f3ff';
+    c.lineWidth = 13;
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    c.shadowColor = '#2de2e6';
+    c.shadowBlur = 12;
+    for (const yOff of [30, 86]) {
+      c.beginPath();
+      c.moveTo(22, yOff - 20);
+      c.lineTo(w / 2, yOff + 14);
+      c.lineTo(w - 22, yOff - 20);
+      c.stroke();
+      c.beginPath();
+      c.moveTo(22, yOff + 6);
+      c.lineTo(w / 2, yOff + 40);
+      c.lineTo(w - 22, yOff + 6);
+      c.stroke();
+    }
+  });
+  stripTex.wrapS = stripTex.wrapT = THREE.RepeatWrapping;
+  const stripMat = new THREE.MeshBasicMaterial({ map: stripTex, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false });
+  const stripEdgeMat = new THREE.MeshBasicMaterial({ color: 0x2de2e6, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false });
+  const stripHalf = road * 0.82;
+  for (const spec of DRIFT_STRIP_SPECS) {
+    const rows = spec.lengthSamples + 1;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (let k = 0; k < rows; k++) {
+      const i = (spec.startSample + k) % track.count;
+      const pt = track.points[i];
+      for (const off of [-stripHalf, stripHalf]) {
+        pos.push(pt.x + track.rightX[i] * off, pt.y + 0.055, pt.z + track.rightZ[i] * off);
+      }
+      uv.push(0, k * 0.55, 1, k * 0.55);
+      if (k > 0) {
+        const a = (k - 1) * 2;
+        idx.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const ribbon = new THREE.Mesh(geo, stripMat);
+    ribbon.name = `drift-strip-${spec.id}`;
+    group.add(ribbon);
+    // Bright edge rails so the strip reads from chase-camera height.
+    for (const edgeOff of [-stripHalf - 0.18, stripHalf + 0.18]) {
+      const epos: number[] = [], eidx: number[] = [];
+      for (let k = 0; k < rows; k++) {
+        const i = (spec.startSample + k) % track.count;
+        const pt = track.points[i];
+        epos.push(pt.x + track.rightX[i] * (edgeOff - 0.16), pt.y + 0.06, pt.z + track.rightZ[i] * (edgeOff - 0.16));
+        epos.push(pt.x + track.rightX[i] * (edgeOff + 0.16), pt.y + 0.06, pt.z + track.rightZ[i] * (edgeOff + 0.16));
+        if (k > 0) {
+          const a = (k - 1) * 2;
+          eidx.push(a, a + 2, a + 1, a + 2, a + 3, a + 1);
+        }
+      }
+      const egeo = new THREE.BufferGeometry();
+      egeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(epos), 3));
+      egeo.setIndex(eidx);
+      egeo.computeVertexNormals();
+      group.add(new THREE.Mesh(egeo, stripEdgeMat));
+    }
+  }
+
   return {
     group,
     boostPads,
@@ -361,6 +436,10 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
       // The corner boards blink softly, like race-control panels.
       boardMat.color.setScalar(0.86 + Math.sin(time * 5) * 0.14);
       lipMat.color.setHex(0xff9a2e).multiplyScalar(0.85 + Math.sin(time * 6) * 0.15);
+      // Drift strips pulse and flow energy towards the corner.
+      stripMat.opacity = 0.82 + Math.sin(time * 3.4) * 0.14;
+      stripEdgeMat.opacity = 0.75 + Math.sin(time * 3.4 + 0.7) * 0.2;
+      stripTex.offset.y = -(time * 0.55) % 1;
     },
   };
 }

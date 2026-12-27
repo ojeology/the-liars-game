@@ -75,6 +75,21 @@ export class RivalRacer {
   voltRemaining = 0;
   /** Seconds until this racer may activate another power-up (AI fairness cooldown). */
   aiCooldown = 0;
+  /** Double Strike sequence progress in seconds (-1 idle); weapon is up while running. */
+  strikeElapsed = -1;
+  /** Racer id this racer's Double Strike is locked onto ('' when idle). */
+  strikeTargetId = '';
+  /** Shots fired so far in the current Double Strike sequence. */
+  strikeShotsFired = 0;
+  /** One-frame flag: 1 or 2 when a rocket leaves the weapon this update, else 0. */
+  justFiredShot = 0;
+  /** Set by GameWorld each frame: this racer is over a Blue Drift Charge Strip. */
+  onDriftStrip = false;
+  /** Drift-strip meter charge banked by this racer (0..1). */
+  stripCharge = 0;
+  /** Seconds of strip-charge boost remaining. */
+  stripBoostRemaining = 0;
+  private stripWasOn = false;
   /** Ramp-jump vertical offset above the surface (world units). */
   jumpOffset = 0;
   private jumpVel = 0;
@@ -135,6 +150,14 @@ export class RivalRacer {
     this.shieldRemaining = 0;
     this.voltRemaining = 0;
     this.aiCooldown = 0;
+    this.strikeElapsed = -1;
+    this.strikeTargetId = '';
+    this.strikeShotsFired = 0;
+    this.justFiredShot = 0;
+    this.onDriftStrip = false;
+    this.stripCharge = 0;
+    this.stripBoostRemaining = 0;
+    this.stripWasOn = false;
     this.jumpOffset = 0;
     this.jumpVel = 0;
     this.prevSlope = 0;
@@ -193,6 +216,48 @@ export class RivalRacer {
     this.shieldRemaining = duration;
   }
 
+  /**
+   * Starts this racer's Double Strike weapon sequence locked onto `targetId`.
+   * The vehicle auto-drives at a capped speed (slowing for ramps) while the
+   * character raises the weapon and fires two rockets. Returns false if busy.
+   */
+  startDoubleStrike(targetId: string): boolean {
+    if (this.strikeElapsed >= 0 || this.isDeployingMine || !targetId) return false;
+    this.strikeElapsed = 0;
+    this.strikeTargetId = targetId;
+    this.strikeShotsFired = 0;
+    this.justFiredShot = 0;
+    return true;
+  }
+
+  /** True while the Double Strike weapon sequence is running. */
+  get isStriking(): boolean {
+    return this.strikeElapsed >= 0;
+  }
+
+  /** 0..1 Double Strike sequence progress (1 when idle). */
+  get strikeProgress(): number {
+    return this.strikeElapsed >= 0 ? Math.min(1, this.strikeElapsed / POWERUP.double_strike_seconds) : 1;
+  }
+
+  /** Double Strike rocket hit: big speed cut, brief spin and a strong upward launch. */
+  applyRocketHit(): void {
+    this.speed *= POWERUP.double_strike_speed_keep;
+    this.spin = Math.max(this.spin, POWERUP.double_strike_disrupt_seconds);
+    this.jumpVel = 10;
+    this.jumpOffset = Math.max(this.jumpOffset, 0.15);
+  }
+
+  /** Samples until the next jump ramp starts (Infinity when none is near). */
+  private rampAheadSamples(): number {
+    let best = Infinity;
+    for (const ramp of this.track.ramps) {
+      const ahead = wrapIndex(ramp.startSample - this.index, this.track.count);
+      if (ahead < best) best = ahead;
+    }
+    return best;
+  }
+
   /** Fires a collected Volt Surge: a bounded speed boost above his normal top speed. */
   triggerAiVolt(duration: number = POWERUP.volt_duration): void {
     this.voltRemaining = duration;
@@ -232,6 +297,7 @@ export class RivalRacer {
     const n = this.track.count, i = this.index, step = this.track.spacing;
     this.justCrashed = false;
     this.justPlantedMine = false;
+    this.justFiredShot = 0;
 
     // Advance the 1-second mine deployment state machine.
     if (this.mineDeployT >= 0) {
@@ -247,6 +313,33 @@ export class RivalRacer {
         this.deploysCompleted += 1;
       }
     }
+    // Advance the Double Strike weapon sequence (two shots at fixed times).
+    if (this.strikeElapsed >= 0) {
+      this.strikeElapsed += dt;
+      if (this.strikeShotsFired === 0 && this.strikeElapsed >= POWERUP.double_strike_shot_1) {
+        this.strikeShotsFired = 1;
+        this.justFiredShot = 1;
+      } else if (this.strikeShotsFired === 1 && this.strikeElapsed >= POWERUP.double_strike_shot_2) {
+        this.strikeShotsFired = 2;
+        this.justFiredShot = 2;
+      }
+      if (this.strikeElapsed >= POWERUP.double_strike_seconds) {
+        this.strikeElapsed = -1;
+        this.strikeTargetId = '';
+        this.strikeShotsFired = 0;
+      }
+    }
+    // Drift Charge Strip: bank charge while on a strip, convert to a boost on exit.
+    if (active && this.onDriftStrip) {
+      this.stripCharge = Math.min(1, this.stripCharge + 0.8 * dt);
+      this.stripWasOn = true;
+    } else if (this.stripWasOn) {
+      this.stripWasOn = false;
+      const tier = this.stripCharge >= 0.94 ? 3 : this.stripCharge >= 0.62 ? 2 : this.stripCharge >= 0.28 ? 1 : 0;
+      if (tier > 0) this.stripBoostRemaining = Math.max(this.stripBoostRemaining, [0, 0.8, 1.3, 1.9][tier]);
+      this.stripCharge = 0;
+    }
+    if (this.stripBoostRemaining > 0) this.stripBoostRemaining = Math.max(0, this.stripBoostRemaining - dt);
     if (this.cheatRemaining > 0) this.cheatRemaining = Math.max(0, this.cheatRemaining - dt);
     if (this.voltVisualRemaining > 0) this.voltVisualRemaining = Math.max(0, this.voltVisualRemaining - dt);
     if (this.shieldRemaining > 0) this.shieldRemaining = Math.max(0, this.shieldRemaining - dt);
@@ -319,8 +412,16 @@ export class RivalRacer {
     let limit = active ? this.corner[i] * speedMultiplier * (1 - ease * (1 - this.easeStrength)) : 0;
     // Keep believable forward movement while he is planting a mine behind him.
     if (this.isDeployingMine && active) limit = Math.min(this.corner[i], 26);
+    // Double Strike auto-drive: capped cruise, and crawl over ramps instead of launching.
+    if (this.isStriking && active) limit = Math.min(limit, POWERUP.double_strike_auto_speed);
+    if ((this.isStriking || this.isDeployingMine) && active && this.rampAheadSamples() < 30) limit = Math.min(limit, 17);
+
     if (this.cheatRemaining > 0) {
       limit = R.cheat_speed; // Volt Surge during the countdown!
+    }
+    if (this.stripBoostRemaining > 0 && active) {
+      // Drift-strip charge converts to a fair, bounded boost (same family as Volt Surge).
+      limit = Math.max(limit, Math.min(this.topSpeed * 1.22, this.corner[i] * 1.12 + 5));
     }
     if (this.voltRemaining > 0 && active) {
       // Collected Volt Surge: bounded boost, still respectful of corner safety.

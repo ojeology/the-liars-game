@@ -6,9 +6,10 @@ const SLOT_BORDERS: Record<PlayerPowerUp, string> = {
   pulseMine: '#ff4054',
   plasmaShield: '#4cecff',
   voltSurge: '#d7ff38',
+  doubleStrike: '#ff7a1f',
 };
 
-/** Vector icons for the four beginner power-ups (original drawings). */
+/** Vector icons for the five beginner power-ups (original drawings). */
 export function PowerUpIcon({ kind, size = 44 }: { kind: PlayerPowerUp; size?: number }) {
   if (kind === 'plasmaShield') {
     return (
@@ -31,6 +32,18 @@ export function PowerUpIcon({ kind, size = 44 }: { kind: PlayerPowerUp; size?: n
         <circle cx="24" cy="24" r="10" fill="#ffb36b" stroke="#ff8a1f" strokeWidth="2.5" />
         <circle cx="24" cy="24" r="4.5" fill="#fff1c9" />
         <path d="M24 3v8M24 37v8M3 24h8M37 24h8M9 9l6 6M33 33l6 6M39 9l-6 6M15 33l-6 6" stroke="#ffa02e" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'doubleStrike') {
+    return (
+      <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+        <path d="M8 34 L30 12" stroke="#8f97ad" strokeWidth="7" strokeLinecap="round" />
+        <path d="M30 12 L40 6 L38 16 Z" fill="#ff7a1f" stroke="#ffd23f" strokeWidth="1.6" />
+        <path d="M10 16 l4 4 M16 10 l4 4 M6 26 l5 2" stroke="#ffd23f" strokeWidth="2.4" strokeLinecap="round" />
+        <circle cx="36" cy="32" r="5" fill="#ffb36b" stroke="#ff7a1f" strokeWidth="2" />
+        <path d="M40 36 l5 5 M31 37 l-3 5" stroke="#ff7a1f" strokeWidth="2.4" strokeLinecap="round" />
+        <path d="M14 38 h10 M19 33 v7" stroke="#8f97ad" strokeWidth="3" strokeLinecap="round" />
       </svg>
     );
   }
@@ -88,8 +101,16 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
   const held = hud.heldPowerUp;
   const canUse = Boolean(held) && hud.phase === 'racing' && !hud.paused;
 
-  // Show the currently running effect if nothing is stored right now.
-  const effectName = hud.shieldActive ? 'Shield' : hud.voltSurgeActive ? 'Volt Surge' : null;
+  // Show the currently running effect / sequence if nothing is stored right now.
+  const effectName = hud.doubleStrikeActive
+    ? 'Double Strike!'
+    : hud.deployingMine
+      ? 'Planting mine…'
+      : hud.shieldActive
+        ? 'Shield'
+        : hud.voltSurgeActive
+          ? 'Volt Surge'
+          : null;
   const effectLeft = hud.shieldActive ? hud.shieldRemaining : hud.voltSurgeActive ? hud.voltSurgeRemaining : 0;
   const effectMax = hud.shieldActive ? hud.shieldDuration : hud.voltSurgeDuration;
 
@@ -111,7 +132,15 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
         {held ? (
           <PowerUpIcon kind={held} size={42} />
         ) : effectName ? (
-          hud.shieldActive ? <PowerUpIcon kind="plasmaShield" size={42} /> : <PowerUpIcon kind="voltSurge" size={42} />
+          hud.doubleStrikeActive ? (
+            <PowerUpIcon kind="doubleStrike" size={42} />
+          ) : hud.deployingMine ? (
+            <PowerUpIcon kind="pulseMine" size={42} />
+          ) : hud.shieldActive ? (
+            <PowerUpIcon kind="plasmaShield" size={42} />
+          ) : (
+            <PowerUpIcon kind="voltSurge" size={42} />
+          )
         ) : (
           <span className="slot-gate-dot" />
         )}
@@ -122,7 +151,7 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
               ? 'TAP TO USE'
               : effectName
                 ? `${effectLeft.toFixed(1)}s`
-                : hud.beginnerUnlocked ? '4 beginner powers' : 'from green gates'}
+                : hud.beginnerUnlocked ? '5 beginner powers' : 'from green gates'}
           </small>
         </span>
         {effectName && !held && (

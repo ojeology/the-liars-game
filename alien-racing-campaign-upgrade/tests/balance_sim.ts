@@ -156,7 +156,7 @@ export function simulateRace(skill: Skill, raceSeed = 7) {
       while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI;
       const drift = skill.drift && Math.abs(turn) > 0.55;
       const b = projectToTrack(track, st.x, st.z, idx);
-      p.step(dt, { steer, drift, brake: false }, { lateral: b.lateral, rightX: track.rightX[b.index], rightZ: track.rightZ[b.index], onShoulder: Math.abs(b.lateral) > track.roadHalfWidth }, racing);
+      p.step(dt, { steer, autoDrift: drift, brake: false }, { lateral: b.lateral, rightX: track.rightX[b.index], rightZ: track.rightZ[b.index], onShoulder: Math.abs(b.lateral) > track.roadHalfWidth }, racing);
       if (!racing) { st.forwardSpeed = 0; st.vx = 0; st.vz = 0; }
       const a = projectToTrack(track, st.x, st.z, b.index);
       p.constrainToBarrier(a.lateral, track.rightX[a.index], track.rightZ[a.index], track.wallHalfWidth - V.collision_half_width);

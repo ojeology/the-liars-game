@@ -7,7 +7,8 @@ import { BEGINNER_POWER_UPS, PlayerPowerUp, POWERUP } from './powerupTypes';
  * GREEN gates award one random ordinary power-up from the active beginner pool and can be
  * used by the human hero AND the AI racers under exactly the same rules (one held item,
  * manual activation, shared gate cooldown). RED gates (alien attack technology) sit along
- * the outer edge and never award the human player anything.
+ * the outer edge; during the beta Marcus may collect a Pulse Mine from them into the
+ * ordinary slot so he can test the physical bomb deployment himself.
  */
 export interface GateSpec {
   id: string;
@@ -26,7 +27,7 @@ export const GATE_SPECS: readonly GateSpec[] = [
   { id: 'green-3', category: 'green', sample: 632, lateral: 2.0, halfWidth: 4.3 },
   { id: 'green-4', category: 'green', sample: 800, lateral: 2.6, halfWidth: 3.9 },
 
-  // Red attack gates: alien technology for Zarnok's side. Never award anything to the hero.
+  // Red attack gates: alien technology. Beta rule: Marcus may draw a Pulse Mine here.
   { id: 'red-1', category: 'red', sample: 196, lateral: 6.3, halfWidth: 2.3 },
   { id: 'red-2', category: 'red', sample: 456, lateral: -6.4, halfWidth: 2.3 },
   { id: 'red-3', category: 'red', sample: 742, lateral: -6.2, halfWidth: 2.3 },
@@ -55,15 +56,15 @@ export interface GateState {
 export type CollectResult =
   | { outcome: 'awarded'; gateId: string; powerUp: PlayerPowerUp }
   | { outcome: 'full'; gateId: string }
-  | { outcome: 'cooling'; gateId: string }
-  | { outcome: 'redUnusable'; gateId: string };
+  | { outcome: 'cooling'; gateId: string };
 
 /**
  * Gate rules, pure of rendering so they can be verified directly:
  *  - green gates award one random power-up from the active pool (the two starter abilities
  *    during Race 1, all four beginner power-ups after the collection unlocks);
  *  - player and AI collect on identical terms: one held item, gate stays ready when full;
- *  - red gates NEVER award the human player anything, and Earth Shockwave is never awarded;
+ *  - red gates award Marcus a Pulse Mine during the beta (same slot/cooldown rules),
+ *    and Earth Shockwave is never awarded by any gate;
  *  - cooldown (5s) is stored on the gate and blocks every racer until it reaches 0;
  *  - a kart must leave the gate footprint before it can collect from it again;
  *  - if a racer's slot is full, they pass through with no reward and the gate stays ready
@@ -75,7 +76,7 @@ export class PowerGateSystem {
   /** The reward pool this system draws from (starter pair or the full beginner four). */
   readonly pool: readonly PlayerPowerUp[];
   /** Distribution counters, handy for diagnostics. */
-  awardedCounts: Record<PlayerPowerUp, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0 };
+  awardedCounts: Record<PlayerPowerUp, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0, doubleStrike: 0 };
 
   /** Seconds a used green gate takes to recharge (upgradable via Energy Core). */
   readonly cooldownSeconds: number;
@@ -108,7 +109,7 @@ export class PowerGateSystem {
       g.readyFlash = 0;
       g.inside.clear();
     }
-    this.awardedCounts = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0 };
+    this.awardedCounts = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0, doubleStrike: 0 };
   }
 
   update(dt: number): void {
@@ -165,8 +166,22 @@ export class PowerGateSystem {
       gate.inside.add(racerId);
 
       if (gate.spec.category === 'red') {
-        // Red attack gates belong to alien tech: unavailable to the human in Level 1.
-        if (racerId === 'player') events.push({ outcome: 'redUnusable', gateId: gate.spec.id });
+        // Beta bomb-testing rule: Marcus may take a Pulse Mine from a red attack gate
+        // into the ordinary single slot (never overwriting a held power-up, sharing the
+        // gate's own cooldown). AI racers do not draw from red gates.
+        if (racerId !== 'player') continue;
+        if (!this.isReady(gate)) {
+          events.push({ outcome: 'cooling', gateId: gate.spec.id });
+          continue;
+        }
+        if (slotFull) {
+          events.push({ outcome: 'full', gateId: gate.spec.id });
+          continue;
+        }
+        gate.cooldownRemaining = this.cooldownSeconds;
+        gate.glow = 1;
+        this.awardedCounts.pulseMine += 1;
+        events.push({ outcome: 'awarded', gateId: gate.spec.id, powerUp: 'pulseMine' });
         continue;
       }
 
@@ -191,8 +206,8 @@ export class PowerGateSystem {
     return events;
   }
 
-  /** True for red gates in Level 1: they never enter a usable state for the player. */
+  /** Beta rule: red gates are open to Marcus for Pulse Mine testing (false = not locked). */
   redGatePlayerLocked(): boolean {
-    return true;
+    return false;
   }
 }

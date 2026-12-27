@@ -46,7 +46,7 @@ export const VEHICLE_SETTINGS = {
   drift_minimum_steer: 0.25,
   /** Nitro meter gained per second while drifting (1.0 = full meter). */
   drift_charge_rate: 0.38,
-  /** Nitro meter fraction that must be reached before releasing DRIFT triggers a boost. */
+  /** Nitro meter fraction that must be reached before exiting the automatic drift triggers a boost. */
   drift_boost_threshold: 0.28,
 
   /** Multi-stage drift boost thresholds (Tier 1 Mini, Tier 2 Super, Tier 3 Hyper). */

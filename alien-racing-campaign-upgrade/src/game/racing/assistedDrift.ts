@@ -1,13 +1,15 @@
 import { TrackData, wrapIndex } from '../track/trackData';
 
 /**
- * Assisted (hold-to-drift) corner detection.
+ * Automatic corner-drift detection (no DRIFT button any more).
  *
- * The player only holds DRIFT; the game looks ahead along the centreline and,
- * when a real corner is approaching, blends a gentle steering assist towards
- * the corner so the kart naturally breaks into a drift. On straights (and
- * beside walls) there is no curvature ahead, so nothing assists and the kart
- * simply drives on - no unwanted drifting.
+ * The game looks ahead along the centreline and, when a real corner is
+ * approaching, blends a gentle steering assist towards the corner and signals
+ * an automatic drift, so the kart breaks into a drift by itself. On straights
+ * there is no curvature ahead, so nothing assists and the kart simply drives
+ * on - no drifting on straights, no spin-outs. The player's own steering keeps
+ * influencing the line throughout. Blue Drift Charge Strips before corners add
+ * extra meter charge on top of the drift charge itself (see driftStrips.ts).
  */
 
 /** How far ahead (samples) the corner scan reaches. */
@@ -41,8 +43,8 @@ export function cornerAhead(track: TrackData, index: number, lookahead = ASSIST_
  * The player's own steering always keeps influence: assist adds towards the
  * corner, and steering the other way reduces (but does not instantly cancel) it.
  */
-export function assistedSteer(playerSteer: number, info: AssistedDriftInfo, driftHeld: boolean): { steer: number; assisting: boolean } {
-  if (!driftHeld || info.cornerSign === 0 || info.strength <= 0) {
+export function assistedSteer(playerSteer: number, info: AssistedDriftInfo, autoDriftAllowed: boolean): { steer: number; assisting: boolean } {
+  if (!autoDriftAllowed || info.cornerSign === 0 || info.strength <= 0) {
     return { steer: playerSteer, assisting: false };
   }
   const assist = info.cornerSign * (0.45 + 0.4 * info.strength);

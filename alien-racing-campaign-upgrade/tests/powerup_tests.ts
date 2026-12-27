@@ -42,7 +42,7 @@ let inv = new PlayerPowerUps();
 let ev = pg.evaluateRacer('player', gx, gz, inv.held !== null);
 ok(ev.length === 1 && ev[0].outcome === 'awarded', 'Player collects from a ready green gate');
 const firstAward = ev[0].outcome === 'awarded' ? ev[0].powerUp : null;
-ok(firstAward === 'plasmaShield' || firstAward === 'voltSurge' || firstAward === 'energyBlast' || firstAward === 'pulseMine', 'Green gate awards one of the four beginner power-ups', String(firstAward));
+ok(firstAward === 'plasmaShield' || firstAward === 'voltSurge' || firstAward === 'energyBlast' || firstAward === 'pulseMine' || firstAward === 'doubleStrike', 'Green gate awards one of the five beginner power-ups', String(firstAward));
 const se = firstAward ? inv.store(firstAward) : null;
 ok(se?.type === 'collected' && inv.held === firstAward, 'Collected power-up enters the inventory slot');
 ok(Math.abs(green.cooldownRemaining - 5) < 1e-6, 'Green gate enters exactly 5-second cooldown');
@@ -70,9 +70,9 @@ inv.held = null;
 ev = pg.evaluateRacer('player', gx, gz, false);
 ok(ev.some((e) => e.outcome === 'awarded'), 'Gate awards again once recharged and re-entered');
 
-// Uniform distribution check over 4000 draws: all four beginner power-ups appear.
+// Uniform distribution check over 4000 draws: all five beginner power-ups appear.
 const pg2 = new PowerGateSystem(track, lcg(1234));
-const dist: Record<string, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0 };
+const dist: Record<string, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0, doubleStrike: 0 };
 for (let i = 0; i < 4000; i++) {
   pg2.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
   const r = pg2.evaluateRacer('player', green.x, green.z, false);
@@ -80,7 +80,7 @@ for (let i = 0; i < 4000; i++) {
   if (a && a.outcome === 'awarded') dist[a.powerUp] += 1;
 }
 const dTotal = Object.values(dist).reduce((a, b) => a + b, 0);
-ok(dTotal === 4000 && Object.values(dist).every((n) => n > 800), 'Awards cover all four beginner power-ups roughly evenly', JSON.stringify(dist));
+ok(dTotal === 4000 && Object.values(dist).every((n) => n > 600), 'Awards cover all five beginner power-ups roughly evenly', JSON.stringify(dist));
 // Starter pool (Race 1 before unlock) never awards Energy Blast or Pulse Mine, and AI can collect too.
 const pgStarter = new PowerGateSystem(track, lcg(77), undefined, 5, ['plasmaShield', 'voltSurge']);
 let starterBad = 0;
@@ -111,14 +111,21 @@ pg2.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
 const fullRes = pg2.evaluateRacer('player', green.x, green.z, pu2.held !== null);
 ok(fullRes[0]?.outcome === 'full' && pu2.held === 'voltSurge' && pg2.isReady(pg2.gates[0]), 'Full slot is never overwritten; gate stays ready');
 
-// 4 & 5: Red gate never gives anything to the player; Pulse Mine can never be stored.
+// 4 & 5 (beta rule): the red attack gate awards Marcus a Pulse Mine into the ordinary
+// slot so he can physically test bomb deployment; a full slot is never overwritten.
 pg2.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
 const red = pg2.gates.find((g) => g.spec.category === 'red')!;
-for (let pass = 0; pass < 5; pass++) {
-  pg2.evaluateRacer('player', red.x + 80, red.z + 80, false);
-  const r = pg2.evaluateRacer('player', red.x, red.z, false);
-  ok(r.every((e) => e.outcome === 'redUnusable'), `Red gate pass ${pass + 1} gives nothing to the player`);
-}
+pg2.evaluateRacer('player', red.x + 80, red.z + 80, false);
+const redHit = pg2.evaluateRacer('player', red.x, red.z, false);
+ok(redHit.length === 1 && redHit[0].outcome === 'awarded' && redHit[0].outcome === 'awarded' && redHit[0].powerUp === 'pulseMine', 'Beta: red gate awards Marcus a Pulse Mine', JSON.stringify(redHit));
+ok(!pg2.redGatePlayerLocked(), 'Beta: red gates are no longer locked for the player');
+ok(red.cooldownRemaining > 0, 'Red gate enters its own cooldown after awarding');
+pg2.evaluateRacer('player', red.x + 80, red.z + 80, false);
+pg2.gates.forEach((g) => { g.cooldownRemaining = 0; });
+const redFull = pg2.evaluateRacer('player', red.x, red.z, true);
+ok(redFull[0]?.outcome === 'full', 'Beta: red gate respects the full-slot rule (never overwrites)');
+const redAi = pg2.evaluateRacer('rival-9', red.x, red.z, false);
+ok(redAi.every((e) => e.outcome !== 'awarded'), 'AI racers do not draw from red gates');
 ok(GATE_SPECS.every((g) => g.category === 'green' || g.category === 'red'), 'Only red and green gates exist');
 ok(!pg2.gates.some((g) => g.spec.category !== 'green' && g.spec.category !== 'red'), 'Mystery gates are not implemented');
 const pmAttempt = new PlayerPowerUps().store('pulseMine');

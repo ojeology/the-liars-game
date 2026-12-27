@@ -107,16 +107,16 @@ def main():
         report("Race 1 is solo: no AI opponents are built or visible", info["opponentField"] == 0 and info["models"] == 0 and info["bossActive"] is False and info["rivalVisible"] is False and info["totalRacers"] == 1, str(info))
         # step through intro + countdown into racing with no steering, verify tutorial cue & solo HUD
         tut = page.evaluate("""() => { const h = window.__harness, w = window.__w;
-            h.step(Math.round((4.5 + 3.2) * 60), () => ({steer: 0, drift: false, brake: false}));   // intro + countdown
-            h.step(90, () => ({steer: 0, drift: false, brake: false}));                             // 1.5s racing, no steering yet
+            h.step(Math.round((4.5 + 3.2) * 60), () => ({steer: 0, brake: false}));   // intro + countdown
+            h.step(90, () => ({steer: 0, brake: false}));                             // 1.5s racing, no steering yet
             const hud = w.getHud(); const firstCue = hud.tutorialCue;
-            h.step(90, () => ({steer: 1, drift: false, brake: false}));                             // steer
+            h.step(90, () => ({steer: 1, brake: false}));                             // steer
             const secondCue = w.getHud().tutorialCue;
-            h.step(90, () => ({steer: 0.4, drift: true, brake: false}));                            // drift
+            h.placePlayer(408, 0, 34); h.step(150, () => ({steer: 0, brake: false}));                            // automatic corner drift (no button)
             const thirdCue = w.getHud().tutorialCue;
             h.drawNow();
             return { phase: w.session.phase, totalRacers: hud.totalRacers, position: hud.position, laps: hud.totalLaps, firstCue, secondCue, thirdCue }; }""")
-        report("Race 1 starts with the human alone (HUD 1/1, tutorial cues)", tut["phase"] == "racing" and tut["totalRacers"] == 1 and tut["laps"] == 2 and "STEER" in (tut["firstCue"] or "") and "DRIFT" in (tut["secondCue"] or "") and "GREEN" in (tut["thirdCue"] or ""), str(tut))
+        report("Race 1 starts with the human alone (HUD 1/1, tutorial cues)", tut["phase"] == "racing" and tut["totalRacers"] == 1 and tut["laps"] == 2 and "STEER" in (tut["firstCue"] or "") and "BLUE STRIP" in (tut["secondCue"] or "") and "GREEN" in (tut["thirdCue"] or ""), str(tut))
         shot("campaign_01_tutorial_hud.jpg")
         r1 = page.evaluate("""() => { const h = window.__harness, w = window.__w;
             let f = 0; while (w.session.phase !== 'finished' && f < 60 * 280) { h.step(3, () => h.autoInput()); f += 3; }
@@ -142,8 +142,8 @@ def main():
         report("Player starts behind the whole grid (position 5 of 5)", info2["playerPosAtStart"] == 5, f"hero progress {info2['heroStart']}, grid {[e['startProgress'] for e in info2['entries']]}")
         # Step through intro/countdown and a few seconds of racing; screenshot the field.
         page.evaluate("""() => { const h = window.__harness, w = window.__w;
-            h.step(Math.round((4.5 + 3.05) * 60), () => ({steer: 0, drift: false, brake: false}));
-            let f = 0; while (w.session.phase !== 'racing' && f < 240) { h.step(1, () => ({steer: 0, drift: false, brake: false})); f++; }
+            h.step(Math.round((4.5 + 3.05) * 60), () => ({steer: 0, brake: false}));
+            let f = 0; while (w.session.phase !== 'racing' && f < 240) { h.step(1, () => ({steer: 0, brake: false})); f++; }
             h.step(60 * 5, () => h.autoInput());
             h.drawNow(); }""")
         shot("campaign_03_race2_field.jpg")
@@ -173,14 +173,14 @@ def main():
             return { id: w.raceDef.id, kind: w.raceDef.kind, bossActive: w.bossActive, rivalVisible: w.rivalKart.root.visible, opponentField: w.opponentField.count,
                      totalRacers: w.totalRacers, bossName: w.raceDef.boss.name, heroName: h.heroName, kicker: h.raceSubtitle, rivalMines: w.rival.deploysStarted }; }""")
         report("Race 6 is the Robot Showdown vs R0-Z1K only (boss + hero, no field)", bossInfo["bossActive"] and bossInfo["rivalVisible"] and bossInfo["opponentField"] == 0 and bossInfo["totalRacers"] == 2 and bossInfo["bossName"] == "R0-Z1K", str(bossInfo))
-        page.evaluate("window.__harness.step(Math.round(4.5 * 60), () => ({steer: 0, drift: false, brake: false})); window.__harness.drawNow()")
+        page.evaluate("window.__harness.step(Math.round(4.5 * 60), () => ({steer: 0, brake: false})); window.__harness.drawNow()")
         shot("campaign_05_boss_intro.jpg")
         cheat = page.evaluate("""() => { const w = window.__w, h = window.__harness;
             // Step through the countdown while holding left; the hero must stay on the grid until GO.
             const hx = w.physics.state.x, hz = w.physics.state.z;
             let f = 0, cheatAt = -1, rivalSpeedAtCheat = 0, rivalSurgeSpeed = 0, heroMoved = 0, voltDuringCountdown = false;
             while (w.session.phase !== 'racing' && f < 60 * 8) {
-              h.step(1, () => ({steer: 1, drift: false, brake: false}));
+              h.step(1, () => ({steer: 1, brake: false}));
               f++;
               if (w.session.cheatHappened) {
                 if (cheatAt < 0) { cheatAt = f; rivalSpeedAtCheat = w.rival.state.forwardSpeed; }
@@ -190,7 +190,7 @@ def main():
               }
             }
             const cdPhase = w.session.phase;
-            h.step(30, () => ({steer: 0, drift: false, brake: false}));
+            h.step(30, () => ({steer: 0, brake: false}));
             h.drawNow();
             return { cheatHappened: w.session.cheatHappened, cheatAt, rivalSpeedAtCheat, rivalSurgeSpeed, voltDuringCountdown, heroMoved, cdPhase, rivalMovedAhead: w.rival.state.forwardSpeed > 20 }; }""")
         report("Robot cheats during the opening countdown while the hero is held on the grid", cheat["cheatHappened"] and cheat["heroMoved"] < 0.2 and cheat["cdPhase"] == "racing", f"cheat fired at countdown frame {cheat['cheatAt']}, hero moved {cheat['heroMoved']:.2f} m before GO")

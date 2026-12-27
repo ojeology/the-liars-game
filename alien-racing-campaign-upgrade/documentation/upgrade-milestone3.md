@@ -1,0 +1,105 @@
+# Milestone 3 — Combat Animation, Universal Bomb Deployment & Drift Redesign
+
+Continuation of the Alien Racing campaign beta in the existing architecture
+(Three.js + React + Vite + TypeScript). Racing physics lineage, AI, vehicles,
+campaign progression, Earth Shockwave rules, race results and save data are
+preserved except where this milestone explicitly changes them. The duplicate
+race-start guard and the single-slot power-up rule remain intact.
+
+## 1. Universal physical Pulse Mine deployment
+
+Every character now physically plants a Pulse Mine: the vehicle holds a safe,
+speed-capped trajectory (26 u/s, and it slows to a crawl over ramps instead of
+launching), the driver rises/jumps out to the side, plants the bomb on the road
+behind with the right hand at the plant point (0.44 of the sequence), and jumps
+back in. The Robot Champion's approved kart animation is the reference and is
+preserved exactly for karts (default geometry). Exit geometry is per vehicle
+category (`DEPLOY_GEOMETRIES` in `driverRig.ts`): karts jump out, the
+monster-truck driver climbs down beside the big wheels, the bike rider
+dismounts, the hover pilot lowers out of the hover, the truck driver leaps from
+the high cab, the speedster/trike use their own arcs. Marcus takes 1.3 s;
+AI racers (boss included) use the 1.0 s `RivalRacer` state machine that already
+existed for the boss, now driven for the whole field. Each racer carries a
+hand-mine prop in the right hand while deploying; the mine is placed at the
+planting hand's world position (with the existing never-on-the-player guard).
+
+## 2. Red-gate beta bomb testing
+
+Red attack gates now award Marcus a Pulse Mine into the ordinary single slot
+(same full-slot and gate-cooldown rules, never overwriting, Earth Shockwave
+never awarded). He must still activate it manually and the full jump-out
+animation plays. AI racers do not draw from red gates (unchanged).
+
+## 3. Drift system redesign — no DRIFT button
+
+The DRIFT touch button (and Space/Shift mapping) is removed entirely; there is
+no drift control on the mobile HUD. Instead:
+
+- **Blue Drift Charge Strips** (`driftStrips.ts`, glowing chevron ribbons in
+  `trackMeshes.ts`) sit across the racing line on the approaches to the
+  long sweeper, the hairpin, the chicane, the elevated western climb and the
+  western turn. Driving over one banks drift-meter charge (0.8/s) with a sound,
+  blue energy particles flowing into the kart and a visible HUD meter rise.
+- The game **auto-detects corners** (`cornerAhead` + `assistedSteer`): on a
+  real corner it blends steering assist and signals an automatic drift; player
+  steering still influences the line. Straights never drift. Corner exit
+  releases the existing nitro tiers exactly as before (charge thresholds and
+  durations unchanged). Strip charge decays gently if no drift follows.
+- AI racers collect strips under the same rules: banked charge converts to a
+  bounded boost on strip exit.
+- The tutorial cue now teaches the strip system.
+
+## 4. Double Strike (new ordinary power-up)
+
+A fifth slot power-up (`doubleStrike`), in the beginner pool after Race 1,
+never overwriting a held item, manual activation only:
+
+- On activation a valid rival is locked (nearest ahead preferred, nearby rival
+  behind allowed, via pure `pickDoubleStrikeTarget`; never fires with no
+  target — Marcus's slot is not even consumed without one).
+- For ~2.6 s the kart auto-drives a safe capped line (centreline follow,
+  obstacle avoidance, ramp slow-down, never stops) while the character rises
+  with a vehicle-matched weapon (Marcus: bazooka; heavy machines: cannon;
+  others: blaster) and aims (weapon pose in `driverRig.ts`, lock-on reticle
+  over the target, brief wider show camera that eases back to chase view).
+- Two distinct homing rockets fire at 0.95 s and 1.65 s with muzzle flash,
+  launch/impact audio, explosions, and the target launched into the air with a
+  speed cut and brief spin — recoverable, never immobilising. Plasma Shield
+  absorbs a rocket and discharges, as with other attacks.
+- AI racers collect and use it through the same situational brain (target in
+  range ahead/behind, cooldown, no firing while striking/deploying), with
+  their own weapon animations and a 6 s post-use cooldown. Their strike state
+  machine lives in `RivalRacer` (`startDoubleStrike`, shot events consumed by
+  GameWorld exactly like mine planting).
+
+Earth Shockwave is unchanged: hero-only, separate button, once per race,
+never gate-awarded, never used by AI.
+
+## Verification (actual gameplay in Chromium, not just compilation)
+
+- Node: unit FAILED: 0 · campaign 113/113 · powerup 46/46 · physics 22/22 ·
+  upgrade 50/50 · milestone3 (new) FAILED: 0 · balance sim all-finish.
+- Browser (harness, rAF disabled, deterministic stepping):
+  `milestone3_browser_test.py` 18/18 — red-gate collect + Marcus jump-out
+  deploy (hip excursion, hand prop, plant, kart keeps rolling); all five
+  Race-5 AI vehicle kinds physically deploy and complete; boss deployment
+  preserved; strip charge + automatic drift + nitro release, no straight-line
+  drift; Double Strike ahead (2 rockets, 2 hits), behind (airborne target
+  engaged), no-target refusal, AI Double Strike; Shockwave once-only; mobile
+  844×390 HUD with no DRIFT button; zero JS errors.
+  `upgrade_browser_test.py` 11/11 · `campaign_browser_test.py` 24/24
+  (incl. boss deploying 3 mines in a full race, tutorial cues updated).
+- Screenshots: `deliverables/screenshots/m3-*.png` (git-ignored evidence):
+  player deploy, AI deploy, boss deploy, drift strip approach, Double Strike
+  lock-on/muzzle flash, AI Double Strike, mobile HUD.
+
+## Honest limitations
+
+- Testing is browser simulation (desktop Chromium + mobile-size viewport);
+  no physical-device testing is claimed.
+- AI Double Strike targeting reuses the locked target chosen at activation;
+  rockets home gently, so a shielding target absorbs rather than dodges.
+- Ramps span the full road width, so auto-drive "avoidance" is a slow roll
+  over the ramp rather than a lane change.
+- The game remains a browser build (single-file HTML); there is no Android
+  project in the repository to produce an APK from.

@@ -39,9 +39,9 @@ mem.clear();
 ok(loadCampaign().beginnerPowerUpsUnlocked === false, 'Fresh save starts without the beginner unlock');
 const fresh = defaultSave();
 const res = applyRaceResult(fresh, 'race1', { finished: true, position: 1, totalRacers: 1, raceTimeMs: 80000, overtakes: 0, powerUpsUsed: 0, hitsTaken: 0 });
-ok(res.save.beginnerPowerUpsUnlocked === true, 'Completing Race 1 (First Contact) unlocks all four beginner power-ups at once');
+ok(res.save.beginnerPowerUpsUnlocked === true, 'Completing Race 1 (First Contact) unlocks all five beginner power-ups at once');
 ok(res.grant.lines.some((l) => l.includes('Beginner power-ups unlocked')), 'Unlock is reported in the race reward lines');
-ok(BEGINNER_POWER_UPS.length === 4 && BEGINNER_POWER_UPS.includes('energyBlast') && BEGINNER_POWER_UPS.includes('pulseMine'), 'Beginner collection is exactly the four specified abilities');
+ok(BEGINNER_POWER_UPS.length === 5 && BEGINNER_POWER_UPS.includes('energyBlast') && BEGINNER_POWER_UPS.includes('pulseMine') && BEGINNER_POWER_UPS.includes('doubleStrike'), 'Beginner collection is exactly the five specified abilities');
 
 // ---------- AI brain situations (spec table) ----------
 const base: AiSituation = {
