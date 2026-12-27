@@ -128,6 +128,29 @@ export function createCharacter(kind: CharacterKind, palette?: Palette): Charact
     teeth.position.set(0, 0.001, 0.003);
     openMesh.add(cavity, teeth);
     f.add(smileMesh, openMesh);
+    // Racing helmet: shell dome + centre stripe + tinted visor band, so every
+    // driver reads as geared-up racer from the chase camera. Crests (horns,
+    // antennae...) still poke out above the shell on alien drivers.
+    const shell = new THREE.Mesh(
+      keep(new THREE.SphereGeometry(0.124, 18, 12, 0, Math.PI * 2, 0, 1.85)),
+      keep(new THREE.MeshStandardMaterial({ color: colors.White, roughness: 0.32, metalness: 0.12 })),
+    );
+    shell.position.set(0, 1.712, -0.02);
+    shell.scale.set(1, 1.12, 1.08);
+    f.add(shell);
+    const stripe = new THREE.Mesh(
+      keep(new THREE.BoxGeometry(0.045, 0.05, 0.25)),
+      keep(new THREE.MeshStandardMaterial({ color: colors.Red_Dark, roughness: 0.4 })),
+    );
+    stripe.position.set(0, 1.822, -0.018);
+    f.add(stripe);
+    const visor = new THREE.Mesh(
+      keep(new THREE.SphereGeometry(0.12, 18, 8, Math.PI / 2 - 0.85, 1.7, 1.42, 0.6)),
+      keep(new THREE.MeshStandardMaterial({ color: alien ? 0xffd23f : 0x2de2e6, roughness: 0.15, metalness: 0.35, emissive: alien ? 0x8a4b00 : 0x0a4a66 })),
+    );
+    visor.position.copy(shell.position);
+    visor.scale.copy(shell.scale);
+    f.add(visor);
     if (alien) {
       const fin = keep(new THREE.ConeGeometry(0.03, 0.13, 10));
       for (const side of [-1, 1]) { const m = new THREE.Mesh(fin, skin); m.position.set(side * 0.125, 1.7, -0.01); m.rotation.z = -side * 1.05; m.scale.z = 0.4; f.add(m); }

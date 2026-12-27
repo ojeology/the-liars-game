@@ -252,14 +252,24 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   const dr = attachDriver(root, body, spec, seat, steerGroup, pedals, leanX, steerMax);
   driver = dr.driver;
 
-  // Exhaust / thruster glow (additive cone that flickers with speed).
-  const exhaustMat = new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
-  const exhaustGeo = kind === 'bike' ? new THREE.ConeGeometry(0.12, 0.5, 6) : new THREE.ConeGeometry(0.2, 0.9, 6);
-  exhaustGeo.rotateX(-Math.PI / 2);
-  const exhaust = new THREE.Mesh(exhaustGeo, exhaustMat);
-  exhaust.position.set(kind === 'truck' ? 0.0 : 0, seat.y * 0.52 + 0.1, kind === 'monster' ? -1.85 : -1.62);
-  body.add(exhaust);
-  const exhausts = [exhaust];
+  // Exhaust / thruster flame: layered additive cones — a speed-fed outer plume
+  // plus a white-hot core that only shows while boosting (Volt/strip boost).
+  const exhaustGroup = new THREE.Group();
+  exhaustGroup.position.set(0, seat.y * 0.52 + 0.1, kind === 'monster' ? -1.85 : -1.62);
+  const exhaustLen = kind === 'bike' ? 0.85 : 1.5;
+  const exhaustOuterGeo = new THREE.ConeGeometry(kind === 'bike' ? 0.16 : 0.26, exhaustLen, 10);
+  exhaustOuterGeo.rotateX(-Math.PI / 2);
+  const exhaustOuter = new THREE.Mesh(exhaustOuterGeo, new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
+  exhaustOuter.position.z = -exhaustLen / 2;
+  exhaustGroup.add(exhaustOuter);
+  const exhaustCoreGeo = new THREE.ConeGeometry(kind === 'bike' ? 0.08 : 0.12, exhaustLen * 0.55, 8);
+  exhaustCoreGeo.rotateX(-Math.PI / 2);
+  const exhaustCore = new THREE.Mesh(exhaustCoreGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+  exhaustCore.position.z = (-exhaustLen * 0.55) / 2;
+  exhaustCore.visible = false;
+  exhaustGroup.add(exhaustCore);
+  body.add(exhaustGroup);
+  const exhausts = [exhaustOuter];
 
   // ---- Visual upgrade detail kit per vehicle type --------------------------
   {
@@ -329,8 +339,14 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
       if (hoverBob) body.position.y = 0.1 + Math.sin(time * 2.3 + spec.stats.topSpeed) * 0.07;
       for (const ex of exhausts) {
         ex.visible = speedNorm > 0.05;
-        ex.scale.setScalar(0.5 + speedNorm * 0.9 + Math.sin(time * 22) * 0.08);
+        const flick = 0.5 + speedNorm * 0.9 + Math.sin(time * 22) * 0.08;
+        ex.scale.set(flick, flick, flick * (state.voltSurgeActive ? 1.7 : 1));
         (ex.material as THREE.MeshBasicMaterial).opacity = 0.15 + speedNorm * 0.35;
+      }
+      exhaustCore.visible = !!state.voltSurgeActive;
+      if (exhaustCore.visible) {
+        const cf = (1.5 + Math.sin(time * 40) * 0.45) * (0.7 + speedNorm * 0.8);
+        exhaustCore.scale.set(cf, cf, cf);
       }
       driver?.update(driverPoseFromState(state, result), dt, time, action?.deploy, action?.weapon);
       tmpRoot.updateMatrixWorld(true);

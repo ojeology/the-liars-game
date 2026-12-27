@@ -157,3 +157,32 @@ proves hands-off-clean + steer-into-corner drifts, campaign tutorial autopilot
 steers into the strip corner itself, and the upgrade activation test returns
 to the line behind a rival before striking (no more relying on hidden
 auto-steer). All suites green (see below).
+
+### Visual upgrade pass (user feedback: "upgrade everything visually")
+- **Tracks/scenery:** rolling alien hills now fill the mid-ground (52 noisy
+  low-poly mounds, two purple palettes, kept clear of the road); three
+  **bridges** straddle the track (samples 185/480/705) with stone pylons, lit
+  decks, under-arch glow strips and sponsor banners (NEBULA GP / APEX
+  BRIDGE / ROBOT TERRITORY) you dive under at speed; glowing crystal clusters
+  crouch beside the barriers alongside the existing flora, city and mesas.
+  Track layout/physics are unchanged — scenery only.
+- **Cars & characters:** playable R0-Z1K now drives his own gunmetal +
+  champion-red battle kart (plate "R0", no longer Marcus's pink kart or the
+  boss's purple machine); every hero/alien driver wears a racing helmet
+  (shell, centre stripe, tinted visor) over the existing species crests,
+  palettes and per-vehicle detail kits, so each racer reads uniquely.
+- **Nitro boost rebuilt:** the single solid cone is gone. Each exhaust now has
+  a layered flame rig (outer plume, bright mid cone, hot core, small glow)
+  with per-tier colours and independent flicker, normal-blended so it never
+  blows out from the chase camera. The old boost **particle** emission
+  (1.7 m additive puffs, 4/frame) was the real "dumb" blob — particle size is
+  now 1.25 m and boost puffs are thinned/dimmed so the cones carry the plume.
+  Alien exhausts get the same layered treatment (white-hot core while boosting).
+- **Effects polish:** bomb plants kick up tan dirt + hot sparks under the
+  existing shock ring; rocket explosions gained a white-hot core flash and
+  dark debris; drifting lays grey tyre smoke; ramp landings puff dust.
+
+Verified in Chromium (new captures m4-bridge.png, m4-nitro.png,
+m4-robot-kart.png): bridge approach, tuned nitro plume, robot kart/helmet.
+Suites: tsc clean; node all pass; milestone3 browser 25/25, upgrade 11/11,
+campaign 24/24. Build 2,634.48 kB class (play build refreshed).

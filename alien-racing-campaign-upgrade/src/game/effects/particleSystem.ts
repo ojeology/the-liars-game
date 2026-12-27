@@ -30,7 +30,7 @@ export class ParticleSystem {
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(this.colors, 3));
     const mat = new THREE.PointsMaterial({
-      size: 1.7,
+      size: 1.25,
       map: texture,
       vertexColors: true,
       transparent: true,

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TrackData, isClearOfTrack } from '../track/trackData';
 import { GROUND_Y } from '../track/trackMeshes';
 import { PALETTE, colorOf } from '../render/palette';
-import { makeGlowDotTexture, makeGroundTexture } from '../render/textures';
+import { makeBannerTexture, makeGlowDotTexture, makeGroundTexture } from '../render/textures';
 import { instanced, ModelName, Palette, Placement } from '../assets/models';
 import { ROCK_PALETTE, stoneMaterial } from '../track/obstacles';
 import { buildTowers } from './cityscape';
@@ -258,6 +258,134 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene): void 
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), beaconMat);
     beacon.position.set(spot.x, GROUND_Y + h + 0.6, spot.z);
     scene.add(beacon);
+  }
+
+  // Shared temps for instanced scenery below.
+  const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), eul = new THREE.Euler(), v3 = new THREE.Vector3(), vsc = new THREE.Vector3();
+
+  // Rolling alien hills in the mid-ground (the plain used to run flat to the horizon mesas).
+  {
+    const hillGeo = new THREE.IcosahedronGeometry(1, 1);
+    const hp = hillGeo.attributes.position;
+    for (let i = 0; i < hp.count; i++) {
+      const vx = hp.getX(i), vy = hp.getY(i), vz = hp.getZ(i);
+      const nn = 1 + 0.16 * Math.sin(vx * 5.1 + vz * 3.3) + 0.1 * Math.cos(vz * 6.7 - vy * 4.0);
+      hp.setXYZ(i, vx * nn, Math.max(vy, -0.15) * 0.42 * nn, vz * nn);
+    }
+    hillGeo.computeVertexNormals();
+    const hillMats = [
+      new THREE.MeshLambertMaterial({ color: 0x3f9e63, flatShading: true }),
+      new THREE.MeshLambertMaterial({ color: 0x7d5fb8, flatShading: true }),
+      new THREE.MeshLambertMaterial({ color: 0x2f8f7a, flatShading: true }),
+    ];
+    const hillSpots: Array<{ x: number; z: number; rot: number; s: number }> = [];
+    let guard = 0;
+    while (hillSpots.length < 52 && guard++ < 1200) {
+      const i = Math.floor(rnd() * track.count);
+      const side = rnd() < 0.5 ? -1 : 1;
+      const d = 58 + rnd() * 110;
+      const x = track.points[i].x + track.rightX[i] * side * d;
+      const z = track.points[i].z + track.rightZ[i] * side * d;
+      const s = 13 + rnd() * 20;
+      if (!isClearOfTrack(track, x, z, s + 15)) continue;
+      hillSpots.push({ x, z, rot: rnd() * Math.PI * 2, s });
+    }
+    hillMats.forEach((mat, mi) => {
+      const mine = hillSpots.filter((_, k) => k % hillMats.length === mi);
+      const mesh = new THREE.InstancedMesh(hillGeo, mat, Math.max(1, mine.length));
+      mine.forEach((sp, k) => {
+        eul.set(0, sp.rot, 0); quat.setFromEuler(eul);
+        v3.set(sp.x, GROUND_Y - sp.s * 0.06, sp.z);
+        vsc.set(sp.s, sp.s * (0.55 + (k % 4) * 0.16), sp.s * (0.8 + (k % 3) * 0.2));
+        m4.compose(v3, quat, vsc);
+        mesh.setMatrixAt(k, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      scene.add(mesh);
+    });
+  }
+
+  // Bridges straddling the track: stone pylons either side, a lit deck overhead
+  // that you dive under at speed, and a sponsor banner on the approach face.
+  {
+    const span = track.wallHalfWidth * 2 + 12;
+    const deckMat = new THREE.MeshLambertMaterial({ color: 0x6d6494 });
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x2e2748 });
+    const pylonMat = new THREE.MeshLambertMaterial({ color: 0x8a7fa8 });
+    const bridgeDefs: Array<{ sample: number; text: string; glow: number }> = [
+      { sample: 185, text: 'NEBULA GP', glow: 0x2de2e6 },
+      { sample: 480, text: 'APEX BRIDGE', glow: 0xff6bd9 },
+      { sample: 705, text: 'ROBOT TERRITORY', glow: 0xffd23f },
+    ];
+    for (const def of bridgeDefs) {
+      const i = def.sample % track.count;
+      const centre = track.points[i];
+      const g = new THREE.Group();
+      g.position.set(centre.x, centre.y, centre.z);
+      g.rotation.y = track.headings[i];
+      const deckY = 8.6;
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(span, 0.85, 5.6), deckMat);
+      deck.position.y = deckY;
+      g.add(deck);
+      const stripMat = new THREE.MeshBasicMaterial({ color: def.glow });
+      for (const s of [-1, 1]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(span, 0.22, 0.18), stripMat);
+        strip.position.set(0, deckY + 0.1, s * 2.85);
+        g.add(strip);
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(span, 0.35, 0.18), darkMat);
+        rail.position.set(0, deckY + 0.95, s * 2.7);
+        g.add(rail);
+      }
+      const under = new THREE.Mesh(new THREE.BoxGeometry(span, 0.18, 0.4), stripMat);
+      under.position.set(0, deckY - 0.55, -2.7);
+      g.add(under);
+      for (const s of [-1, 1]) {
+        const px = s * (track.wallHalfWidth + 3.4);
+        const topLocal = deckY - 0.4;
+        const hgt = centre.y + topLocal - GROUND_Y;
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.3, hgt, 10), pylonMat);
+        pylon.position.set(px, (GROUND_Y - centre.y + topLocal) / 2, 0);
+        g.add(pylon);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.7, 6.4), darkMat);
+        cap.position.set(px, deckY - 0.6, 0);
+        g.add(cap);
+      }
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(track.wallHalfWidth + 2.6, 0.4, 8, 24, Math.PI), darkMat);
+      arch.position.y = deckY - 0.5;
+      g.add(arch);
+      const banner = new THREE.Mesh(
+        new THREE.PlaneGeometry(11, 1.5),
+        new THREE.MeshBasicMaterial({ map: makeBannerTexture(def.text, '#150826', '#ffffff'), side: THREE.DoubleSide }),
+      );
+      banner.position.set(0, deckY - 1.7, -2.85);
+      banner.rotation.y = Math.PI;
+      g.add(banner);
+      scene.add(g);
+    }
+  }
+
+  // Glowing crystal clusters crouched beside the barriers.
+  {
+    const spots = findSpot(64, 17.5, 34);
+    const geo = new THREE.ConeGeometry(0.55, 2.4, 6);
+    geo.translate(0, 1.1, 0);
+    const mats = [
+      new THREE.MeshLambertMaterial({ color: 0xff4fd8, emissive: 0x7a1666 }),
+      new THREE.MeshLambertMaterial({ color: 0x2de2e6, emissive: 0x0d5a66 }),
+    ];
+    mats.forEach((mat, mi) => {
+      const mine = spots.filter((_, k) => k % mats.length === mi);
+      const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, mine.length));
+      mine.forEach((sp, k) => {
+        eul.set((rnd() - 0.5) * 0.5, sp.rotY, (rnd() - 0.5) * 0.5); quat.setFromEuler(eul);
+        const s = 0.7 + rnd() * 1.3;
+        v3.set(sp.x, GROUND_Y, sp.z); vsc.set(s, s * (0.8 + rnd() * 0.9), s);
+        m4.compose(v3, quat, vsc);
+        mesh.setMatrixAt(k, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+      scene.add(mesh);
+    });
   }
 
   addLandmarks(scene);

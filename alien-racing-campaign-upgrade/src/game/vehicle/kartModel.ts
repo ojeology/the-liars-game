@@ -28,6 +28,14 @@ export interface KartOptions {
   driverPalette?: Record<string, number>;
 }
 
+export interface FlameRig {
+  group: THREE.Group;
+  outer: THREE.Mesh;
+  mid: THREE.Mesh;
+  core: THREE.Mesh;
+  glow: THREE.Sprite;
+}
+
 export interface KartModel {
   /** Root transform: position, heading (yaw), pitch and roll. */
   root: THREE.Group;
@@ -42,8 +50,8 @@ export interface KartModel {
   /** Local-space rear tire road contact positions (for skidmarks). */
   rearTireLeft: THREE.Vector3;
   rearTireRight: THREE.Vector3;
-  /** Flame meshes shown during nitro. */
-  flames: THREE.Mesh[];
+  /** Layered flame rigs (outer plume, mid cone, white core, glow) shown during nitro. */
+  flames: FlameRig[];
   /** Advance the visual animation for this frame. */
   update(state: KartState, dt: number, time: number, result: RaceResult, headBoost?: number, deploy?: DeployFrame, weapon?: WeaponFrame): void;
   /** Lets the driver react to a collision (strength ~ impact speed). */
@@ -237,9 +245,11 @@ export function createKartModel(options: KartOptions): KartModel {
   reactorCore.position.set(0, 0.92, -1.92);
   body.add(reactorCore);
 
-  // Exhausts and flames
+  // Exhausts and flames: LAYERED additive flame rigs per nozzle — a wide outer
+  // plume, a bright mid cone, a white-hot core and a glow sprite at the tip.
+  // (The old single solid cone looked like a dumb spike; this reads as fire.)
   const exhaustPoints: THREE.Vector3[] = [new THREE.Vector3(-0.4, 0.7, -1.82), new THREE.Vector3(0.4, 0.7, -1.82)];
-  const flames: THREE.Mesh[] = [];
+  const flames: FlameRig[] = [];
   const pipeMat = new THREE.MeshLambertMaterial({ color: 0x6b5a8c });
   for (const p of exhaustPoints) {
     // Short, dark exhaust tips set into the rear panel, ending flush with the bumper.
@@ -251,15 +261,26 @@ export function createKartModel(options: KartOptions): KartModel {
     inner.position.copy(p).add(new THREE.Vector3(0, 0.02, -0.06));
     inner.rotation.y = Math.PI;
     body.add(inner);
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(0.26, 1.6, 10),
-      new THREE.MeshBasicMaterial({ color: colors.flame, transparent: true, opacity: 0.9, depthWrite: false }),
-    );
-    flame.rotation.x = -Math.PI / 2;
-    flame.position.copy(p).add(new THREE.Vector3(0, 0, -1.05));
-    flame.visible = false;
-    body.add(flame);
-    flames.push(flame);
+    const rig = new THREE.Group();
+    rig.position.copy(p).add(new THREE.Vector3(0, 0.02, -0.12));
+    const mkCone = (r: number, len: number, color: number, opacity: number): THREE.Mesh => {
+      const geo = new THREE.ConeGeometry(r, len, 12);
+      geo.rotateX(-Math.PI / 2); // cone tip points backwards (-Z)
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false })); // normal blending: additive cones pointing at the chase cam blow out to white
+      mesh.position.z = -len / 2;
+      rig.add(mesh);
+      return mesh;
+    };
+    const outer = mkCone(0.2, 1.3, colors.flame, 0.35);
+    const mid = mkCone(0.12, 0.9, colors.flame, 0.7);
+    const core = mkCone(0.055, 0.5, 0xffffff, 0.9);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: colors.flame, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.scale.set(0.5, 0.5, 1);
+    glow.position.z = -0.25;
+    rig.add(glow);
+    rig.visible = false;
+    body.add(rig);
+    flames.push({ group: rig, outer, mid, core, glow });
   }
 
   // Tail lights
@@ -377,7 +398,7 @@ export function createKartModel(options: KartOptions): KartModel {
 
   const tails = new Set<THREE.Object3D>(body.children.filter((c) => (c as THREE.Mesh).material === tailLight));
   batch(steeringWheel, new Set());
-  batch(body, new Set<THREE.Object3D>([reactorCore, ...flames, ...tails]));
+  batch(body, new Set<THREE.Object3D>([reactorCore, ...tails])); // flame rigs are groups: batch() skips them naturally
 
   // ---- Driver (human hero or alien rival) ----------------------------------
   const driver = options.driver === 'none' ? null : createDriverRig(options.driver, {
@@ -445,13 +466,21 @@ export function createKartModel(options: KartOptions): KartModel {
       reactorCore.scale.set(pulse, pulse, pulse);
       const showFlame = state.nitroActive || state.padBoostActive || state.voltSurgeActive;
       const tierColor = state.activeNitroTier === 3 ? 0xffd23f : state.activeNitroTier === 2 ? 0xff3ea5 : colors.flame;
+      const flameWhite = new THREE.Color(0xffffff);
       for (const f of flames) {
-        f.visible = showFlame;
+        f.group.visible = showFlame;
         if (showFlame) {
-          (f.material as THREE.MeshBasicMaterial).color.setHex(tierColor);
+          (f.outer.material as THREE.MeshBasicMaterial).color.setHex(tierColor);
+          (f.mid.material as THREE.MeshBasicMaterial).color.setHex(tierColor);
+          (f.core.material as THREE.MeshBasicMaterial).color.setHex(tierColor).lerp(flameWhite, 0.3);
+          (f.glow.material as THREE.SpriteMaterial).color.setHex(tierColor);
           const flicker = 0.9 + Math.sin(time * 42) * 0.2;
-          const lengthMult = state.activeNitroTier === 3 ? 1.5 : state.activeNitroTier === 2 ? 1.25 : 1.0;
-          f.scale.set(flicker, (1 + Math.sin(time * 36) * 0.25) * lengthMult, flicker);
+          const lengthMult = state.activeNitroTier === 3 ? 1.35 : state.activeNitroTier === 2 ? 1.18 : 1.0;
+          f.outer.scale.set(flicker, flicker, (1 + Math.sin(time * 36) * 0.25) * lengthMult);
+          f.mid.scale.set(flicker * 0.95, flicker * 0.95, (1 + Math.sin(time * 47 + 1.3) * 0.35) * lengthMult);
+          f.core.scale.set(1, 1, (0.85 + Math.sin(time * 55 + 2.1) * 0.3) * lengthMult);
+          const gs = (0.38 + Math.sin(time * 31) * 0.12) * lengthMult;
+          f.glow.scale.set(gs, gs, 1);
         }
       }
     },

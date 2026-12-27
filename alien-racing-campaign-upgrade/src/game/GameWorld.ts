@@ -257,6 +257,8 @@ export class GameWorld {
   private playerStrike: { elapsed: number; targetId: string; shots: number; recoil: number } | null = null;
   /** Player over a drift strip this frame (HUD + audio edge). */
   private playerOnStrip = false;
+  /** Player was airborne last frame (landing-dust edge detection). */
+  private wasAirborne = false;
   /** Double Strike / deploy camera blend 0..1 (eased in and out). */
   private strikeCamBlend = 0;
   private readonly camLookSm = new THREE.Vector3();
@@ -372,8 +374,12 @@ export class GameWorld {
 
     this.kart = createKartModel({
       driver: this.heroCharacter === 'robot' ? 'alien' : 'human', theme: 'hero',
-      plateNumber: this.heroCharacter === 'robot' ? '00' : '1',
-      palette: {
+      plateNumber: this.heroCharacter === 'robot' ? 'R0' : '1',
+      palette: this.heroCharacter === 'robot' ? {
+        // R0-Z1K's own battle machine: gunmetal + champion red (distinct from Marcus's kart
+        // and from the boss's purple machine; cosmetics paint applies to Marcus only).
+        paint: 0x454b59, paintDark: 0x22252e, nose: 0xff4054, pods: 0x9aa3b8, stripe: 0xff4054, glow: 0xff7a4a, flame: 0xff7a2e,
+      } : {
         paint: this.look.paint.paint, paintDark: this.look.paint.paintDark, nose: this.look.paint.nose,
         pods: this.look.paint.pods, stripe: this.look.paint.stripe, glow: this.look.paint.glow, flame: this.look.trail,
       },
@@ -1014,6 +1020,8 @@ export class GameWorld {
   private explodeRocket(x: number, y: number, z: number): void {
     this.burstSparks(x, y, z, 0xff8a2b, 30, 14);
     this.burstSparks(x, y, z, 0xffd23f, 16, 9);
+    this.burstSparks(x, y, z, 0xfff3d6, 10, 6); // white-hot core flash
+    this.burstSparks(x, y, z, 0x554a63, 8, 4); // dark debris/smoke flecks
     this.shockwaves.spawn(x, y, z, 0xff8a2b, 9, 0.5);
     this.shockwaves.spawn(x, y, z, 0xff4054, 6, 0.4);
   }
@@ -1148,6 +1156,9 @@ export class GameWorld {
     if (nearPlayer) {
       this.audio.playMineDeploy();
       this.shockwaves.spawn(mx, this.track.points[i].y, mz, 0xff4054, 5.5, 0.4);
+      // Plant impact dust: tan dirt kicked up by the planting hand + hot sparks.
+      this.burstSparks(mx, this.track.points[i].y + 0.25, mz, 0xc9a06a, 10, 3.5);
+      this.burstSparks(mx, this.track.points[i].y + 0.25, mz, 0xff8a2b, 5, 5);
     }
     return true;
   }
@@ -1923,6 +1934,12 @@ export class GameWorld {
       const limit = this.track.wallHalfWidth - V.collision_half_width;
       this.physics.constrainToBarrier(after.lateral, this.track.rightX[after.index], this.track.rightZ[after.index], limit);
 
+      // Landing dust puff when the kart touches down after a ramp launch.
+      if (this.wasAirborne && !st.airborne && st.forwardSpeed > 6) {
+        this.burstSparks(st.x, st.y + 0.2, st.z, 0xc9a06a, 12, 5);
+      }
+      this.wasAirborne = st.airborne;
+
       // Blue Drift Charge Strip: driving over one banks drift-meter charge with a
       // visible pour of blue energy into the kart (AI racers collect the same way).
       const onStripNow = driving && !st.airborne && st.forwardSpeed > 4 && stripAtIndex(this.track.count, surfaceIdx);
@@ -1935,6 +1952,18 @@ export class GameWorld {
         }
       }
       this.playerOnStrip = onStripNow;
+
+      // Drift tyre smoke: soft grey puffs kicked up from the rear wheels while sliding.
+      if (st.drifting && !st.airborne && Math.random() < 0.65) {
+        const rx = Math.cos(st.heading), rz = -Math.sin(st.heading);
+        for (const sideOff of [-0.62, 0.62]) {
+          this.particles.emit(
+            st.x - Math.sin(st.heading) * 1.7 + rx * sideOff, st.y + 0.25, st.z - Math.cos(st.heading) * 1.7 + rz * sideOff,
+            (Math.random() - 0.5) * 2, 1 + Math.random() * 1.5, (Math.random() - 0.5) * 2,
+            0.5, 0.62, 0.6, 0.68,
+          );
+        }
+      }
 
       // Solid obstacles: rocks and crystal pillars push the kart back and cost speed.
       for (const ob of this.obstacles.instances) {
@@ -2193,6 +2222,9 @@ export class GameWorld {
     if (nearPlayer) {
       this.audio.playMineDeploy();
       this.shockwaves.spawn(mx, this.track.points[i].y, mz, 0xff4054, 5.5, 0.4);
+      // Plant impact dust: tan dirt kicked up by the planting hand + hot sparks.
+      this.burstSparks(mx, this.track.points[i].y + 0.25, mz, 0xc9a06a, 10, 3.5);
+      this.burstSparks(mx, this.track.points[i].y + 0.25, mz, 0xff8a2b, 5, 5);
     }
   }
 
@@ -2514,7 +2546,7 @@ export class GameWorld {
     if (st.nitroActive || st.padBoostActive) {
       for (let k = 0; k < this.kart.exhaustPoints.length; k++) {
         const p = root.localToWorld(this.kart.exhaustPoints[k].clone());
-        for (let j = 0; j < 2; j++) {
+        for (let j = 0; j < 1; j++) { // one exhaust puff per nozzle per frame (the layered flame cones carry the plume now; dense additive puffs bloomed into a white blob)
           let cr = 0.2;
           let cg = 0.9;
           let cb = 1.0;
@@ -2531,13 +2563,13 @@ export class GameWorld {
             p.x + rnd(0.2),
             p.y + rnd(0.2),
             p.z + rnd(0.2),
-            -fx * 15 + rnd(2.5),
+            -fx * 11 + rnd(2.5),
             rnd(1.8),
-            -fz * 15 + rnd(2.5),
-            0.35,
-            cr,
-            cg,
-            cb,
+            -fz * 11 + rnd(2.5),
+            0.25,
+            cr * 0.7,
+            cg * 0.7,
+            cb * 0.7,
           );
         }
       }
