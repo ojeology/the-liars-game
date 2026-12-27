@@ -177,6 +177,12 @@ button {
 .slot-bar i { display: block; height: 100%; background: #3be8ff; transform-origin: left; }
 .slot-note { margin-top: 4px; display: inline-block; padding: 3px 8px; border-radius: 8px; font-size: 11px; font-weight: 800; background: rgba(18,7,40,0.85); color: #7dff8a; }
 .slot-note.full { color: #ffd23f; }
+/* Earth Shockwave: hero-exclusive, separate from the ordinary slot, once per race. */
+.shockwave-btn { pointer-events: auto; display: flex; align-items: center; gap: 9px; width: clamp(142px, 25vw, 186px); min-height: clamp(52px, 15vh, 68px); margin-top: 8px; padding: 5px 10px; border-radius: 16px; border: 3px solid #ffd23f; background: linear-gradient(160deg, rgba(70,45,5,0.92), rgba(20,12,40,0.9)); color: #fff; box-shadow: 0 0 18px rgba(255,210,63,0.4); touch-action: none; user-select: none; }
+.shockwave-btn[aria-disabled='false']:active { transform: scale(0.94); }
+.shockwave-btn[data-state='used'] { opacity: 0.45; border-color: rgba(255,255,255,0.3); box-shadow: none; filter: grayscale(0.8); }
+.shockwave-btn[data-state='locked'] { opacity: 0.55; border-color: rgba(255,255,255,0.3); box-shadow: none; }
+.shockwave-btn .slot-text small { color: #ffd23f; }
 .unlock-card { display: flex; align-items: center; gap: 14px; padding: 10px 12px; margin-top: 10px; border-radius: 16px; background: linear-gradient(135deg, rgba(255,42,60,0.22), rgba(91,35,168,0.35)); border: 2px solid #ff4054; }
 .unlock-card h3 { margin: 2px 0 4px; font-size: clamp(18px, 5.5vh, 26px); font-weight: 900; font-style: italic; color: #ff6b7d; line-height: 1; }
 .unlock-card .uk { font-size: clamp(9px, 2.8vh, 11px); font-weight: 900; letter-spacing: 0.16em; color: #ffd23f; }

@@ -20,6 +20,8 @@ export interface SurfaceInfo {
   rightX: number;
   rightZ: number;
   onShoulder: boolean;
+  /** Track surface height (Y) under the kart. Optional: when supplied, ramp launches/jumps engage. */
+  surfaceY?: number;
 }
 
 /** Complete physical state of the kart. Read-only for the rest of the game. */
@@ -102,6 +104,14 @@ export interface KartState {
   launchSpin: number;
   launchVel: number;
   launchSpinVel: number;
+  /** Ramp jump: airborne flag, height above the surface, vertical velocity and air pitch (radians, +nose up). */
+  airborne: boolean;
+  airHeight: number;
+  airVelY: number;
+  airPitch: number;
+  /** One-frame flags for launch/landing feedback (sound, suspension, camera). */
+  justLaunched: boolean;
+  justLanded: boolean;
 }
 
 export function createKartState(): KartState {
@@ -155,6 +165,12 @@ export function createKartState(): KartState {
     launchSpin: 0,
     launchVel: 0,
     launchSpinVel: 0,
+    airborne: false,
+    airHeight: 0,
+    airVelY: 0,
+    airPitch: 0,
+    justLaunched: false,
+    justLanded: false,
   };
 }
 
@@ -173,6 +189,9 @@ export class KartPhysics {
   private hitCooldown = 0;
   private wallContact = false;
   private disruptClock = 0;
+  private lastSurfaceY: number | null = null;
+  private prevGroundSlope = 0;
+  private surfaceFrames = 0;
   private topSpeedMul = 1;
   private accelMul = 1;
 
@@ -237,6 +256,14 @@ export class KartPhysics {
     s.launchSpin = 0;
     s.launchVel = 0;
     s.launchSpinVel = 0;
+    s.airborne = false;
+    s.airHeight = 0;
+    s.airVelY = 0;
+    s.airPitch = 0;
+    s.justLaunched = false;
+    s.justLanded = false;
+    this.lastSurfaceY = null;
+    this.prevGroundSlope = 0;
     this.disruptClock = 0;
     this.hopVelocity = 0;
     this.prevForwardSpeed = 0;
@@ -303,6 +330,25 @@ export class KartPhysics {
     if (s.launchOffset < 0.01) s.launchOffset = 0.02;
   }
 
+  /**
+   * Energy Blast hit (unshielded): a sharp speed cut and brief steering wobble.
+   * No launch - the blast staggers the kart rather than throwing it.
+   */
+  applyBlastDisruption(seconds: number = POWERUP.blast_disrupt_seconds, speedKeep: number = POWERUP.blast_speed_keep): void {
+    const s = this.state;
+    s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
+    this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
+    s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, seconds);
+    s.mineDisruptDuration = Math.max(s.mineDisruptDuration, seconds);
+    this.disruptClock = 0;
+    s.suspensionVel += 1.6;
+  }
+
+  /** Airborne getter (ramp jumps; mine launches are tracked separately). */
+  get isAirborne(): boolean {
+    return this.state.airborne;
+  }
+
   /** Triggers a track boost pad surge. */
   triggerBoostPad(): void {
     const s = this.state;
@@ -325,8 +371,53 @@ export class KartPhysics {
     s.driftHopJustStarted = false;
     s.padBoostJustStarted = false;
     s.impactSpeed = 0;
+    s.justLaunched = false;
+    s.justLanded = false;
     s.onShoulder = surface.onShoulder;
     s.braking = allowDriving && input.brake;
+
+    // Ramp jumps: when the surface was climbing steeply and suddenly falls away
+    // (a ramp lip), the kart leaves the ground on a ballistic arc and lands when
+    // its height above the surface returns to zero. Steering remains possible but
+    // weaker in the air, and drifting does not engage mid-flight.
+    if (surface.surfaceY !== undefined) {
+      const surfY = surface.surfaceY;
+      // The projection snaps to discrete samples, so measure slope between sample
+      // changes (over however many frames that took) instead of per-frame deltas.
+      let groundSlope = this.prevGroundSlope;
+      if (this.lastSurfaceY === null) {
+        this.lastSurfaceY = surfY;
+        this.surfaceFrames = 0;
+      } else if (surfY !== this.lastSurfaceY) {
+        groundSlope = (surfY - this.lastSurfaceY) / Math.max(dt * (this.surfaceFrames + 1), 1e-4);
+        this.lastSurfaceY = surfY;
+        this.surfaceFrames = 0;
+      } else {
+        this.surfaceFrames += 1;
+      }
+      if (!s.airborne && this.prevGroundSlope > 6 && groundSlope < -5 && s.forwardSpeed > 18) {
+        s.airborne = true;
+        s.airVelY = Math.min(11, Math.max(3.5, this.prevGroundSlope * 0.58));
+        s.airHeight = 0.05;
+        s.justLaunched = true;
+      }
+      if (s.airborne) {
+        s.airVelY -= 21 * dt;
+        s.airHeight += s.airVelY * dt;
+        if (s.airHeight <= 0) {
+          s.airHeight = 0;
+          s.airborne = false;
+          s.justLanded = true;
+          s.suspensionVel += 2.4;
+        }
+      }
+      s.airPitch = s.airborne ? clamp(s.airVelY * 0.04, -0.32, 0.28) : 0;
+      if (surfY !== undefined) this.prevGroundSlope = groundSlope;
+    } else {
+      s.airborne = false;
+      s.airHeight = 0;
+      s.airPitch = 0;
+    }
 
     let steerTarget = allowDriving ? clamp(input.steer, -1, 1) : 0;
     // Mine disruption: a gentle sideways wobble on steering input that eases out at the end.
@@ -347,7 +438,7 @@ export class KartPhysics {
     const steerNeeded = wasDrifting ? S.drift_minimum_steer * 0.5 : S.drift_minimum_steer;
     const speedNeeded = wasDrifting ? S.drift_minimum_speed * 0.8 : S.drift_minimum_speed;
     const isDriftingNow =
-      s.driftHeld && Math.abs(s.steer) >= steerNeeded && s.forwardSpeed >= speedNeeded;
+      s.driftHeld && !s.airborne && Math.abs(s.steer) >= steerNeeded && s.forwardSpeed >= speedNeeded;
 
     // Mini-hop when first initiating drift
     if (!wasDrifting && isDriftingNow && s.forwardSpeed >= S.drift_minimum_speed) {
@@ -472,6 +563,7 @@ export class KartPhysics {
     const reverseSign = s.forwardSpeed < -0.5 ? -1 : 1;
     let yawRate = -s.steer * S.steering_strength * lowSpeed * highSpeed * reverseSign;
     if (s.drifting) yawRate *= S.drift_yaw_multiplier;
+    if (s.airborne) yawRate *= 0.45; // limited air control - enough to choose a landing line
     const yawCap = s.drifting ? S.max_drift_yaw_rate : S.max_yaw_rate;
     yawRate = clamp(yawRate, -yawCap, yawCap);
     s.heading += yawRate * dt;

@@ -1,10 +1,29 @@
 /**
- * ALIEN RACING - Level 1 PowerGate and power-up rules & tuning.
- * Pure data and types, imported by gameplay logic, UI and tests alike.
+ * ALIEN RACING - beginner power-up rules & tuning (pure data, shared by gameplay, UI and tests).
+ *
+ * The beginner collection has four ordinary power-ups that live in the single inventory slot:
+ * Energy Blast, Pulse Mine, Plasma Shield and Volt Surge. Names, effects and models stay
+ * modular so the collection can grow later. Earth Shockwave is NOT an ordinary power-up:
+ * it is the human hero's exclusive once-per-race ability and never comes from a PowerGate.
  */
 
-/** Power-ups the human player can store in the single Level 1 slot. */
-export type PlayerPowerUp = 'plasmaShield' | 'voltSurge';
+/** Ordinary (slot) power-ups a racer can collect from a green PowerGate. */
+export type PlayerPowerUp = 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge';
+
+/** All four beginner power-ups, unlocked for the player after Race 1 (First Contact). */
+export const BEGINNER_POWER_UPS: readonly PlayerPowerUp[] = ['energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge'];
+
+/** The starter pool used during Race 1 itself, before the beginner collection unlocks. */
+export const STARTER_POWER_UPS: readonly PlayerPowerUp[] = ['plasmaShield', 'voltSurge'];
+
+/** Human-readable names for HUD labels, pickups and test diagnostics. */
+export const POWERUP_NAMES: Record<PlayerPowerUp, string> = {
+  energyBlast: 'Energy Blast',
+  pulseMine: 'Pulse Mine',
+  plasmaShield: 'Plasma Shield',
+  voltSurge: 'Volt Surge',
+};
+
 /** PowerGate categories. The Mystery Gate is reserved for future levels and does not exist here. */
 export type GateCategory = 'green' | 'red';
 
@@ -37,7 +56,7 @@ export const POWERUP = {
   mine_max_live: 8,
   /** Ground distance (m) at which a kart touches a mine. */
   mine_hit_radius: 2.55,
-  /** Vertical tolerance (m) for touching a mine (never airborne in Level 1). */
+  /** Vertical tolerance (m) for touching a mine. Jumps clear a mine only when well airborne. */
   mine_height_tolerance: 3,
   /** Seconds of disruption after an unshielded mine hit. */
   mine_disrupt_seconds: 1.8,
@@ -46,11 +65,43 @@ export const POWERUP = {
   /** Amplitude (input units, -1..1) of the gentle steering interference during disruption. */
   mine_steer_interference: 0.42,
 
+  /** Energy Blast projectile speed (world units / second). */
+  blast_speed: 95,
+  /** Energy Blast lifetime in seconds before it fades out. */
+  blast_lifetime: 2.4,
+  /** Distance (m) at which a blast projectile touches a kart. */
+  blast_hit_radius: 2.6,
+  /** Vertical tolerance (m) for a blast hit. */
+  blast_height_tolerance: 3.2,
+  /** Share of speed kept after an unshielded Energy Blast hit. */
+  blast_speed_keep: 0.55,
+  /** Seconds of steering disruption after an unshielded Energy Blast hit. */
+  blast_disrupt_seconds: 1.1,
+  /** Energy Blast only considers rivals within this distance ahead. */
+  blast_range: 68,
+
+  /** Earth Shockwave radius (m) - only racers inside it are affected. */
+  shockwave_radius: 24,
+  /** Share of speed kept by racers caught in Earth Shockwave. */
+  shockwave_speed_keep: 0.48,
+  /** Seconds of disruption inflicted by Earth Shockwave. */
+  shockwave_disrupt_seconds: 1.3,
+
+  /** AI re-evaluates its held power-up at most this often (seconds). */
+  ai_think_seconds: 0.35,
+  /** Minimum gap between two AI activations of the same racer (seconds). */
+  ai_activation_cooldown: 2.5,
+
   /** When in the countdown the rival's scripted Volt Surge starts (countdown seconds remaining). */
   cheat_at_remaining: 1.8,
 } as const;
 
-/** Returns true only for power-ups the human can store from the green gate. */
+/** Returns true only for the four ordinary beginner power-ups the green gate can award. */
 export function isGreenPowerUp(value: unknown): value is PlayerPowerUp {
-  return value === 'plasmaShield' || value === 'voltSurge';
+  return value === 'energyBlast' || value === 'pulseMine' || value === 'plasmaShield' || value === 'voltSurge';
+}
+
+/** Display name helper (keeps callers free of long lookup chains). */
+export function powerUpName(kind: PlayerPowerUp): string {
+  return POWERUP_NAMES[kind];
 }

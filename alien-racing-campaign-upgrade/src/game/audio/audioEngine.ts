@@ -456,6 +456,36 @@ export class AudioEngine {
     }
   }
 
+  /** Energy Blast launch: a bright charging zap that sweeps upward. */
+  playEnergyBlast(): void {
+    this.tone(320, 0.22, 'sawtooth', 0.13, 1400);
+    this.tone(1600, 0.14, 'square', 0.07, 2400, 0.03);
+    this.playNoiseBurst(0.16, 0.12, 3200, 'highpass');
+  }
+
+  /** Energy Blast impact on an unshielded kart: sharp crack plus a low thump. */
+  playBlastHit(): void {
+    this.tone(240, 0.4, 'sine', 0.34, 60);
+    this.tone(980, 0.18, 'square', 0.12, 220, 0.01);
+    this.playNoiseBurst(0.3, 0.3, 1400, 'bandpass');
+  }
+
+  /** Earth Shockwave: deep sub sweep with a crackling energy ring. */
+  playShockwave(): void {
+    this.tone(110, 0.9, 'sine', 0.45, 34);
+    this.tone(220, 0.7, 'triangle', 0.2, 55, 0.02);
+    this.playNoiseBurst(0.7, 0.35, 900, 'lowpass');
+    for (let i = 0; i < 6; i++) {
+      this.tone(700 + (i % 3) * 260, 0.08, 'sawtooth', 0.09, 240, 0.05 + i * 0.07);
+    }
+  }
+
+  /** Ramp launch: a short rising whoosh as the kart leaves the ground. */
+  playAirborne(): void {
+    this.tone(300, 0.28, 'sine', 0.1, 760);
+    this.playNoiseBurst(0.22, 0.1, 1800, 'bandpass');
+  }
+
   /** Boss race intro: a low two-tone alarm with a sub hit. */
   playBossAlarm(): void {
     this.tone(110, 0.5, 'sawtooth', 0.16, 70);

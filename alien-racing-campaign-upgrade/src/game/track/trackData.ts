@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   CHECKPOINT_FRACTIONS,
+  RAMP_SPECS,
   ROAD_HALF_WIDTH,
   SHOULDER_HALF_WIDTH,
   TRACK_CONTROL_POINTS,
@@ -8,6 +9,13 @@ import {
   WALL_HALF_WIDTH,
   WALL_HEIGHT,
 } from './trackLayout';
+
+/** Resolved ramp on the sampled centreline (lip = last rising sample before the drop). */
+export interface RampInfo {
+  startSample: number;
+  lipSample: number;
+  height: number;
+}
 
 /**
  * Sampled, queryable representation of the circuit centreline.
@@ -32,6 +40,8 @@ export interface TrackData {
   spacing: number;
   /** Sample indices of the intermediate checkpoints. */
   checkpointIndices: [number, number];
+  /** Jump ramps carved into the elevation profile. */
+  ramps: RampInfo[];
   roadHalfWidth: number;
   shoulderHalfWidth: number;
   wallHalfWidth: number;
@@ -61,6 +71,19 @@ export function buildTrackData(): TrackData {
   const sampled = curve.getSpacedPoints(count);
   // getSpacedPoints returns count + 1 points for a closed curve (last == first).
   const points = sampled.slice(0, count);
+
+  // Carve jump ramps into the elevation profile: the road climbs steeply to a lip and
+  // then falls straight back to the base curve, so a fast kart launches off the crest.
+  const ramps: RampInfo[] = [];
+  for (const spec of RAMP_SPECS) {
+    const start = wrapIndex(spec.startSample, count);
+    for (let k = 0; k < spec.length; k++) {
+      const t = spec.length <= 1 ? 1 : k / (spec.length - 1);
+      const lift = spec.height * (0.55 * t + 0.45 * t * t * t);
+      points[wrapIndex(start + k, count)].y += lift;
+    }
+    ramps.push({ startSample: start, lipSample: wrapIndex(start + spec.length - 1, count), height: spec.height });
+  }
 
   const tangentX = new Float32Array(count);
   const tangentZ = new Float32Array(count);
@@ -104,6 +127,7 @@ export function buildTrackData(): TrackData {
       Math.round(count * CHECKPOINT_FRACTIONS[0]),
       Math.round(count * CHECKPOINT_FRACTIONS[1]),
     ],
+    ramps,
     roadHalfWidth: ROAD_HALF_WIDTH,
     shoulderHalfWidth: SHOULDER_HALF_WIDTH,
     wallHalfWidth: WALL_HALF_WIDTH,

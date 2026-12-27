@@ -17,21 +17,38 @@ export const TRACK_CONTROL_POINTS: ReadonlyArray<readonly [number, number, numbe
   [-40, 0, 70],
   [40, 0.5, 70],
   [120, 1.5, 70],
-  [185, 3, 60], // entry to the long sweeper
-  [235, 4, 20],
-  [240, 4, -40],
-  [205, 3, -95],
-  [150, 2, -120],
-  [90, 1, -105], // tight bend in
+  [185, 4, 60], // entry to the long sweeper (raised banking)
+  [235, 6, 20],
+  [240, 6, -40],
+  [205, 4.5, -95],
+  [150, 3, -120],
+  [90, 1.5, -105], // tight bend in
   [55, 0.5, -70], // tight bend apex
   [70, 0, -35], // tight bend out
   [20, 0, -20],
   [-40, 0, -45], // infield chicane entry
   [-120, 0, -55],
-  [-190, 0, -30],
-  [-225, 1, 10], // western descent
-  [-200, 2, 45],
-  [-160, 3, 70], // back onto the start straight
+  [-190, 0.5, -30],
+  [-225, 3, 10], // western climb (elevated section)
+  [-200, 4.5, 45],
+  [-160, 5, 70], // elevated approach back onto the start straight
+];
+
+/** A jump ramp on the centreline: rises over `length` samples to `height`, then drops at the lip. */
+export interface RampSpec {
+  startSample: number;
+  length: number;
+  height: number;
+}
+
+/**
+ * Launch ramps carved into the sampled elevation profile (see trackData.ts).
+ * Landing zones are deliberately free of obstacles, gates and boost pads.
+ */
+export const RAMP_SPECS: readonly RampSpec[] = [
+  { startSample: 148, length: 11, height: 2.4 },
+  { startSample: 452, length: 11, height: 2.9 },
+  { startSample: 690, length: 12, height: 2.3 },
 ];
 
 /** Number of evenly spaced samples along the centreline. */

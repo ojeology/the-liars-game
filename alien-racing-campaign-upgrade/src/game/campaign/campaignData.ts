@@ -124,6 +124,12 @@ export interface CampaignSave {
   races: Partial<Record<RaceId, RaceSave>>;
   bossDefeated: boolean;
   stageCompleted: boolean;
+  /**
+   * True once the four beginner power-ups (Energy Blast, Pulse Mine, Plasma Shield,
+   * Volt Surge) are unlocked for PowerGate collection. Granted by completing Race 1
+   * (First Contact); existing saves that already finished Race 1 migrate automatically.
+   */
+  beginnerPowerUpsUnlocked: boolean;
 }
 
 export interface RaceSave {

@@ -42,7 +42,7 @@ let inv = new PlayerPowerUps();
 let ev = pg.evaluateRacer('player', gx, gz, inv.held !== null);
 ok(ev.length === 1 && ev[0].outcome === 'awarded', 'Player collects from a ready green gate');
 const firstAward = ev[0].outcome === 'awarded' ? ev[0].powerUp : null;
-ok(firstAward === 'plasmaShield' || firstAward === 'voltSurge', 'Green gate awards Plasma Shield or Volt Surge', String(firstAward));
+ok(firstAward === 'plasmaShield' || firstAward === 'voltSurge' || firstAward === 'energyBlast' || firstAward === 'pulseMine', 'Green gate awards one of the four beginner power-ups', String(firstAward));
 const se = firstAward ? inv.store(firstAward) : null;
 ok(se?.type === 'collected' && inv.held === firstAward, 'Collected power-up enters the inventory slot');
 ok(Math.abs(green.cooldownRemaining - 5) < 1e-6, 'Green gate enters exactly 5-second cooldown');
@@ -70,16 +70,30 @@ inv.held = null;
 ev = pg.evaluateRacer('player', gx, gz, false);
 ok(ev.some((e) => e.outcome === 'awarded'), 'Gate awards again once recharged and re-entered');
 
-// 50/50 distribution check over 4000 draws.
+// Uniform distribution check over 4000 draws: all four beginner power-ups appear.
 const pg2 = new PowerGateSystem(track, lcg(1234));
-let sCount = 0, vCount = 0;
+const dist: Record<string, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0 };
 for (let i = 0; i < 4000; i++) {
   pg2.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
   const r = pg2.evaluateRacer('player', green.x, green.z, false);
   const a = r.find((e) => e.outcome === 'awarded');
-  if (a && a.outcome === 'awarded') { if (a.powerUp === 'plasmaShield') sCount++; else vCount++; }
+  if (a && a.outcome === 'awarded') dist[a.powerUp] += 1;
 }
-ok(sCount > 1700 && vCount > 1700 && sCount + vCount === 4000, 'Awards are approximately 50/50', `${sCount} shield / ${vCount} volt`);
+const dTotal = Object.values(dist).reduce((a, b) => a + b, 0);
+ok(dTotal === 4000 && Object.values(dist).every((n) => n > 800), 'Awards cover all four beginner power-ups roughly evenly', JSON.stringify(dist));
+// Starter pool (Race 1 before unlock) never awards Energy Blast or Pulse Mine, and AI can collect too.
+const pgStarter = new PowerGateSystem(track, lcg(77), undefined, 5, ['plasmaShield', 'voltSurge']);
+let starterBad = 0;
+for (let i = 0; i < 300; i++) {
+  pgStarter.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
+  const r = pgStarter.evaluateRacer('player', green.x, green.z, false);
+  const a = r.find((e) => e.outcome === 'awarded');
+  if (a && a.outcome === 'awarded' && (a.powerUp === 'energyBlast' || a.powerUp === 'pulseMine')) starterBad += 1;
+}
+ok(starterBad === 0, 'Starter pool (pre-unlock) only awards Plasma Shield / Volt Surge');
+pgStarter.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
+const aiAward = pgStarter.evaluateRacer('rival-1', green.x, green.z, false);
+ok(aiAward.some((e) => e.outcome === 'awarded'), 'AI racers collect from green gates under the same rules');
 
 // 3: Manual activation and slot clearing.
 const pu = new PlayerPowerUps();
@@ -107,8 +121,12 @@ for (let pass = 0; pass < 5; pass++) {
 }
 ok(GATE_SPECS.every((g) => g.category === 'green' || g.category === 'red'), 'Only red and green gates exist');
 ok(!pg2.gates.some((g) => g.spec.category !== 'green' && g.spec.category !== 'red'), 'Mystery gates are not implemented');
-const pmAttempt = new PlayerPowerUps().store('pulseMine' as never);
-ok(pmAttempt.type !== 'collected', 'Player inventory refuses Pulse Mine before unlock');
+const pmAttempt = new PlayerPowerUps().store('pulseMine');
+ok(pmAttempt.type === 'collected', 'Pulse Mine can be stored once the beginner collection is unlocked (gate pool enforces the pre-unlock starter restriction)');
+const pmFull = new PowerGateSystem(track, lcg(5));
+pmFull.gates.forEach((g) => { g.cooldownRemaining = 0; g.inside.clear(); });
+const shockAward = pmFull.evaluateRacer('player', green.x, green.z, false);
+ok(shockAward.every((e) => !(e.outcome === 'awarded' && (e.powerUp as string) === 'earthShockwave')), 'Earth Shockwave is never awarded by a PowerGate');
 
 // 8: Volt Surge manual activation behaviour lives in physics tests; here duration 2s & slot rule.
 

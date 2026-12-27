@@ -14,7 +14,9 @@ import { RivalRacer } from './racing/rivalRacer';
 import { PowerGateSystem } from './powerups/powerGate';
 import { PlayerPowerUps } from './powerups/playerPowerUps';
 import { PulseMineField } from './powerups/pulseMine';
-import { POWERUP, PlayerPowerUp } from './powerups/powerupTypes';
+import { BEGINNER_POWER_UPS, POWERUP, PlayerPowerUp, powerUpName, STARTER_POWER_UPS } from './powerups/powerupTypes';
+import { decideAiPowerUp } from './powerups/aiPowerUpBrain';
+import { assistedSteer, cornerAhead } from './racing/assistedDrift';
 import { MineDirector } from './racing/mineDirector';
 import { unlockPulseMine, isPulseMineUnlocked } from './racing/progression';
 import {
@@ -31,7 +33,7 @@ import { makeGlowDotTexture } from './render/textures';
 import { PALETTE } from './render/palette';
 import { formatTime } from './racing/formatTime';
 import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from './config/playerSettings';
-import { BOSS_SPEC, CampaignSave, CHARACTER_DEFS, defaultSave, equippedLook, EquippedLook, RACE_BY_ID, RaceDef, RaceId, RaceKind, upgradeEffects, UpgradeEffects } from './campaign/campaign';
+import { BOSS_SPEC, CampaignSave, CHARACTER_DEFS, defaultSave, equippedLook, EquippedLook, hasBeginnerPowerUps, RACE_BY_ID, RaceDef, RaceId, RaceKind, upgradeEffects, UpgradeEffects } from './campaign/campaign';
 import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from './racing/opponentField';
 import { createAlienVehicle, VehicleModel } from './vehicle/alienVehicles';
 
@@ -54,6 +56,19 @@ export const HERO_NAME = 'MARCUS VALE';
 export const RIVAL_NAME = 'ZARNOK';
 
 export type NitroState = 'idle' | 'charging' | 'ready' | 'active';
+
+/** One pooled Energy Blast projectile in flight. */
+interface BlastProjectile {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  ownerId: string;
+  age: number;
+  mesh: THREE.Group;
+}
 
 /** Everything the React HUD needs, produced a few times per second. */
 export interface HudSnapshot {
@@ -128,6 +143,17 @@ export interface HudSnapshot {
   slotFullHint: boolean;
   pulseMineUnlocked: boolean;
   pulseMineJustUnlocked: boolean;
+  /** Earth Shockwave (hero-exclusive, once per race): available to this racer at all. */
+  shockwaveAvailable: boolean;
+  /** Earth Shockwave still unused this race. */
+  shockwaveReady: boolean;
+  shockwaveUsed: boolean;
+  /** Beginner four unlocked for this save. */
+  beginnerUnlocked: boolean;
+  /** Assisted drift currently steering the kart into a corner. */
+  assistedDrift: boolean;
+  /** Kart airborne off a ramp. */
+  airborne: boolean;
 }
 
 /** Static circuit data for the race map. */
@@ -185,13 +211,27 @@ export class GameWorld {
   private readonly voltVisual: VoltVisual;
   private readonly rivalVoltVisual: VoltVisual;
   private readonly handMineProp: THREE.Group;
+  private readonly beginnerUnlocked: boolean;
   private deploySide = 1;
   private mineSpawnPending = false;
   private impactFlashTimer = 0;
   private slotFullHintTimer = 0;
   private pulseMineJustUnlocked = false;
+  /** Earth Shockwave: consumed for the rest of this race once used. */
+  private shockwaveUsed = false;
+  private assistedDriftActive = false;
+  /** Guards start() so one mounted world can never begin the same race twice. */
+  private startConsumed = false;
+  /** Energy Blast projectiles (pooled meshes, straight-line flight with honest misses). */
+  private readonly projectiles: BlastProjectile[] = [];
+  /** Plasma Shield bubbles for AI racers (5 opponents + boss). */
+  private readonly aiShieldVisuals: ShieldVisual[] = [];
   /** Instrumentation counters used by automated tests. */
-  readonly stats = { gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0, minesAbsorbed: 0, cheated: false };
+  readonly stats = {
+    gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0,
+    minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
+    blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0,
+  };
   private readonly session = new RaceSession();
   private readonly shadow: THREE.Mesh;
   private readonly rivalShadow: THREE.Mesh;
@@ -232,6 +272,9 @@ export class GameWorld {
     if (e.code === 'KeyE' || e.code === 'KeyQ') {
       e.preventDefault();
       if (!e.repeat) this.activatePowerUp();
+    } else if (e.code === 'KeyR') {
+      e.preventDefault();
+      if (!e.repeat) this.activateShockwave();
     }
   };
 
@@ -242,6 +285,9 @@ export class GameWorld {
     this.look = equippedLook(save);
     this.heroCharacter = this.look.characterId;
     this.heroName = CHARACTER_DEFS[this.heroCharacter].name;
+    // Beginner collection: all four after Race 1 (migrated saves included); the starter
+    // pair (Shield + Volt) during Race 1 itself.
+    this.beginnerUnlocked = hasBeginnerPowerUps(save) || save.races?.race1?.completed === true;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -307,7 +353,7 @@ export class GameWorld {
     this.particles = new ParticleSystem(this.scene, makeGlowDotTexture());
     this.skidmarks = new SkidmarkSystem(this.scene);
     this.wildlife = createWildlife(this.scene, this.track);
-    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.effects.gateCooldown);
+    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.effects.gateCooldown, this.beginnerUnlocked ? BEGINNER_POWER_UPS : STARTER_POWER_UPS);
     this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
     this.gateVisuals = this.powerGates.gates.map((g) => {
       const v = createGateVisual(g);
@@ -327,6 +373,18 @@ export class GameWorld {
     this.handMineProp.position.set(0, 0.12, 0.05);
     this.handMineProp.visible = false;
     this.rivalKart.driver?.bone('Hand.R').add(this.handMineProp);
+    // Energy Blast projectile pool + AI shield bubbles.
+    for (let i = 0; i < 6; i++) {
+      const grp = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffa02e }));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0xff8a1f, transparent: true, opacity: 0.85, depthWrite: false }));
+      halo.scale.set(2.4, 2.4, 1);
+      grp.add(core, halo);
+      grp.visible = false;
+      this.scene.add(grp);
+      this.projectiles.push({ active: false, x: 0, y: -50, z: 0, vx: 0, vz: 0, ownerId: '', age: 0, mesh: grp });
+      this.aiShieldVisuals.push(createShieldVisual(this.scene));
+    }
     window.addEventListener('keydown', this.onPowerKey);
 
     this.chase = new ChaseCamera(this.aspect());
@@ -380,12 +438,16 @@ export class GameWorld {
 
   /** Starts the race: grid introduction, countdown, then GO. Call from a user gesture. */
   start(): void {
+    // One mounted world begins its race exactly once; duplicate start calls are ignored.
+    if (this.startConsumed) return;
+    this.startConsumed = true;
     this.audio.unlock();
     this.paused = false;
     this.resetRace();
   }
 
   restart(): void {
+    this.startConsumed = true;
     this.audio.unlock();
     this.paused = false;
     this.resetRace();
@@ -523,7 +585,7 @@ export class GameWorld {
       bossActive: this.bossActive,
       heroCharacter: this.heroCharacter,
       overtakes: this.overtakes,
-      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations,
+      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations + this.stats.blastActivations + this.stats.mineActivations,
       hitsTaken: this.stats.mineHitsTaken,
       tutorialCue: this.tutorialCueText(),
       racers: this.buildRacerMarkers(),
@@ -544,6 +606,12 @@ export class GameWorld {
       slotFullHint: this.slotFullHintTimer > 0,
       pulseMineUnlocked: isPulseMineUnlocked(),
       pulseMineJustUnlocked: this.pulseMineJustUnlocked,
+      shockwaveAvailable: this.heroCharacter === 'hero',
+      shockwaveReady: this.heroCharacter === 'hero' && !this.shockwaveUsed,
+      shockwaveUsed: this.shockwaveUsed,
+      beginnerUnlocked: this.beginnerUnlocked,
+      assistedDrift: this.assistedDriftActive,
+      airborne: st.airborne,
     };
   }
 
@@ -587,15 +655,327 @@ export class GameWorld {
       this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x3be8ff, 6.5, 0.45);
       this.showMessage('PLASMA SHIELD ON!', 1.2);
       this.triggerHaptic([25, 20, 25]);
-    } else {
+    } else if (ev.powerUp === 'voltSurge') {
       this.stats.voltActivations += 1;
       this.physics.triggerVoltSurge(this.effects.voltDuration, POWERUP.volt_surge_speed);
       this.audio.playVoltSurge();
       this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x59f3ff, 8, 0.45);
       this.showMessage('VOLT SURGE!', 1.2);
       this.triggerHaptic([25, 15, 25]);
+    } else if (ev.powerUp === 'energyBlast') {
+      this.stats.blastActivations += 1;
+      const target = this.nearestRivalAhead(st, this.kartIndex, POWERUP.blast_range);
+      this.fireBlast('player', st, target?.state ?? null, true);
+      this.showMessage(target ? 'ENERGY BLAST FIRED!' : 'ENERGY BLAST!', 1.2);
+      this.triggerHaptic([25, 15, 25]);
+    } else {
+      // pulseMine (player-planted behind the kart; the boss keeps its physical animation)
+      this.stats.mineActivations += 1;
+      this.plantMineBehind('player', st);
+      this.showMessage('PULSE MINE DEPLOYED!', 1.2);
+      this.triggerHaptic([25, 15, 25]);
     }
     return true;
+  }
+
+  /**
+   * EARTH SHOCKWAVE - the human hero's exclusive signature ability.
+   * Separate from the ordinary slot: own button (and R key), once per race, never
+   * collectible from PowerGates, never given to AI racers. Affects only rivals
+   * inside POWERUP.shockwave_radius; shields absorb it (and discharge).
+   */
+  activateShockwave(): boolean {
+    if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
+    if (this.heroCharacter !== 'hero') return false;
+    if (this.shockwaveUsed) return false;
+    this.shockwaveUsed = true;
+    this.stats.shockwavesUsed += 1;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    this.audio.playShockwave();
+    this.shockwaves.spawn(st.x, gy, st.z, 0xffd23f, POWERUP.shockwave_radius, 0.85);
+    this.shockwaves.spawn(st.x, gy + 0.4, st.z, 0x2de2e6, POWERUP.shockwave_radius * 0.62, 0.6);
+    this.chase.shake(0.5);
+    this.triggerHaptic([60, 40, 80]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > POWERUP.shockwave_radius) continue;
+      if (r.racer.absorbShield()) {
+        this.burstSparks(rs.x, rs.y, rs.z, 0x3be8ff, 16, 10);
+        continue;
+      }
+      r.racer.applyImpact(POWERUP.shockwave_disrupt_seconds, POWERUP.shockwave_speed_keep);
+      this.burstSparks(rs.x, rs.y, rs.z, 0xffd23f, 20, 12);
+      hits += 1;
+    }
+    this.stats.shockwaveHits += hits;
+    this.showMessage(hits > 0 ? `EARTH SHOCKWAVE! ${hits} RIVAL${hits === 1 ? '' : 'S'} HIT!` : 'EARTH SHOCKWAVE!', 1.8);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- combat helpers
+
+  /** All AI-controlled racers on track with stable ids (opponents + boss when active). */
+  private allAiRacers(): Array<{ id: string; racer: RivalRacer }> {
+    const out: Array<{ id: string; racer: RivalRacer }> = [];
+    this.opponentField.entries.forEach((e, i) => out.push({ id: `opp-${i}`, racer: e.racer }));
+    if (this.bossActive) out.push({ id: 'boss', racer: this.rival });
+    return out;
+  }
+
+  private findAiRacer(id: string): RivalRacer | null {
+    return this.allAiRacers().find((r) => r.id === id)?.racer ?? null;
+  }
+
+  /** Along/across offsets of `other` relative to a racer at `index` (metres). */
+  private relativeOffsets(index: number, fromX: number, fromZ: number, otherX: number, otherZ: number): { along: number; across: number } {
+    const i = wrapIndex(index, this.track.count);
+    const dx = otherX - fromX, dz = otherZ - fromZ;
+    return {
+      along: dx * this.track.tangentX[i] + dz * this.track.tangentZ[i],
+      across: dx * this.track.rightX[i] + dz * this.track.rightZ[i],
+    };
+  }
+
+  /** Nearest rival state ahead of the given racer (within range and lane), else null. */
+  private nearestRivalAhead(from: KartState, index: number, range: number): { state: KartState } | null {
+    let best: KartState | null = null;
+    let bestAlong = Infinity;
+    const consider = (s: KartState) => {
+      if (s === from) return;
+      const { along, across } = this.relativeOffsets(index, from.x, from.z, s.x, s.z);
+      if (along > 2 && along < range && Math.abs(across) < 9 && along < bestAlong) { bestAlong = along; best = s; }
+    };
+    consider(this.physics.state);
+    for (const e of this.opponentField.entries) consider(e.racer.state);
+    if (this.bossActive) consider(this.rival.state);
+    return best ? { state: best } : null;
+  }
+
+  /** Sparks burst helper shared by combat effects. */
+  private burstSparks(x: number, y: number, z: number, colorHex: number, count: number, power: number): void {
+    const c = new THREE.Color(colorHex);
+    for (let k = 0; k < count; k++) {
+      this.particles.emit(
+        x, y + 0.4, z,
+        (Math.random() - 0.5) * power * 2, Math.random() * power, (Math.random() - 0.5) * power * 2,
+        0.55, c.r, c.g, c.b,
+      );
+    }
+  }
+
+  /** Plants a Pulse Mine on the road just behind a kart (player and non-boss AI). */
+  private plantMineBehind(ownerId: string, st: KartState): boolean {
+    const fx = Math.sin(st.heading), fz = Math.cos(st.heading);
+    const bx = st.x - fx * 3.4, bz = st.z - fz * 3.4;
+    const proj = projectToTrack(this.track, bx, bz, this.kartIndex);
+    const lat = Math.max(-6.2, Math.min(6.2, proj.lateral));
+    const i = proj.index;
+    const mx = this.track.points[i].x + this.track.rightX[i] * lat;
+    const mz = this.track.points[i].z + this.track.rightZ[i] * lat;
+    this.mines.plant(mx, this.track.points[i].y, mz, this.track.headings[i]);
+    this.stats.minesPlanted += 1;
+    const nearPlayer = ownerId === 'player' || Math.hypot(mx - this.physics.state.x, mz - this.physics.state.z) < 45;
+    if (nearPlayer) {
+      this.audio.playMineDeploy();
+      this.shockwaves.spawn(mx, this.track.points[i].y, mz, 0xff4054, 5.5, 0.4);
+    }
+    return true;
+  }
+
+  /**
+   * Fires an Energy Blast projectile. Aimed with lead prediction at the target but
+   * flown straight - a moving or jinking rival can dodge, so hits are never guaranteed.
+   */
+  private fireBlast(ownerId: string, from: KartState, target: KartState | null, isPlayerShot: boolean): void {
+    const p = this.projectiles.find((q) => !q.active);
+    if (!p) return;
+    let dx = Math.sin(from.heading), dz = Math.cos(from.heading);
+    if (target) {
+      const dist = Math.hypot(target.x - from.x, target.z - from.z);
+      const tHit = dist / POWERUP.blast_speed;
+      const aimX = target.x + target.vx * tHit * 0.85;
+      const aimZ = target.z + target.vz * tHit * 0.85;
+      const err = isPlayerShot ? 0.8 : 2.6;
+      dx = aimX + (Math.random() - 0.5) * err * 2 - from.x;
+      dz = aimZ + (Math.random() - 0.5) * err * 2 - from.z;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len; dz /= len;
+    }
+    p.active = true;
+    p.age = 0;
+    p.ownerId = ownerId;
+    p.x = from.x + dx * 2.2;
+    p.z = from.z + dz * 2.2;
+    p.y = from.y + 0.5;
+    p.vx = dx * POWERUP.blast_speed;
+    p.vz = dz * POWERUP.blast_speed;
+    p.mesh.visible = true;
+    const nearPlayer = ownerId === 'player' || Math.hypot(from.x - this.physics.state.x, from.z - this.physics.state.z) < 55;
+    if (nearPlayer) this.audio.playEnergyBlast();
+  }
+
+  /** Advances projectiles and resolves hits (shield absorb / disruption). */
+  private updateProjectiles(dt: number): void {
+    const st = this.physics.state;
+    for (const p of this.projectiles) {
+      if (!p.active) continue;
+      p.age += dt;
+      p.x += p.vx * dt;
+      p.z += p.vz * dt;
+      if (p.age > POWERUP.blast_lifetime) { p.active = false; p.mesh.visible = false; continue; }
+      // Player target
+      if (p.ownerId !== 'player' && p.age > 0.12) {
+        if (Math.hypot(p.x - st.x, p.z - st.z) < POWERUP.blast_hit_radius && Math.abs(p.y - st.y) < POWERUP.blast_height_tolerance) {
+          p.active = false; p.mesh.visible = false;
+          if (this.playerPowerUps.tryAbsorb()) {
+            this.stats.blastAbsorbed += 1;
+            this.audio.playShieldAbsorb();
+            this.shockwaves.spawn(p.x, p.y, p.z, 0x3be8ff, 9, 0.5);
+            this.burstSparks(p.x, p.y, p.z, 0x3be8ff, 18, 10);
+            this.showMessage('SHIELD BLOCKED IT!', 1.4);
+            this.triggerHaptic([25, 20, 25]);
+          } else {
+            this.physics.applyBlastDisruption();
+            this.stats.blastHitsTaken += 1;
+            this.impactFlashTimer = 0.3;
+            this.audio.playBlastHit();
+            this.burstSparks(p.x, p.y, p.z, 0xffa02e, 26, 13);
+            this.shockwaves.spawn(p.x, p.y, p.z, 0xffa02e, 8, 0.45);
+            this.chase.shake(0.35);
+            this.kart.reactImpact(4);
+            this.showMessage('ENERGY BLAST HIT!', 1.4);
+            this.triggerHaptic([40, 30, 40]);
+          }
+          continue;
+        }
+      }
+      // AI targets
+      for (const r of this.allAiRacers()) {
+        if (r.id === p.ownerId || p.age < 0.12) continue;
+        const rs = r.racer.state;
+        if (Math.hypot(p.x - rs.x, p.z - rs.z) >= POWERUP.blast_hit_radius) continue;
+        if (Math.abs(p.y - rs.y) >= POWERUP.blast_height_tolerance) continue;
+        p.active = false; p.mesh.visible = false;
+        if (r.racer.absorbShield()) {
+          this.burstSparks(rs.x, rs.y, rs.z, 0x3be8ff, 16, 10);
+          if (Math.hypot(rs.x - st.x, rs.z - st.z) < 45) this.audio.playShieldAbsorb();
+        } else {
+          r.racer.applyImpact(POWERUP.blast_disrupt_seconds, POWERUP.blast_speed_keep);
+          this.burstSparks(rs.x, rs.y, rs.z, 0xffa02e, 22, 12);
+          if (p.ownerId === 'player') {
+            this.stats.blastHits += 1;
+            this.showMessage('DIRECT HIT!', 1.3);
+            this.triggerHaptic([30]);
+          } else if (Math.hypot(rs.x - st.x, rs.z - st.z) < 45) {
+            this.audio.playBlastHit();
+          }
+        }
+        break;
+      }
+    }
+  }
+
+  /**
+   * AI power-up collection and situational activation. Every AI racer collects from
+   * green gates and decides with the same pure brain (defend when threatened, attack
+   * in range, boost when behind/overtaking, mine when chased) under the same
+   * one-held-item rule and an activation cooldown - no unlimited spam.
+   */
+  private updateAiPowerUps(): void {
+    if (this.session.phase !== 'racing') return;
+    const st = this.physics.state;
+    const racers = this.allAiRacers();
+    // All world positions for situation reads (player first).
+    const everyone: KartState[] = [st, ...racers.map((r) => r.racer.state)];
+    for (const { id, racer } of racers) {
+      const rs = racer.state;
+      // Collection: identical gate rules to the player.
+      for (const r of this.powerGates.evaluateRacer(id, rs.x, rs.z, racer.heldPowerUp !== null)) {
+        if (r.outcome === 'awarded' && racer.heldPowerUp === null) {
+          racer.heldPowerUp = r.powerUp;
+          if (Math.hypot(rs.x - st.x, rs.z - st.z) < 45) {
+            this.audio.playGateCollect();
+            this.showMessage(`${id === 'boss' ? this.bossName() : 'RIVAL'} GOT ${powerUpName(r.powerUp).toUpperCase()}!`, 1.3);
+          }
+        }
+      }
+      if (!racer.heldPowerUp) continue;
+      // Situation: nearest ahead/behind in this racer's track frame.
+      let ahead: number | null = null;
+      let behind: number | null = null;
+      for (const o of everyone) {
+        if (o === rs) continue;
+        const { along } = this.relativeOffsets(racer.index, rs.x, rs.z, o.x, o.z);
+        if (along > 2) ahead = ahead === null ? along : Math.min(ahead, along);
+        else if (along < -2) behind = behind === null ? -along : Math.min(behind, -along);
+      }
+      // Incoming fire: an enemy blast flying towards this racer.
+      let underFire = false;
+      for (const p of this.projectiles) {
+        if (!p.active || p.ownerId === id) continue;
+        const dx = rs.x - p.x, dz = rs.z - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 32 || dist < 1e-3) continue;
+        const dot = (dx * p.vx + dz * p.vz) / (dist * Math.hypot(p.vx, p.vz));
+        if (dot > 0.65) { underFire = true; break; }
+      }
+      const playerAhead = this.relativeOffsets(this.kartIndex, st.x, st.z, rs.x, rs.z).along;
+      const choice = decideAiPowerUp({
+        held: racer.heldPowerUp,
+        rivalAhead: ahead,
+        rivalBehind: behind,
+        underFire,
+        shielded: racer.shielded,
+        voltActive: racer.voltRemaining > 0,
+        deployingMine: racer.isDeployingMine,
+        metresBehindPlayer: -playerAhead,
+        onStraight: cornerAhead(this.track, racer.index).cornerSign === 0,
+        cooldownReady: racer.aiCooldown <= 0,
+      });
+      if (!choice || choice !== racer.heldPowerUp) continue;
+      racer.heldPowerUp = null;
+      racer.aiCooldown = POWERUP.ai_activation_cooldown;
+      this.stats.aiPowerUpsUsed += 1;
+      this.executeAiPowerUp(id, racer, choice, ahead);
+    }
+  }
+
+  /** Visible, audible execution of an AI activation. */
+  private executeAiPowerUp(id: string, racer: RivalRacer, kind: PlayerPowerUp, rivalAhead: number | null): void {
+    const rs = racer.state;
+    const st = this.physics.state;
+    const nearPlayer = Math.hypot(rs.x - st.x, rs.z - st.z) < 55;
+    if (kind === 'plasmaShield') {
+      racer.activateShield(POWERUP.shield_duration);
+      this.shockwaves.spawn(rs.x, rs.y - V.ride_height, rs.z, 0x3be8ff, 6.5, 0.45);
+      if (nearPlayer) this.audio.playShieldActivate();
+    } else if (kind === 'voltSurge') {
+      racer.triggerAiVolt(POWERUP.volt_duration);
+      this.burstSparks(rs.x, rs.y, rs.z, 0x59f3ff, 14, 9);
+      if (nearPlayer) this.audio.playVoltSurge();
+    } else if (kind === 'pulseMine') {
+      if (id === 'boss') {
+        // The Robot Champion keeps his approved physical deployment animation.
+        this.startRivalMineDeploy();
+      } else {
+        this.plantMineBehind(id, rs);
+      }
+    } else {
+      // energyBlast: aim at the rival ahead (with honest AI aim error in fireBlast).
+      const index = racer.index;
+      let target: KartState | null = null;
+      let best = Infinity;
+      const consider = (s: KartState) => {
+        if (s === rs) return;
+        const { along } = this.relativeOffsets(index, rs.x, rs.z, s.x, s.z);
+        if (along > 2 && (rivalAhead === null || along < rivalAhead + 20) && along < best) { best = along; target = s; }
+      };
+      consider(st);
+      for (const r of this.allAiRacers()) consider(r.racer.state);
+      this.fireBlast(id, rs, target, false);
+    }
   }
 
   /** Seconds left on a green gate the kart is touching right now (0 if none). */
@@ -674,7 +1054,15 @@ export class GameWorld {
     this.tutorialDrifted = false;
     this.rivalVoltVisual.update(false, 0, 0, 0, 0);
     this.voltVisual.update(false, 0, 0, 0, 0);
-    Object.assign(this.stats, { gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0, minesAbsorbed: 0, cheated: false });
+    // Earth Shockwave re-arms every race; projectiles and AI hands clear.
+    this.shockwaveUsed = false;
+    this.assistedDriftActive = false;
+    for (const p of this.projectiles) { p.active = false; p.mesh.visible = false; }
+    Object.assign(this.stats, {
+      gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0,
+      minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
+      blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0,
+    });
     if (this.bossActive) this.audio.playBossAlarm();
   }
 
@@ -754,6 +1142,7 @@ export class GameWorld {
     if (!this.tutorialDrifted) return 'DRIFT: hold DRIFT + steer, release to boost';
     if (this.stats.gateCollections === 0) return 'GREEN GATE: drive through for a power-up';
     if (this.playerPowerUps.held) return 'TAP the power-up slot on the left to use it';
+    if (this.heroCharacter === 'hero' && !this.shockwaveUsed) return 'GOLD button / R key: EARTH SHOCKWAVE — once per race!';
     return 'Follow the track through the START/FINISH gate';
   }
 
@@ -978,7 +1367,14 @@ export class GameWorld {
     if (!this.recovering) {
       const raw = this.input.read();
       // Steering sensitivity is applied here so the physics tuning stays in one place.
-      const input = { ...raw, steer: Math.max(-1, Math.min(1, raw.steer * this.steerSensitivity)) };
+      let steer = Math.max(-1, Math.min(1, raw.steer * this.steerSensitivity));
+      // Assisted drifting: holding DRIFT into a real corner blends a gentle steering
+      // assist toward the corner; straights get no assist (see assistedDrift.ts).
+      const corner = raw.drift && driving ? cornerAhead(this.track, this.kartIndex) : { cornerSign: 0, strength: 0 };
+      const assist = assistedSteer(steer, corner, raw.drift && st.forwardSpeed >= 10 && !st.airborne);
+      steer = assist.steer;
+      this.assistedDriftActive = assist.assisting && st.drifting;
+      const input = { ...raw, steer };
       if (this.raceDef.kind === 'tutorial' && this.session.phase === 'racing') this.updateTutorial(st, input);
       const before = projectToTrack(this.track, st.x, st.z, this.kartIndex);
       const surfaceIdx = before.index;
@@ -990,9 +1386,21 @@ export class GameWorld {
           rightX: this.track.rightX[surfaceIdx],
           rightZ: this.track.rightZ[surfaceIdx],
           onShoulder: Math.abs(before.lateral) > this.track.roadHalfWidth,
+          surfaceY: before.y,
         },
         driving,
       );
+      // Ramp jump feedback: launch whoosh and a suspension-thud landing.
+      if (st.justLaunched) {
+        this.audio.playAirborne();
+        this.chase.shake(0.18);
+      }
+      if (st.justLanded) {
+        this.audio.playCollision(5);
+        this.chase.shake(0.3);
+        this.pendingSparks = Math.min(14, this.pendingSparks + 6);
+        this.triggerHaptic([20]);
+      }
       if (this.session.phase === 'countdown') {
         // Human hero stays on the starting grid until the official start.
         st.forwardSpeed = 0;
@@ -1044,7 +1452,7 @@ export class GameWorld {
       }
 
       this.kartIndex = after.index;
-      st.y = after.y + V.ride_height;
+      st.y = after.y + V.ride_height + st.airHeight;
 
       // Track boost pads
       for (const pad of this.trackVisuals.boostPads) {
@@ -1115,8 +1523,11 @@ export class GameWorld {
       }
     }
 
-    // Green PowerGates: award Plasma Shield or Volt Surge for the player (never Pulse Mine).
+    // Green PowerGates: one random ordinary power-up (starter pair in Race 1, beginner
+    // four afterwards) for the player AND the AI, under identical slot rules.
     if (this.session.phase === 'racing' && !this.recovering) {
+      this.updateAiPowerUps();
+      this.updateProjectiles(dt);
       const results = this.powerGates.evaluateRacer('player', st.x, st.z, this.playerPowerUps.held !== null);
       for (const r of results) {
         if (r.outcome === 'awarded') {
@@ -1124,7 +1535,7 @@ export class GameWorld {
           if (ev.type === 'collected') {
             this.stats.gateCollections += 1;
             this.audio.playGateCollect();
-            const label = r.powerUp === 'plasmaShield' ? 'GOT PLASMA SHIELD!' : 'GOT VOLT SURGE!';
+            const label = `GOT ${powerUpName(r.powerUp).toUpperCase()}!`;
             this.showMessage(label, 1.6);
             this.triggerHaptic([20]);
             for (const g of this.powerGates.gates) {
@@ -1140,17 +1551,29 @@ export class GameWorld {
         }
       }
 
-      // Pulse Mines on the road: lifetime, expiry, shield absorb or impact.
-      const mineEvents = this.mines.update(dt, [{
+      // Pulse Mines on the road: lifetime, expiry, shield absorb or impact -
+      // checked against EVERY racer (player and AI under identical rules).
+      const mineTargets = [{
         id: 'player',
         x: st.x,
         y: st.y - V.ride_height,
         z: st.z,
         shielded: this.playerPowerUps.shieldActive,
         immune: st.mineDisruptRemaining > 0,
-      }]);
+      }];
+      for (const r of this.allAiRacers()) {
+        mineTargets.push({
+          id: r.id,
+          x: r.racer.state.x,
+          y: r.racer.state.y - V.ride_height,
+          z: r.racer.state.z,
+          shielded: r.racer.shielded,
+          immune: r.racer.isSpinning,
+        });
+      }
+      const mineEvents = this.mines.update(dt, mineTargets);
       for (const me of mineEvents) {
-        if (me.type === 'absorbed') {
+        if (me.type === 'absorbed' && me.racerId === 'player') {
           this.playerPowerUps.tryAbsorb();
           this.stats.minesAbsorbed += 1;
           this.audio.playShieldAbsorb();
@@ -1180,6 +1603,26 @@ export class GameWorld {
           this.kart.reactImpact(5);
           this.showMessage('PULSE MINE HIT!', 1.4);
           this.triggerHaptic([50, 30, 50]);
+        } else if (me.type === 'absorbed') {
+          const racer = this.findAiRacer(me.racerId);
+          if (racer) {
+            racer.absorbShield();
+            this.burstSparks(me.x, me.y + 0.6, me.z, 0x3be8ff, 20, 11);
+            if (Math.hypot(me.x - st.x, me.z - st.z) < 45) this.audio.playShieldAbsorb();
+          }
+        } else if (me.type === 'hit') {
+          const racer = this.findAiRacer(me.racerId);
+          if (racer) {
+            racer.applyImpact(1.3, 0.45, true);
+            this.stats.aiMineHits += 1;
+            this.burstSparks(me.x, me.y + 0.6, me.z, 0xff8a2b, 30, 13);
+            this.shockwaves.spawn(me.x, me.y, me.z, 0xff4054, 12, 0.6);
+            if (me.racerId === 'boss') this.rivalSparks = 18;
+            if (Math.hypot(me.x - st.x, me.z - st.z) < 50) {
+              this.audio.playMineHit();
+              this.showMessage('RIVAL HIT A PULSE MINE!', 1.4);
+            }
+          }
         }
       }
     }
@@ -1268,7 +1711,7 @@ export class GameWorld {
     // The wheels stay on the road; the sprung body does the leaning (see kartModel).
     const lean = st.steer * 0.025 * speedFactor;
     this.kart.root.position.set(st.x, st.y + st.hopOffset + st.launchOffset, st.z);
-    this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch, st.heading, lean + st.launchSpin, 'YXZ');
+    this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch - st.airPitch, st.heading, lean + st.launchSpin, 'YXZ');
     this.kart.update(st, dt, this.clock, result);
     this.shadow.position.set(st.x, st.y - V.ride_height + 0.05, st.z);
 
@@ -1321,9 +1764,31 @@ export class GameWorld {
     this.voltVisual.update(st.voltSurgeActive, st.x, st.y, st.z, this.clock);
     if (this.bossActive) { const rs = this.rival.state; this.rivalVoltVisual.update(this.rival.voltActive, rs.x, rs.y, rs.z, this.clock); }
 
+    // AI shield bubbles + Energy Blast projectiles in flight.
+    this.opponentField.entries.forEach((e, oi) => {
+      const vis = this.aiShieldVisuals[oi];
+      if (vis) vis.update(e.racer.shielded, e.racer.shieldRemaining, e.racer.state.x, e.racer.state.y, e.racer.state.z, this.clock);
+    });
+    if (this.bossActive) {
+      const vis = this.aiShieldVisuals[5];
+      if (vis) vis.update(this.rival.shielded, this.rival.shieldRemaining, this.rival.state.x, this.rival.state.y, this.rival.state.z, this.clock);
+    }
+    for (const p of this.projectiles) {
+      if (!p.active) continue;
+      p.mesh.position.set(p.x, p.y, p.z);
+      const pulse = 1 + Math.sin(this.clock * 38) * 0.25;
+      p.mesh.scale.setScalar(pulse);
+      if (Math.random() < 0.6) {
+        this.particles.emit(p.x, p.y, p.z, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2, 0.3, 1.0, 0.62, 0.18);
+      }
+    }
+
     // Electric trails for active Volt Surges.
     if (st.voltSurgeActive) this.emitVoltTrail(st);
     if (this.bossActive && this.rival.voltActive) this.emitVoltTrail(this.rival.state);
+    for (const e of this.opponentField.entries) {
+      if (e.racer.voltActive) this.emitVoltTrail(e.racer.state);
+    }
 
     this.trackVisuals.update(this.clock);
     followSun(this.scene, st.x, st.z);

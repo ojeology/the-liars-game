@@ -1,7 +1,14 @@
 import type { GameWorld, HudSnapshot } from '../game/GameWorld';
-import type { PlayerPowerUp } from '../game/powerups/powerupTypes';
+import { powerUpName, type PlayerPowerUp } from '../game/powerups/powerupTypes';
 
-/** Vector icons for the two green-gate power-ups (original drawings). */
+const SLOT_BORDERS: Record<PlayerPowerUp, string> = {
+  energyBlast: '#ffa02e',
+  pulseMine: '#ff4054',
+  plasmaShield: '#4cecff',
+  voltSurge: '#d7ff38',
+};
+
+/** Vector icons for the four beginner power-ups (original drawings). */
 export function PowerUpIcon({ kind, size = 44 }: { kind: PlayerPowerUp; size?: number }) {
   if (kind === 'plasmaShield') {
     return (
@@ -15,6 +22,26 @@ export function PowerUpIcon({ kind, size = 44 }: { kind: PlayerPowerUp; size?: n
         <path d="M24 3 42 10v13c0 11-8 19-18 23C14 42 6 34 6 23V10L24 3z" fill="url(#shg)" stroke="#d8ffff" strokeWidth="2.5" />
         <path d="M24 11l12 4.5v8c0 7-5 12.5-12 15.5-7-3-12-8.5-12-15.5v-8L24 11z" fill="none" stroke="#0c4a7a" strokeWidth="2.6" />
         <path d="M17 23l5 5 10-11" fill="none" stroke="#08364f" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (kind === 'energyBlast') {
+    return (
+      <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+        <circle cx="24" cy="24" r="10" fill="#ffb36b" stroke="#ff8a1f" strokeWidth="2.5" />
+        <circle cx="24" cy="24" r="4.5" fill="#fff1c9" />
+        <path d="M24 3v8M24 37v8M3 24h8M37 24h8M9 9l6 6M33 33l6 6M39 9l-6 6M15 33l-6 6" stroke="#ffa02e" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'pulseMine') {
+    return (
+      <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+        <circle cx="24" cy="27" r="18" fill="none" stroke="#ff4054" strokeWidth="2.6" strokeDasharray="5 4" />
+        <polygon points="24,10 34,15 38,26 31,36 17,36 10,26 14,15" fill="#2a1245" stroke="#c4b2ff" strokeWidth="2.2" />
+        <circle cx="24" cy="25" r="8" fill="#ff2a3c" />
+        <circle cx="24" cy="25" r="3.6" fill="#ffb36b" />
+        <path d="M24 3v7M10 7l5 6M38 7l-5 6" stroke="#ff4054" strokeWidth="2.6" strokeLinecap="round" />
       </svg>
     );
   }
@@ -39,9 +66,23 @@ export function PulseMineIcon({ size = 64 }: { size?: number }) {
   );
 }
 
+/** Earth Shockwave radiating-rings icon (hero-exclusive ability). */
+export function ShockwaveIcon({ size = 34 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+      <circle cx="24" cy="24" r="4" fill="#fff3c4" />
+      <circle cx="24" cy="24" r="10" fill="none" stroke="#ffd23f" strokeWidth="3" />
+      <circle cx="24" cy="24" r="17" fill="none" stroke="#2de2e6" strokeWidth="2.6" strokeDasharray="6 5" />
+      <path d="M24 2v6M24 40v6M2 24h6M40 24h6" stroke="#ffd23f" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /**
- * Single-slot inventory and manual activation button.
- * Placed on the left side under the standings panel, clear of all steering buttons.
+ * Single-slot inventory and manual activation button for the four ordinary
+ * beginner power-ups, PLUS the separate Earth Shockwave button underneath.
+ * The shockwave button is fully independent: it never reads or writes the slot.
+ * Placed on the left side under the standings panel, clear of steering buttons.
  */
 export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld }) {
   const held = hud.heldPowerUp;
@@ -52,8 +93,10 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
   const effectLeft = hud.shieldActive ? hud.shieldRemaining : hud.voltSurgeActive ? hud.voltSurgeRemaining : 0;
   const effectMax = hud.shieldActive ? hud.shieldDuration : hud.voltSurgeDuration;
 
-  const border = held === 'plasmaShield' ? '#4cecff' : held === 'voltSurge' ? '#d7ff38' : 'rgba(255,255,255,0.35)';
-  const label = held === 'plasmaShield' ? 'Plasma Shield' : held === 'voltSurge' ? 'Volt Surge' : 'Green Gate';
+  const border = held ? SLOT_BORDERS[held] : 'rgba(255,255,255,0.35)';
+  const label = held ? powerUpName(held) : 'Green Gate';
+
+  const shockReady = hud.shockwaveReady && hud.phase === 'racing' && !hud.paused;
 
   return (
     <div className="powerup-slot-wrap" data-held={held ?? 'none'} data-shield={hud.shieldActive} data-volt={hud.voltSurgeActive}>
@@ -79,12 +122,26 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
               ? 'TAP TO USE'
               : effectName
                 ? `${effectLeft.toFixed(1)}s`
-                : 'from green gates'}
+                : hud.beginnerUnlocked ? '4 beginner powers' : 'from green gates'}
           </small>
         </span>
         {effectName && !held && (
           <span className="slot-bar"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, effectLeft / effectMax))})` }} /></span>
         )}
+      </button>
+      <button
+        type="button"
+        className="shockwave-btn"
+        aria-label={hud.shockwaveUsed ? 'Earth Shockwave used this race' : hud.shockwaveAvailable ? 'Activate Earth Shockwave (once per race)' : 'Earth Shockwave is Marcus Vale only'}
+        aria-disabled={!shockReady}
+        data-state={hud.shockwaveUsed ? 'used' : hud.shockwaveAvailable ? 'ready' : 'locked'}
+        onPointerDown={(e) => { e.preventDefault(); if (shockReady) world.activateShockwave(); }}
+      >
+        <ShockwaveIcon size={30} />
+        <span className="slot-text">
+          <b>Earth Shockwave</b>
+          <small>{hud.shockwaveUsed ? 'USED THIS RACE' : hud.shockwaveAvailable ? 'ONCE PER RACE · TAP' : 'MARCUS ONLY'}</small>
+        </span>
       </button>
       {hud.slotFullHint && <div className="slot-note full">Slot full — drive on</div>}
       {!hud.slotFullHint && hud.nearbyCoolingGate > 0 && !held && (

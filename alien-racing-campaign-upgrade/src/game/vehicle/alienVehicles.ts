@@ -258,6 +258,56 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   body.add(exhaust);
   const exhausts = [exhaust];
 
+  // ---- Visual upgrade detail kit per vehicle type --------------------------
+  {
+    const lit = new THREE.MeshLambertMaterial({ color: p.body2 });
+    const acc = new THREE.MeshLambertMaterial({ color: p.accent });
+    const glow = new THREE.MeshBasicMaterial({ color: p.glow });
+    const addMesh = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.rotation.set(rx, ry, rz);
+      body.add(m);
+      return m;
+    };
+    if (kind === 'monster') {
+      // Spare tire on the tailgate + roof light bar.
+      addMesh(new THREE.CylinderGeometry(0.52, 0.52, 0.3, 14), lit, 0, 1.5, -1.62, Math.PI / 2);
+      addMesh(new THREE.BoxGeometry(1.3, 0.12, 0.16), glow, 0, 2.32, -0.1);
+      addMesh(new THREE.CylinderGeometry(0.09, 0.11, 0.7, 8), acc, -0.8, 1.9, -1.5, 0.3);
+      addMesh(new THREE.CylinderGeometry(0.09, 0.11, 0.7, 8), acc, 0.8, 1.9, -1.5, 0.3);
+    } else if (kind === 'bike') {
+      // Windscreen + headlight glow.
+      const screen = addMesh(new THREE.BoxGeometry(0.4, 0.42, 0.05), new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.45, depthWrite: false }), 0, 1.45, 0.78, -0.5);
+      screen.castShadow = false;
+      addMesh(new THREE.SphereGeometry(0.11, 10, 8), glow, 0, 1.12, 1.02);
+      addMesh(new THREE.CylinderGeometry(0.05, 0.06, 0.8, 8), lit, 0.16, 0.85, -0.3, Math.PI / 2 - 0.25);
+    } else if (kind === 'truck') {
+      // Cargo barrels on the bed + beacon mast.
+      addMesh(new THREE.CylinderGeometry(0.34, 0.34, 0.9, 12), acc, -0.5, 2.85, -0.9);
+      addMesh(new THREE.CylinderGeometry(0.34, 0.34, 0.9, 12), lit, 0.45, 2.85, -1.2);
+      addMesh(new THREE.SphereGeometry(0.13, 10, 8), glow, 0, 3.35, 1.6);
+      addMesh(new THREE.BoxGeometry(1.9, 0.1, 0.12), glow, 0, 1.25, 3.0);
+    } else if (kind === 'hover') {
+      // Thruster skirt glow disc (communicates hover) + antenna.
+      const disc = addMesh(new THREE.CircleGeometry(1.15, 24), new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }), 0, 0.42, 0, -Math.PI / 2);
+      disc.castShadow = false;
+      addMesh(new THREE.CylinderGeometry(0.015, 0.025, 0.5, 6), lit, 0.3, 1.5, -0.8, 0, 0, -0.25);
+      addMesh(new THREE.SphereGeometry(0.06, 8, 6), glow, 0.37, 1.76, -0.8);
+    } else if (kind === 'speedster') {
+      addMesh(new THREE.BoxGeometry(0.5, 0.1, 1.1), glow, 0, 0.9, 0.6);
+      addMesh(new THREE.ConeGeometry(0.1, 0.4, 6), acc, 0, 1.15, -1.2, -0.4);
+      addMesh(new THREE.CylinderGeometry(0.07, 0.09, 0.5, 8), lit, -0.35, 0.7, -1.8, Math.PI / 2);
+      addMesh(new THREE.CylinderGeometry(0.07, 0.09, 0.5, 8), lit, 0.35, 0.7, -1.8, Math.PI / 2);
+    } else {
+      // trike: rear wing light strip + twin tail pipes.
+      addMesh(new THREE.BoxGeometry(1.3, 0.09, 0.3), glow, 0, 1.48, -1.1);
+      addMesh(new THREE.CylinderGeometry(0.06, 0.08, 0.45, 8), lit, -0.3, 0.72, -1.25, Math.PI / 2);
+      addMesh(new THREE.CylinderGeometry(0.06, 0.08, 0.45, 8), lit, 0.3, 0.72, -1.25, Math.PI / 2);
+      addMesh(new THREE.SphereGeometry(0.09, 10, 8), glow, 0, 0.85, 2.05);
+    }
+  }
+
   const tmpRoot = root;
   return {
     root,

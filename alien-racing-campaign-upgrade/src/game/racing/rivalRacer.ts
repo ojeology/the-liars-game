@@ -3,7 +3,7 @@ import { OBSTACLE_SPECS } from '../track/obstacleSpecs';
 import { createKartState, KartState } from '../vehicle/kartPhysics';
 import { RIVAL_SETTINGS as R } from '../config/raceSettings';
 import { VEHICLE_SETTINGS as V } from '../config/vehicleSettings';
-import { POWERUP } from '../powerups/powerupTypes';
+import { PlayerPowerUp, POWERUP } from '../powerups/powerupTypes';
 
 /**
  * The alien rival (ZARNOK).
@@ -67,6 +67,18 @@ export class RivalRacer {
   deployingMine = false;
   deploysStarted = 0;
   deploysCompleted = 0;
+  /** Beginner power-up currently held in this racer's single slot (AI collection/activation). */
+  heldPowerUp: PlayerPowerUp | null = null;
+  /** Plasma Shield seconds remaining (0 = unshielded). */
+  shieldRemaining = 0;
+  /** Volt Surge seconds remaining from a collected power-up activation. */
+  voltRemaining = 0;
+  /** Seconds until this racer may activate another power-up (AI fairness cooldown). */
+  aiCooldown = 0;
+  /** Ramp-jump vertical offset above the surface (world units). */
+  jumpOffset = 0;
+  private jumpVel = 0;
+  private prevSlope = 0;
   private minePlantedInRun = false;
   private readonly corner: Float32Array;
   private readonly random: () => number;
@@ -119,6 +131,13 @@ export class RivalRacer {
     this.justPlantedMine = false;
     this.deploysStarted = 0;
     this.deploysCompleted = 0;
+    this.heldPowerUp = null;
+    this.shieldRemaining = 0;
+    this.voltRemaining = 0;
+    this.aiCooldown = 0;
+    this.jumpOffset = 0;
+    this.jumpVel = 0;
+    this.prevSlope = 0;
     this.minePlantedInRun = false;
     this.seen.clear();
     this.clean = 0;
@@ -159,9 +178,44 @@ export class RivalRacer {
     return this.mineDeployT >= 0 ? this.mineDeployT : 1;
   }
 
-  /** True when his Volt Surge is visually active (start cheat). */
+  /** True when his Volt Surge is visually active (start cheat or collected activation). */
   get voltActive(): boolean {
-    return this.voltVisualRemaining > 0;
+    return this.voltVisualRemaining > 0 || this.voltRemaining > 0;
+  }
+
+  /** True while a Plasma Shield is up. */
+  get shielded(): boolean {
+    return this.shieldRemaining > 0;
+  }
+
+  /** Raises this racer's Plasma Shield for the given duration. */
+  activateShield(duration: number = POWERUP.shield_duration): void {
+    this.shieldRemaining = duration;
+  }
+
+  /** Fires a collected Volt Surge: a bounded speed boost above his normal top speed. */
+  triggerAiVolt(duration: number = POWERUP.volt_duration): void {
+    this.voltRemaining = duration;
+  }
+
+  /** Plasma Shield intercepts one enemy attack and discharges. Returns true if absorbed. */
+  absorbShield(): boolean {
+    if (!this.shielded) return false;
+    this.shieldRemaining = 0;
+    return true;
+  }
+
+  /**
+   * Offensive impact (Energy Blast / Earth Shockwave / Pulse Mine): costs speed once and
+   * spins the racer briefly. Optionally launched into a small jump (mine hits).
+   */
+  applyImpact(seconds: number, speedKeep: number, launch = false): void {
+    this.speed *= speedKeep;
+    this.spin = Math.max(this.spin, seconds);
+    if (launch) {
+      this.jumpVel = 6.5;
+      this.jumpOffset = Math.max(this.jumpOffset, 0.12);
+    }
   }
 
   /** Shoves the rival sideways (kart-to-kart contact). */
@@ -195,6 +249,25 @@ export class RivalRacer {
     }
     if (this.cheatRemaining > 0) this.cheatRemaining = Math.max(0, this.cheatRemaining - dt);
     if (this.voltVisualRemaining > 0) this.voltVisualRemaining = Math.max(0, this.voltVisualRemaining - dt);
+    if (this.shieldRemaining > 0) this.shieldRemaining = Math.max(0, this.shieldRemaining - dt);
+    if (this.voltRemaining > 0) this.voltRemaining = Math.max(0, this.voltRemaining - dt);
+    if (this.aiCooldown > 0) this.aiCooldown = Math.max(0, this.aiCooldown - dt);
+
+    // Ramp jumps for AI too: launch off steep crests, land ballistically.
+    {
+      const i0 = this.index, i1 = (i0 + 1) % n, im1 = (i0 - 1 + n) % n;
+      const slopeNow = (this.track.points[i1].y - this.track.points[im1].y) / Math.max(0.001, 2 * step);
+      if (this.jumpOffset <= 0 && this.prevSlope > 0.2 && slopeNow < -0.16 && this.speed > 18) {
+        this.jumpVel = Math.min(9.5, Math.max(3, this.prevSlope * this.speed * 0.42));
+        this.jumpOffset = 0.05;
+      }
+      if (this.jumpOffset > 0 || this.jumpVel !== 0) {
+        this.jumpVel -= 21 * dt;
+        this.jumpOffset += this.jumpVel * dt;
+        if (this.jumpOffset <= 0) { this.jumpOffset = 0; this.jumpVel = 0; }
+      }
+      this.prevSlope = slopeNow;
+    }
 
     // Pick a new racing line now and then, like a driver hunting for the best route.
     this.lineTimer -= dt;
@@ -249,6 +322,10 @@ export class RivalRacer {
     if (this.cheatRemaining > 0) {
       limit = R.cheat_speed; // Volt Surge during the countdown!
     }
+    if (this.voltRemaining > 0 && active) {
+      // Collected Volt Surge: bounded boost, still respectful of corner safety.
+      limit = Math.max(limit, Math.min(this.topSpeed * 1.32, this.corner[i] * 1.18 + 6));
+    }
     if (this.cheatRemaining > 0) {
       this.speed = Math.min(limit, this.speed + 44 * dt);
     } else if (this.speed > limit) this.speed = Math.max(limit, this.speed - BRAKE * dt);
@@ -295,7 +372,10 @@ export class RivalRacer {
     const k = this.s - Math.floor(this.s), a = t.points[i0], b = t.points[i1];
     st.x = a.x + (b.x - a.x) * k + t.rightX[i0] * this.lateral;
     st.z = a.z + (b.z - a.z) * k + t.rightZ[i0] * this.lateral;
-    st.y = a.y + (b.y - a.y) * k + RIDE_HEIGHT;
+    st.y = a.y + (b.y - a.y) * k + RIDE_HEIGHT + this.jumpOffset;
+    st.airborne = this.jumpOffset > 0.01;
+    st.airHeight = this.jumpOffset;
+    st.voltSurgeActive = this.voltRemaining > 0;
     let turn = t.headings[wrapIndex(i0 + 6, t.count)] - t.headings[i0];
     while (turn > Math.PI) turn -= Math.PI * 2;
     while (turn < -Math.PI) turn += Math.PI * 2;

@@ -236,6 +236,30 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene): void 
   city.position.y = GROUND_Y;
   scene.add(city);
 
+  // Holographic sponsor rings straddling the track: you race through them.
+  const ringMat = new THREE.MeshBasicMaterial({ color: PALETTE.cyan, transparent: true, opacity: 0.75, depthWrite: false });
+  const ringMat2 = new THREE.MeshBasicMaterial({ color: 0xff6bd9, transparent: true, opacity: 0.7, depthWrite: false });
+  [300, 560, 800].forEach((sample, k) => {
+    const i = sample % track.count;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(11.5, 0.35, 8, 40), k === 1 ? ringMat2 : ringMat);
+    ring.position.set(track.points[i].x, track.points[i].y + 7.5, track.points[i].z);
+    ring.rotation.y = track.headings[i] + Math.PI / 2;
+    scene.add(ring);
+  });
+
+  // Industrial spires with blinking beacons just beyond the barriers.
+  const spireMat = new THREE.MeshLambertMaterial({ color: 0x3a2d5e });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff4054 });
+  for (const spot of findSpot(7, 30, 70)) {
+    const h = 10 + rnd() * 14;
+    const spire = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, h, 8), spireMat);
+    spire.position.set(spot.x, GROUND_Y + h / 2, spot.z);
+    scene.add(spire);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), beaconMat);
+    beacon.position.set(spot.x, GROUND_Y + h + 0.6, spot.z);
+    scene.add(beacon);
+  }
+
   addLandmarks(scene);
 }
 

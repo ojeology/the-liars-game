@@ -10,18 +10,20 @@ export interface ObstacleSpec {
 }
 
 /**
- * Every obstacle leaves at least 9 units of clear road on one side, and none sits within
- * 80 units after a boost pad (samples 220, 530 and 760), so there is always time to react.
+ * Fair placement: every obstacle hugs one side of the road and leaves at least 10 units of
+ * clear road on the other side, none sits in a ramp landing zone (ramps at samples
+ * 148/452/690) or within 80 units after a boost pad (220, 530, 760), so there is always a
+ * visible avoidance route and time to react. The challenge remains - the placement is fair.
  */
 export const OBSTACLE_SPECS: readonly ObstacleSpec[] = [
-  { sample: 95, lateral: -5.2, kind: 'rocks', radius: 1.7 },
-  { sample: 178, lateral: 4.6, kind: 'crates', radius: 1.4 },
-  { sample: 305, lateral: -3.4, kind: 'rocks', radius: 1.8 },
-  { sample: 372, lateral: 5.2, kind: 'crates', radius: 1.4 },
-  { sample: 432, lateral: -5.4, kind: 'rocks', radius: 1.7 },
-  { sample: 486, lateral: 3.2, kind: 'crates', radius: 1.4 },
-  { sample: 606, lateral: 4.2, kind: 'rocks', radius: 1.8 },
-  { sample: 668, lateral: -4.4, kind: 'crates', radius: 1.4 },
-  { sample: 716, lateral: 5.0, kind: 'rocks', radius: 1.7 },
-  { sample: 838, lateral: -3.8, kind: 'crates', radius: 1.4 },
+  { sample: 95, lateral: -5.8, kind: 'rocks', radius: 1.6 },
+  { sample: 202, lateral: 5.6, kind: 'crates', radius: 1.3 },
+  { sample: 305, lateral: -5.8, kind: 'rocks', radius: 1.7 },
+  { sample: 372, lateral: 5.8, kind: 'crates', radius: 1.3 },
+  { sample: 432, lateral: -5.8, kind: 'rocks', radius: 1.6 },
+  { sample: 508, lateral: -5.4, kind: 'crates', radius: 1.3 },
+  { sample: 606, lateral: 5.4, kind: 'rocks', radius: 1.7 },
+  { sample: 668, lateral: -5.6, kind: 'crates', radius: 1.3 },
+  { sample: 738, lateral: 5.8, kind: 'rocks', radius: 1.6 },
+  { sample: 838, lateral: -5.4, kind: 'crates', radius: 1.3 },
 ];

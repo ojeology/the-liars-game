@@ -118,6 +118,11 @@ export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RaceP
       grant.lines.push(`First Contact cleared · +${race.techReward} Tech Parts`);
       cur.firstClear = true;
     }
+    // Completing Race 1 unlocks the full beginner power-up collection (all four at once).
+    if (!save.beginnerPowerUpsUnlocked) {
+      save.beginnerPowerUpsUnlocked = true;
+      grant.lines.push('Beginner power-ups unlocked: Energy Blast · Pulse Mine · Plasma Shield · Volt Surge');
+    }
   } else {
     if (!cur.firstClear) {
       grant.tech += 30;
@@ -285,7 +290,13 @@ export function defaultSave(): CampaignSave {
     cosmetics: { owned: COSMETICS.filter((c) => c.cost === 0).map((c) => c.id), equipped: { paint: 'paint-magenta', outfit: 'outfit-vanguard', trail: 'trail-cyan' } },
     characters: ['hero'], selectedCharacter: 'hero',
     races: {}, bossDefeated: false, stageCompleted: false,
+    beginnerPowerUpsUnlocked: false,
   };
+}
+
+/** True when the beginner collection is unlocked (explicit flag created by the Race 1 clear). */
+export function hasBeginnerPowerUps(save: CampaignSave): boolean {
+  return save.beginnerPowerUpsUnlocked === true;
 }
 
 function storage(): Storage | null {
@@ -319,6 +330,11 @@ export function loadCampaign(): CampaignSave {
       selectedCharacter: p.selectedCharacter === 'robot' && (p.characters ?? []).includes('robot') ? 'robot' : 'hero',
       races: p.races && typeof p.races === 'object' ? p.races : {},
       bossDefeated: p.bossDefeated === true, stageCompleted: p.stageCompleted === true,
+      // Migration: an existing save that already completed Race 1 (First Contact, order 1)
+      // receives the beginner unlock without losing any progress.
+      beginnerPowerUpsUnlocked:
+        p.beginnerPowerUpsUnlocked === true ||
+        (p.races as Partial<Record<RaceId, RaceSave>> | undefined)?.race1?.completed === true,
     };
     for (const id of Object.keys(save.upgrades) as UpgradeId[]) save.upgrades[id] = Math.max(0, Math.min(UPGRADE_MAX_LEVEL, Math.floor(Number(save.upgrades[id]) || 0)));
     for (const owned of [...save.cosmetics.owned]) if (!COSMETIC_BY_ID[owned]) save.cosmetics.owned = save.cosmetics.owned.filter((x) => x !== owned);

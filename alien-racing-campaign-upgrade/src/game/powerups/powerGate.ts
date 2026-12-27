@@ -1,13 +1,13 @@
 import { TrackData, wrapIndex } from '../track/trackData';
-import { PlayerPowerUp, POWERUP } from './powerupTypes';
+import { BEGINNER_POWER_UPS, PlayerPowerUp, POWERUP } from './powerupTypes';
 
 /**
  * PowerGate placements around Nebula Sprint.
  *
- * GREEN gates (Defence & Survival - the only gates the human can use) sit on clean lanes
- * away from obstacles, boost pads and the tight hairpin, and are wide enough for a
- * comfortable mobile line. RED gates (Attack technology, alien use only in Level 1) sit
- * along the outer edge of the road with a broad clear line around them.
+ * GREEN gates award one random ordinary power-up from the active beginner pool and can be
+ * used by the human hero AND the AI racers under exactly the same rules (one held item,
+ * manual activation, shared gate cooldown). RED gates (alien attack technology) sit along
+ * the outer edge and never award the human player anything.
  */
 export interface GateSpec {
   id: string;
@@ -60,25 +60,30 @@ export type CollectResult =
 
 /**
  * Gate rules, pure of rendering so they can be verified directly:
- *  - green gates award Plasma Shield or Volt Surge with a fair 50/50 draw;
- *  - red gates NEVER award the human player anything in Level 1;
+ *  - green gates award one random power-up from the active pool (the two starter abilities
+ *    during Race 1, all four beginner power-ups after the collection unlocks);
+ *  - player and AI collect on identical terms: one held item, gate stays ready when full;
+ *  - red gates NEVER award the human player anything, and Earth Shockwave is never awarded;
  *  - cooldown (5s) is stored on the gate and blocks every racer until it reaches 0;
  *  - a kart must leave the gate footprint before it can collect from it again;
- *  - if the player's slot is full, the player passes through with no reward and the gate
- *    stays ready for someone whose slot is free (consistent rule, never overwrites).
+ *  - if a racer's slot is full, they pass through with no reward and the gate stays ready
+ *    for someone whose slot is free (consistent rule, never overwrites).
  */
 export class PowerGateSystem {
   readonly gates: GateState[];
   private readonly random: () => number;
+  /** The reward pool this system draws from (starter pair or the full beginner four). */
+  readonly pool: readonly PlayerPowerUp[];
   /** Distribution counters, handy for diagnostics. */
-  awardedCounts = { plasmaShield: 0, voltSurge: 0 };
+  awardedCounts: Record<PlayerPowerUp, number> = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0 };
 
   /** Seconds a used green gate takes to recharge (upgradable via Energy Core). */
   readonly cooldownSeconds: number;
 
-  constructor(track: TrackData, random: () => number = Math.random, specs: readonly GateSpec[] = GATE_SPECS, cooldownSeconds: number = POWERUP.gate_cooldown) {
+  constructor(track: TrackData, random: () => number = Math.random, specs: readonly GateSpec[] = GATE_SPECS, cooldownSeconds: number = POWERUP.gate_cooldown, pool: readonly PlayerPowerUp[] = BEGINNER_POWER_UPS) {
     this.random = random;
     this.cooldownSeconds = cooldownSeconds;
+    this.pool = pool.length ? pool : BEGINNER_POWER_UPS;
     this.gates = specs.map((spec) => {
       const i = wrapIndex(spec.sample, track.count);
       const p = track.points[i];
@@ -103,7 +108,7 @@ export class PowerGateSystem {
       g.readyFlash = 0;
       g.inside.clear();
     }
-    this.awardedCounts = { plasmaShield: 0, voltSurge: 0 };
+    this.awardedCounts = { energyBlast: 0, pulseMine: 0, plasmaShield: 0, voltSurge: 0 };
   }
 
   update(dt: number): void {
@@ -170,14 +175,14 @@ export class PowerGateSystem {
         if (racerId === 'player') events.push({ outcome: 'cooling', gateId: gate.spec.id });
         continue;
       }
-      if (racerId !== 'player') continue; // Level 1 power-ups come from the green gate for the human.
+      // Player and AI opponents collect from green gates under the same rules.
       if (slotFull) {
         // Slot is occupied: pass through cleanly without overwriting; gate stays ready.
-        events.push({ outcome: 'full', gateId: gate.spec.id });
+        if (racerId === 'player') events.push({ outcome: 'full', gateId: gate.spec.id });
         continue;
       }
 
-      const powerUp: PlayerPowerUp = this.random() < 0.5 ? 'plasmaShield' : 'voltSurge';
+      const powerUp: PlayerPowerUp = this.pool[Math.floor(this.random() * this.pool.length) % this.pool.length];
       gate.cooldownRemaining = this.cooldownSeconds;
       gate.glow = 1;
       this.awardedCounts[powerUp] += 1;

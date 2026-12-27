@@ -333,6 +333,48 @@ export function createKartModel(options: KartOptions): KartModel {
   steeringWheel.add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.04), dark));
   steeringWheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), glowMat));
 
+  // ---- Visual upgrade detail kit (merged like the rest of the body) --------
+  // Front canards: small aero winglets beside the nose.
+  for (const side of [-1, 1]) {
+    const canard = placed(rbox(0.42, 0.05, 0.3, 0.02, carbon), side * 0.78, 0.52, 1.95);
+    canard.rotation.z = side * -0.18;
+    body.add(canard);
+    // Side skirt with a glowing lower edge.
+    body.add(placed(rbox(0.16, 0.22, 1.9, 0.05, carbon), side * 1.02, 0.34, -0.1));
+    body.add(placed(rbox(0.18, 0.06, 1.7, 0.02, glowMat), side * 1.04, 0.24, -0.1));
+    // Wheel-arch flare trim strips.
+    body.add(placed(rbox(0.56, 0.07, 0.08, 0.02, stripe), side * 1.08, 0.9, 1.05));
+    body.add(placed(rbox(0.56, 0.07, 0.08, 0.02, stripe), side * 1.08, 0.9, -1.05));
+  }
+  // Roof fin + whip antenna with a glowing tip behind the driver.
+  body.add(placed(rbox(0.08, 0.34, 0.7, 0.03, paintDark), 0, 1.22, -1.05));
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.025, 0.55, 6), chrome);
+  antenna.position.set(0.32, 1.25, -1.3);
+  antenna.rotation.z = -0.2;
+  body.add(antenna);
+  const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glowMat);
+  antennaTip.position.set(0.38, 1.52, -1.3);
+  body.add(antennaTip);
+  // Twin deck exhaust stacks with glowing rings.
+  for (const side of [-1, 1]) {
+    const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.3, 10), pipeMat);
+    stack.position.set(side * 0.42, 1.05, -1.5);
+    body.add(stack);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 6, 14), glowMat);
+    ring.position.set(side * 0.42, 1.2, -1.5);
+    ring.rotation.x = Math.PI / 2;
+    body.add(ring);
+  }
+  // Dashboard holo screen (tilted glowing panel).
+  const holo = placed(rbox(0.62, 0.3, 0.04, 0.02, glowMat), 0, 1.18, 0.55);
+  holo.rotation.x = -0.5;
+  body.add(holo);
+  // Underbody glow pool so the kart reads planted and lit at speed.
+  const underGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 3.8), new THREE.MeshBasicMaterial({ map: makeGlowDotTexture(), color: colors.glow, transparent: true, opacity: 0.55, depthWrite: false }));
+  underGlow.rotation.x = -Math.PI / 2;
+  underGlow.position.set(0, 0.14, -0.1);
+  body.add(underGlow);
+
   const tails = new Set<THREE.Object3D>(body.children.filter((c) => (c as THREE.Mesh).material === tailLight));
   batch(steeringWheel, new Set());
   batch(body, new Set<THREE.Object3D>([reactorCore, ...flames, ...tails]));
@@ -358,9 +400,12 @@ export function createKartModel(options: KartOptions): KartModel {
     rearTireRight: new THREE.Vector3(1.0, 0.02, -1.0),
     flames,
     update(state, dt, time, result, headBoost, deploy) {
-      // Front wheels steer visually
+      // Front wheels steer visually; they droop slightly while airborne off a ramp.
       const steerAngle = -state.steer * WHEEL_STEER_MAX;
-      for (const p of frontPivots) p.rotation.y = steerAngle;
+      for (const p of frontPivots) {
+        p.rotation.y = steerAngle;
+        p.position.y = WHEEL_RADIUS - (state.airborne ? 0.14 : 0);
+      }
 
       // Wheels spin with road speed
       const spinDelta = (state.forwardSpeed * dt) / WHEEL_RADIUS;

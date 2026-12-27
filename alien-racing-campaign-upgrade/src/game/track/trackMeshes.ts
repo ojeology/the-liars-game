@@ -298,12 +298,69 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
     }
   }
 
+  // Jump ramps: a glowing lip bar at the crest, edge pylons with beacon lights and a
+  // warning board on the approach, so every launch reads clearly at speed.
+  const lipMat = new THREE.MeshBasicMaterial({ color: 0xff9a2e });
+  const pylonMat = new THREE.MeshLambertMaterial({ color: 0x33254f });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+  for (const ramp of track.ramps) {
+    const lip = frameAt(track, ramp.lipSample);
+    const lipBar = new THREE.Mesh(new THREE.BoxGeometry(road * 1.75, 0.32, 0.7), lipMat);
+    lipBar.position.copy(lip.centre).add(new THREE.Vector3(0, 0.16, 0));
+    lipBar.rotation.y = track.headings[ramp.lipSample];
+    group.add(lipBar);
+    for (const sample of [ramp.startSample, ramp.lipSample]) {
+      const f = frameAt(track, sample);
+      for (const s of [-1, 1]) {
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 3.2, 8), pylonMat);
+        pylon.position.copy(f.centre).addScaledVector(f.right, s * (road - 0.4));
+        pylon.position.y = f.centre.y + 1.6;
+        group.add(pylon);
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), beaconMat);
+        beacon.position.copy(pylon.position);
+        beacon.position.y += 1.75;
+        group.add(beacon);
+      }
+    }
+    const approach = frameAt(track, (ramp.startSample - 10 + track.count) % track.count);
+    const warn = new THREE.Group();
+    const warnFace = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 0.14), [backMat, backMat, backMat, backMat, boardMat, backMat]);
+    warnFace.position.y = 2.4;
+    warn.add(warnFace);
+    for (const s of [-1.2, 1.2]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.4, 0.16), pylonMat);
+      post.position.set(s, 1.2, -0.1);
+      warn.add(post);
+    }
+    warn.position.copy(approach.centre).addScaledVector(approach.right, road + 2.6);
+    warn.position.y = approach.centre.y - 0.3;
+    warn.rotation.y = track.headings[(ramp.startSample - 10 + track.count) % track.count] + Math.PI;
+    group.add(warn);
+  }
+
+  // Support pillars under the elevated sections so raised road reads as engineered,
+  // not floating terrain.
+  const pillarMat = new THREE.MeshLambertMaterial({ color: 0x4a4468 });
+  for (let i = 0; i < track.count; i += 45) {
+    const y = track.points[i].y;
+    if (y < 2.2) continue;
+    const h = y - GROUND_Y;
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, h, 10), pillarMat);
+    pillar.position.set(track.points[i].x, GROUND_Y + h / 2, track.points[i].z);
+    group.add(pillar);
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(road * 1.5, 0.5, 1.1), pillarMat);
+    beam.position.set(track.points[i].x, y - 0.3, track.points[i].z);
+    beam.rotation.y = track.headings[i];
+    group.add(beam);
+  }
+
   return {
     group,
     boostPads,
     update(time: number) {
       // The corner boards blink softly, like race-control panels.
       boardMat.color.setScalar(0.86 + Math.sin(time * 5) * 0.14);
+      lipMat.color.setHex(0xff9a2e).multiplyScalar(0.85 + Math.sin(time * 6) * 0.15);
     },
   };
 }

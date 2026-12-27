@@ -83,14 +83,16 @@ export class ChaseCamera {
     const fx = Math.sin(this.heading);
     const fz = Math.cos(this.heading);
 
+    const airborne = state.airborne;
     const distance =
       modeConfig.distance +
       C.follow_distance_speed_bonus * speedFactor +
-      (state.nitroActive || state.padBoostActive ? C.follow_distance_nitro_bonus : 0);
+      (state.nitroActive || state.padBoostActive ? C.follow_distance_nitro_bonus : 0) +
+      (airborne ? 1.6 : 0);
 
     const desired = new THREE.Vector3(
       state.x - fx * distance,
-      state.y + modeConfig.height,
+      state.y + modeConfig.height + (airborne ? 0.9 + state.airHeight * 0.35 : 0),
       state.z - fz * distance,
     );
 
@@ -143,7 +145,7 @@ export class ChaseCamera {
     this.position.y = Math.max(this.position.y, state.y + 1.0);
 
     const nitroActive = state.nitroActive || state.padBoostActive;
-    const targetFov = modeConfig.fov + C.speed_fov * speedFactor + (nitroActive ? C.nitro_fov : 0);
+    const targetFov = modeConfig.fov + C.speed_fov * speedFactor + (nitroActive ? C.nitro_fov : 0) + (state.airborne ? 5 : 0) + (state.voltSurgeActive ? 3 : 0);
     this.fov += (targetFov - this.fov) * (1 - Math.exp(-3.5 * dt));
 
     this.camera.position.copy(this.position);
