@@ -45,14 +45,14 @@ export const VEHICLE_SETTINGS = {
   /** Minimum steering input magnitude (0..1) required to start a drift. */
   drift_minimum_steer: 0.25,
   /** Nitro meter gained per second while drifting (1.0 = full meter). */
-  drift_charge_rate: 0.38,
+  drift_charge_rate: 0.26,
   /** Nitro meter fraction that must be reached before exiting the automatic drift triggers a boost. */
-  drift_boost_threshold: 0.28,
+  drift_boost_threshold: 0.3,
 
   /** Multi-stage drift boost thresholds (Tier 1 Mini, Tier 2 Super, Tier 3 Hyper). */
-  drift_tier_1_threshold: 0.28,
-  drift_tier_2_threshold: 0.62,
-  drift_tier_3_threshold: 0.94,
+  drift_tier_1_threshold: 0.3,
+  drift_tier_2_threshold: 0.65,
+  drift_tier_3_threshold: 0.95,
 
   /** Nitro boost strengths per tier (fraction above top speed). */
   nitro_tier_1_strength: 0.28,
@@ -60,9 +60,9 @@ export const VEHICLE_SETTINGS = {
   nitro_tier_3_strength: 0.62,
 
   /** Nitro boost durations per tier in seconds. */
-  nitro_tier_1_duration: 1.3,
-  nitro_tier_2_duration: 2.1,
-  nitro_tier_3_duration: 3.1,
+  nitro_tier_1_duration: 1.0,
+  nitro_tier_2_duration: 1.6,
+  nitro_tier_3_duration: 2.4,
 
   /** Legacy / base nitro strength (for calculations expecting base value). */
   nitro_strength: 0.44,

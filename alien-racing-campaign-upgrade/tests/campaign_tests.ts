@@ -77,16 +77,16 @@ ok(isRaceUnlocked(save, 'race1') && !isRaceUnlocked(save, 'race2') && !isRaceUnl
 ok(nextOpenRace(save) === 'race1', 'Next available race is Race 1');
 let res = applyRaceResult(save, 'race1', tutorialPerf());
 save = res.save;
-ok(res.grant.tech === 20 && save.races.race1?.stars === 1 && save.races.race1?.completed === true, 'Finishing Race 1 awards the tutorial star and a Tech reward');
+ok(res.grant.tech === 45 && save.races.race1?.stars === 1 && save.races.race1?.completed === true, 'Finishing Race 1 awards the tutorial star and a Tech reward');
 ok(isRaceUnlocked(save, 'race2') && nextOpenRace(save) === 'race2', 'Race 2 unlocks after finishing the tutorial');
 ok(!isRaceUnlocked(save, 'race3'), 'Race 3 stays locked until Race 2 is completed');
 res = applyRaceResult(save, 'race2', perf({ position: 4, overtakes: 1 })); save = res.save;
-ok(save.races.race2?.stars === 1 && res.grant.tech === 30, 'Race 2 first clear: 1 star, +30 Tech');
+ok(save.races.race2?.stars === 1 && res.grant.tech === 56, 'Race 2 first clear: 1 star, +56 Tech (50 clear + 6 finish)');
 ok(isRaceUnlocked(save, 'race3'), 'Race 3 unlocks after clearing Race 2 (no podium needed)');
 res = applyRaceResult(save, 'race2', perf({ position: 2, overtakes: 3 })); save = res.save;
-ok(save.races.race2?.stars === 3 && res.grant.tech === 25 && res.grant.style === 5, 'Replay improving to 3 stars pays podium +15 and third-star +10/+5', `tech ${res.grant.tech}, style ${res.grant.style}`);
+ok(save.races.race2?.stars === 3 && res.grant.tech === 59 && res.grant.style === 5, 'Replay improving to 3 stars pays podium +25, third-star +20/+5 and +14 finish coins', `tech ${res.grant.tech}, style ${res.grant.style}`);
 res = applyRaceResult(save, 'race2', perf({ position: 2, overtakes: 3 })); save = res.save;
-ok(res.grant.tech === 0 && res.grant.style === 0 && save.races.race2?.stars === 3, 'Repeating the same result pays nothing (no star/currency farming)');
+ok(res.grant.tech === 14 && res.grant.style === 0 && save.races.race2?.stars === 3, 'Repeating the same result pays finish coins only (no repeated star bonuses)');
 res = applyRaceResult(save, 'race2', perf({ position: 6, overtakes: 0, raceTimeMs: 99000 })); save = res.save;
 ok(save.races.race2?.stars === 3, 'Worse replay keeps the previously earned stars');
 for (const id of ['race3', 'race4', 'race5'] as const) {
@@ -105,10 +105,10 @@ res = applyRaceResult(save, 'race6', perf({ position: 2, totalRacers: 2 })); sav
 ok(!save.bossDefeated && !save.characters.includes('robot') && save.techParts === beforeLoss.techParts && save.styleTokens === beforeLoss.styleTokens && save.stageCompleted === false, 'Losing the showdown changes nothing (no stars, rewards or unlocks lost)');
 res = applyRaceResult(save, 'race6', perf({ position: 1, totalRacers: 2 })); save = res.save;
 ok(save.bossDefeated && save.stageCompleted && save.characters.includes('robot'), 'Beating R0-Z1K completes Robot Territory and unlocks the Robot Champion');
-ok(res.grant.tech === 100 && res.grant.style === 25 && res.grant.unlockedCharacter === 'robot' && res.grant.stageCompleted, 'Boss first clear pays +100 Tech, +25 Style and reports the character unlock');
+ok(res.grant.tech === 170 && res.grant.style === 25 && res.grant.unlockedCharacter === 'robot' && res.grant.stageCompleted, 'Boss first clear pays +170 Tech (150 clear + 20 finish), +25 Style and reports the character unlock');
 const afterBoss = save;
 res = applyRaceResult(save, 'race6', perf({ position: 1, totalRacers: 2 })); save = res.save;
-ok(res.grant.tech === 0 && res.grant.style === 0 && save.techParts === afterBoss.techParts, 'Boss replays do not pay first-clear rewards again');
+ok(res.grant.tech === 20 && res.grant.style === 0 && save.techParts === afterBoss.techParts + 20, 'Boss replays pay finish coins only, no duplicate first-clear reward');
 save = afterBoss;
 ok(selectCharacter(save, 'robot').ok && selectCharacter(save, 'robot').save.selectedCharacter === 'robot', 'Unlocked Robot Champion can be selected');
 const lockedSave = defaultSave();
@@ -149,7 +149,8 @@ console.log('\n[5] Upgrades');
   const s0 = defaultSave();
   const e0 = upgradeEffects(s0);
   ok(e0.topSpeedMul === 1 && e0.accelMul === 1 && e0.gateCooldown === 5 && e0.shieldDuration === 4 && Math.abs(e0.mineDisrupt - 1.53) < 1e-9 && e0.mineSpeedKeep === 0.42 && !e0.startShield, 'Stock upgrades produce the known base handling values', `mineDisrupt ${e0.mineDisrupt.toFixed(2)}s (hero grit)`);
-  let s = { ...s0, techParts: 1000 };
+  let s = { ...s0, techParts: 10000 };
+  for (const rd of RACE_DEFS) s.races[rd.id] = { stars: 3, completed: true, bestTimeMs: 80000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: true };
   for (const def of UPGRADE_DEFS) {
     let count = 0;
     for (let l = 0; l < UPGRADE_MAX_LEVEL; l++) { const r = buyUpgrade(s, def.id); if (r.ok) { s = r.save; count++; } }
@@ -157,14 +158,16 @@ console.log('\n[5] Upgrades');
     const more = buyUpgrade(s, def.id);
     ok(!more.ok && more.reason === 'Already at maximum level', `${def.name} cannot exceed level 5`);
   }
-  ok(UPGRADE_COSTS.reduce((a, b) => a + b, 0) === 250, 'Each category costs 250 Tech Parts to max');
+  ok(UPGRADE_COSTS.reduce((a, b) => a + b, 0) === 795, 'Each category costs 795 Tech Parts to max');
   const e5 = upgradeEffects(s);
   ok(e5.topSpeedMul > 1.05 && e5.accelMul > 1.13 && e5.gateCooldown < 3.7 && e5.shieldDuration > 6.4 && e5.mineDisrupt < 1.2 && e5.mineSpeedKeep > 0.65, 'Level 5 upgrades change every effect value', `top×${e5.topSpeedMul.toFixed(2)} accel×${e5.accelMul.toFixed(2)} gate ${e5.gateCooldown.toFixed(1)}s shield ${e5.shieldDuration.toFixed(1)}s`);
   const e1 = upgradeEffects(s, 'robot');
   ok(e1.startShield && e1.shieldDuration === e5.shieldDuration + 1 && e1.mineDisrupt > e5.mineDisrupt, 'Robot Champion gets +1s shield, a free starting shield and slower recovery than the hero');
   const poor = buyUpgrade({ ...s0, techParts: 5 }, 'engine');
   ok(!poor.ok && poor.reason === 'Not enough Tech Parts', 'Upgrade is refused without enough Tech Parts');
-  ok(upgradeCost(1) === 20 && upgradeCost(6) === null, 'Upgrade cost table has five levels');
+  const gated = buyUpgrade({ ...s0, techParts: 9999, races: {}, upgrades: { ...s0.upgrades, engine: 3 } }, 'engine');
+  ok(!gated.ok && (gated.reason ?? '').includes('needs 6 stars'), 'Level 4 is star-gated (needs 6 stars)', gated.reason ?? '');
+  ok(upgradeCost(1) === 15 && upgradeCost(6) === null, 'Upgrade cost table has five levels');
   const surf = { lateral: 0, rightX: 1, rightZ: 0, onShoulder: false };
   const p0 = new KartPhysics(); p0.reset(0, 0, 0, 0.4); for (let i = 0; i < 240; i++) p0.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
   const p1 = new KartPhysics(); p1.setUpgrades(e5.topSpeedMul, e5.accelMul); p1.reset(0, 0, 0, 0.4); for (let i = 0; i < 240; i++) p1.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);

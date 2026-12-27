@@ -463,6 +463,61 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     });
   }
 
+  // Grandstands packed with a bright instanced crowd along the start/finish
+  // straight — the home crowd that makes the grid feel alive.
+  {
+    const standSamples = [885, 855, 45, 15];
+    const tierGeo = new THREE.BoxGeometry(1, 1, 1);
+    const tiers = new THREE.InstancedMesh(tierGeo, new THREE.MeshLambertMaterial({ color: 0x4a4570 }), standSamples.length * 3);
+    const roofs = new THREE.InstancedMesh(tierGeo, new THREE.MeshLambertMaterial({ color: 0xd81f4b }), standSamples.length);
+    const crowdGeo = new THREE.CapsuleGeometry(0.3, 0.55, 3, 8);
+    crowdGeo.translate(0, 0.55, 0);
+    const perStand = 110;
+    const crowd = new THREE.InstancedMesh(crowdGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), standSamples.length * perStand);
+    const crowdColors = [0xff3ea5, 0xffd23f, 0x2de2e6, 0xb6ff3b, 0xff8a2b, 0x9d6bff, 0xffffff, 0xff5a6e];
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const col = new THREE.Color();
+    let ti = 0, ci = 0;
+    standSamples.forEach((sample, si) => {
+      const side = si % 2 === 0 ? 1 : -1;
+      const pt = track.points[sample];
+      const rx = track.rightX[sample], rz = track.rightZ[sample];
+      const yaw = Math.atan2(track.tangentX[sample], track.tangentZ[sample]);
+      e.set(0, yaw, 0); q.setFromEuler(e);
+      const baseOff = side * (track.wallHalfWidth + 6);
+      for (let tier = 0; tier < 3; tier++) {
+        const off = baseOff + side * tier * 1.5;
+        v.set(pt.x + rx * off, pt.y + 0.5 + tier * 0.95, pt.z + rz * off);
+        sc.set(20, 0.9, 1.6);
+        m4.compose(v, q, sc);
+        tiers.setMatrixAt(ti++, m4);
+      }
+      const roofOff = baseOff + side * 1.5;
+      v.set(pt.x + rx * roofOff, pt.y + 4.6, pt.z + rz * roofOff);
+      sc.set(21, 0.25, 5.2);
+      m4.compose(v, q, sc);
+      roofs.setMatrixAt(si, m4);
+      for (let k = 0; k < perStand; k++) {
+        const tier = k % 3;
+        const along = (rnd() - 0.5) * 18.5;
+        const off = baseOff + side * tier * 1.5 + (rnd() - 0.5) * 0.7;
+        const fx = track.tangentX[sample], fz = track.tangentZ[sample];
+        v.set(pt.x + rx * off + fx * along, pt.y + 0.95 + tier * 0.95, pt.z + rz * off + fz * along);
+        const sv = 0.85 + rnd() * 0.4;
+        sc.set(sv, sv * (0.9 + rnd() * 0.3), sv);
+        m4.compose(v, q, sc);
+        crowd.setMatrixAt(ci, m4);
+        crowd.setColorAt(ci, col.setHex(crowdColors[(rnd() * crowdColors.length) | 0]));
+        ci++;
+      }
+    });
+    tiers.instanceMatrix.needsUpdate = true;
+    roofs.instanceMatrix.needsUpdate = true;
+    crowd.instanceMatrix.needsUpdate = true;
+    if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true;
+    scene.add(tiers, roofs, crowd);
+  }
+
   addLandmarks(scene, theme);
 }
 

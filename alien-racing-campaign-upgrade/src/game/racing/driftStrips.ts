@@ -26,7 +26,7 @@ export const DRIFT_STRIP_SPECS: readonly DriftStripSpec[] = [
 ];
 
 /** Drift-meter charge per second while driving over a strip. */
-export const DRIFT_STRIP_CHARGE_RATE = 0.8;
+export const DRIFT_STRIP_CHARGE_RATE = 0.4;
 
 /** True when centreline sample `index` lies inside any drift strip (wrap-aware). */
 export function stripAtIndex(trackCount: number, index: number): boolean {

@@ -4,7 +4,7 @@ import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from '../game/config/playe
 import type { CameraMode } from '../game/config/raceSettings';
 import {
   buyCosmetic, buyUpgrade, COSMETICS, COSMETIC_SLOTS, equipCosmetic, nextOpenRace,
-  qualifyingStars, raceProgress, saveCampaign, selectCharacter, unequipCosmetic, upgradeCost, upgradeEffects,
+  qualifyingStars, raceProgress, saveCampaign, selectCharacter, unequipCosmetic, upgradeCost, upgradeEffects, totalStars, UPGRADE_STAR_REQUIREMENTS,
   BOSS_STAR_REQUIREMENT, CHARACTER_DEFS, NEXT_TERRITORY_PREVIEW, RACE_BY_ID, RACE_DEFS, TOTAL_QUALIFYING_STARS,
   UPGRADE_DEFS, UPGRADE_MAX_LEVEL, type CampaignSave, type CosmeticSlot, type RaceId,
 } from '../game/campaign/campaign';
@@ -221,7 +221,10 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onReplayInt
                     const lv = save.upgrades[def.id];
                     const cost = upgradeCost(lv + 1);
                     const maxed = cost === null;
-                    const can = !maxed && save.techParts >= (cost ?? 0);
+                    const stars = totalStars(save);
+                    const req = UPGRADE_STAR_REQUIREMENTS[lv + 1] ?? 0;
+                    const locked = !maxed && stars < req;
+                    const can = !maxed && !locked && save.techParts >= (cost ?? 0);
                     return (
                       <div key={def.id} className="upgrade-card" data-testid={`upgrade-${def.id}`}>
                         <div className="up-head"><b>{def.name}</b><span>Level {lv} / {UPGRADE_MAX_LEVEL}</span></div>
@@ -229,7 +232,7 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onReplayInt
                         <p>{def.blurb}</p>
                         <small>Per level: {def.perLevel}</small>
                         <div className="up-foot">
-                          <span>{maxed ? 'MAXED' : `Next level: ${cost} Tech`}</span>
+                          <span>{maxed ? 'MAXED' : locked ? `🔒 Lvl ${lv + 1} needs ${req}★ — you have ${stars}★` : `Next level: ${cost} Tech`}</span>
                           <button type="button" className="btn-main btn-small" disabled={!can} onClick={() => {
                             const r = buyUpgrade(save, def.id);
                             if (r.ok) apply(r.save, `${def.name} upgraded to level ${lv + 1} — the change applies immediately in your next race.`);

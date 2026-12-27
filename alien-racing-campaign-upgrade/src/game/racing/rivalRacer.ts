@@ -344,12 +344,12 @@ export class RivalRacer {
     }
     // Drift Charge Strip: bank charge while on a strip, convert to a boost on exit.
     if (active && this.onDriftStrip) {
-      this.stripCharge = Math.min(1, this.stripCharge + 0.8 * dt);
+      this.stripCharge = Math.min(1, this.stripCharge + 0.4 * dt);
       this.stripWasOn = true;
     } else if (this.stripWasOn) {
       this.stripWasOn = false;
-      const tier = this.stripCharge >= 0.94 ? 3 : this.stripCharge >= 0.62 ? 2 : this.stripCharge >= 0.28 ? 1 : 0;
-      if (tier > 0) this.stripBoostRemaining = Math.max(this.stripBoostRemaining, [0, 0.8, 1.3, 1.9][tier]);
+      const tier = this.stripCharge >= 0.95 ? 3 : this.stripCharge >= 0.65 ? 2 : this.stripCharge >= 0.3 ? 1 : 0;
+      if (tier > 0) this.stripBoostRemaining = Math.max(this.stripBoostRemaining, [0, 0.7, 1.1, 1.6][tier]);
       this.stripCharge = 0;
     }
     if (this.stripBoostRemaining > 0) this.stripBoostRemaining = Math.max(0, this.stripBoostRemaining - dt);

@@ -31,13 +31,29 @@ import { RaceEvent, RacePhase, RaceSession, RACE_INTRO_SECONDS } from './racing/
 import { AudioEngine } from './audio/audioEngine';
 import { ParticleSystem } from './effects/particleSystem';
 import { SkidmarkSystem } from './effects/skidmarkSystem';
-import { makeGlowDotTexture } from './render/textures';
+import { makeCanvasTexture, makeGlowDotTexture } from './render/textures';
 import { PALETTE } from './render/palette';
 import { formatTime } from './racing/formatTime';
 import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from './config/playerSettings';
 import { BOSS_SPEC, CampaignSave, CHARACTER_DEFS, defaultSave, equippedLook, EquippedLook, hasBeginnerPowerUps, RACE_BY_ID, RaceDef, RaceId, RaceKind, upgradeEffects, UpgradeEffects } from './campaign/campaign';
 import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from './racing/opponentField';
 import { createAlienVehicle, VehicleModel } from './vehicle/alienVehicles';
+
+/** Comic-book impact word texture (WHAM!/BOOM!/POW!/ZAP!/FRIED!) for hit bursts. */
+function makeComicWordTexture(word: string, fill: string): THREE.CanvasTexture {
+  return makeCanvasTexture(512, 256, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    c.font = 'italic 900 118px sans-serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.strokeStyle = '#160a2e';
+    c.lineWidth = 26;
+    c.strokeText(word, w / 2, h / 2 + 6);
+    c.fillStyle = fill;
+    c.fillText(word, w / 2, h / 2 + 6);
+  });
+}
 
 /** Physics runs at a fixed 60 Hz regardless of device frame rate. */
 const FIXED_DT = 1 / 60;
@@ -236,6 +252,18 @@ export class GameWorld {
   private readonly gateVisuals: GateVisual[];
   private readonly mineVisualPool: MineVisual[] = [];
   private readonly shockwaves: ShockwavePool;
+  /** Pooled explosion flash sprites (additive glow that pops and fades). */
+  private readonly flashPool: Array<{ sprite: THREE.Sprite; age: number; life: number; maxScale: number }> = [];
+  /** Pooled comic-book impact word sprites (WHAM!/BOOM!/POW!/ZAP!/FRIED!). */
+  private readonly comicPool: Array<{ sprite: THREE.Sprite; age: number; baseY: number }> = [];
+  private comicTextures: THREE.CanvasTexture[] = [];
+  /** Finish-line confetti celebration (win only). */
+  private confettiTimer = 0;
+  private confettiAcc = 0;
+  private finishCelebrated = false;
+  /** R0-Z1K taunt flavour in the boss race. */
+  private bossTauntCooldown = 0;
+  private bossWasAhead = false;
   private readonly shieldVisual: ShieldVisual;
   private readonly voltVisual: VoltVisual;
   private readonly rivalVoltVisual: VoltVisual;
@@ -435,6 +463,25 @@ export class GameWorld {
       this.mineVisualPool.push(mv);
     }
     this.shockwaves = new ShockwavePool(this.scene);
+    // Explosion flash sprites + comic-book impact words (pooled, zero per-hit allocation).
+    {
+      const flashTex = makeGlowDotTexture();
+      for (let i = 0; i < 5; i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+        sp.visible = false;
+        this.scene.add(sp);
+        this.flashPool.push({ sprite: sp, age: 1, life: 0.32, maxScale: 6 });
+      }
+      const words: Array<[string, string]> = [['WHAM!', '#ff4054'], ['BOOM!', '#ff9a2e'], ['POW!', '#ffd23f'], ['ZAP!', '#59f3ff'], ['FRIED!', '#b28cff']];
+      this.comicTextures = words.map(([w, c]) => makeComicWordTexture(w, c));
+      for (let i = 0; i < 6; i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+        sp.visible = false;
+        sp.scale.set(3.8, 1.9, 1);
+        this.scene.add(sp);
+        this.comicPool.push({ sprite: sp, age: 99, baseY: 0 });
+      }
+    }
     this.shieldVisual = createShieldVisual(this.scene);
     this.voltVisual = createVoltVisual(this.scene, this.look.trail);
     this.rivalVoltVisual = createVoltVisual(this.scene, 0xb6ff3b);
@@ -901,7 +948,9 @@ export class GameWorld {
       const rs = r.racer.state;
       if (Math.hypot(rs.x - st.x, rs.z - st.z) > POWERUP.emp_radius) continue;
       r.racer.applyEmpHit();
-      this.burstSparks(rs.x, rs.y, rs.z, 0xb28cff, 22, 12);
+      this.burstSparks(rs.x, rs.y, rs.z, 0xb28cff, 26, 14);
+      this.spawnComic(4, rs.x, rs.y, rs.z);
+      this.spawnFlash(rs.x, rs.y + 0.4, rs.z, 0xb28cff, 7, 0.3);
       hits += 1;
     }
     this.stats.empNovaHits += hits;
@@ -934,6 +983,9 @@ export class GameWorld {
     this.playerDeploy = null;
     this.playerStrike = null;
     this.physics.applyRocketDisruption(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep);
+    this.impactFlashTimer = 0.5;
+    this.spawnComic(3, st.x, st.y, st.z);
+    this.spawnFlash(st.x, st.y + 0.4, st.z, 0xb28cff, 9, 0.35);
     this.showMessage('EMP NOVA! R0-Z1K FRIED YOUR SYSTEMS!', 1.8);
   }
 
@@ -1022,14 +1074,106 @@ export class GameWorld {
     if (nearPlayer) this.audio.playRocketLaunch();
   }
 
-  /** Small explosion shared by rocket hits (sparks + ring). */
+  /** Pops a pooled additive flash sprite at a point (explosion cores, EMP hits). */
+  private spawnFlash(x: number, y: number, z: number, color: number, maxScale: number, life = 0.32): void {
+    const f = this.flashPool.find((p) => p.age >= p.life) ?? this.flashPool[0];
+    if (!f) return;
+    f.age = 0;
+    f.life = life;
+    f.maxScale = maxScale;
+    f.sprite.position.set(x, y, z);
+    (f.sprite.material as THREE.SpriteMaterial).color.setHex(color);
+    f.sprite.visible = true;
+  }
+
+  /** Bursts a comic-book impact word (0 WHAM! · 1 BOOM! · 2 POW! · 3 ZAP! · 4 FRIED!) at a point. */
+  private spawnComic(word: number, x: number, y: number, z: number): void {
+    const c = this.comicPool.find((p) => p.age >= 0.85) ?? this.comicPool[0];
+    if (!c) return;
+    c.age = 0;
+    c.baseY = y;
+    const mat = c.sprite.material as THREE.SpriteMaterial;
+    mat.map = this.comicTextures[word];
+    mat.opacity = 1;
+    mat.needsUpdate = true;
+    c.sprite.position.set(x, y + 2.3, z);
+    c.sprite.visible = true;
+  }
+
+  /** Advances flash/comic sprite pools, finish confetti and the win trigger. */
+  private updateEffectPools(dt: number): void {
+    for (const f of this.flashPool) {
+      if (f.age >= f.life) { f.sprite.visible = false; continue; }
+      f.age += dt;
+      const t = Math.min(1, f.age / f.life);
+      const sc = f.maxScale * (0.3 + 0.7 * t);
+      f.sprite.scale.set(sc, sc, 1);
+      (f.sprite.material as THREE.SpriteMaterial).opacity = 0.95 * (1 - t);
+    }
+    for (const c of this.comicPool) {
+      if (c.age >= 0.85) { c.sprite.visible = false; continue; }
+      c.age += dt;
+      const t = c.age / 0.85;
+      const pop = c.age < 0.18 ? 0.6 + (c.age / 0.18) * 0.55 : Math.max(1, 1.15 - (c.age - 0.18) * 0.4);
+      // Keep words comic-sized but never camera-filling when a rival is spun up close.
+      const cp = this.chase.camera.position;
+      const camDist = Math.hypot(c.sprite.position.x - cp.x, c.sprite.position.y - cp.y, c.sprite.position.z - cp.z);
+      const distF = THREE.MathUtils.clamp(camDist / 18, 0.4, 1.15);
+      c.sprite.scale.set(3.8 * pop * distF, 1.9 * pop * distF, 1);
+      c.sprite.position.y = c.baseY + 2.3 + t * 1.7;
+      const nearFade = THREE.MathUtils.clamp((camDist - 2.5) / 3, 0, 1);
+      (c.sprite.material as THREE.SpriteMaterial).opacity = (t > 0.62 ? 1 - (t - 0.62) / 0.38 : 1) * nearFade;
+    }
+    if (!this.finishCelebrated && this.session.phase === 'finished') {
+      this.finishCelebrated = true;
+      if (this.finalPosition === 1) { this.confettiTimer = 3.2; this.confettiAcc = 0; }
+    }
+    if (this.confettiTimer > 0) {
+      this.confettiTimer -= dt;
+      this.confettiAcc += dt;
+      const st = this.physics.state;
+      const palette: Array<[number, number, number]> = [[1, 0.25, 0.55], [0.18, 0.89, 0.9], [1, 0.82, 0.25], [0.71, 1, 0.23], [0.62, 0.42, 1]];
+      while (this.confettiAcc > 0.09) {
+        this.confettiAcc -= 0.09;
+        for (let k = 0; k < 22; k++) {
+          const col = palette[(Math.random() * palette.length) | 0];
+          this.particles.emit(
+            st.x + (Math.random() - 0.5) * 3.5, st.y + 1.4, st.z + (Math.random() - 0.5) * 3.5,
+            (Math.random() - 0.5) * 8, 5 + Math.random() * 7, (Math.random() - 0.5) * 8,
+            1.1 + Math.random() * 0.9, col[0], col[1], col[2],
+          );
+        }
+      }
+    }
+  }
+
+  /** R0-Z1K trash-talk in the boss race: taunts while he leads, outrage when passed. */
+  private updateBossTaunts(dt: number): void {
+    this.bossTauntCooldown -= dt;
+    const gap = this.gapToRival();
+    if (gap < -25) this.bossWasAhead = true;
+    if (this.session.phase !== 'racing' || this.session.raceTime < 5 || this.bossTauntCooldown > 0) return;
+    if (this.bossWasAhead && gap > 8) {
+      this.bossWasAhead = false;
+      this.bossTauntCooldown = 16;
+      this.showMessage('R0-Z1K: "IMPOSSIBLE! CHALLENGE PROTOCOL!"', 1.8);
+    } else if (gap < -25 && Math.random() < dt * 0.045) {
+      this.bossTauntCooldown = 16;
+      const lines = ['R0-Z1K: "OBSOLETE."', 'R0-Z1K: "IS THAT ALL?"', 'R0-Z1K: "PREDICTION: YOU LOSE."', 'R0-Z1K: "YOUR KART IS SLOW."'];
+      this.showMessage(lines[(Math.random() * lines.length) | 0], 1.8);
+    }
+  }
+
+  /** Big layered explosion shared by rocket hits (sparks, debris, rings, core flash). */
   private explodeRocket(x: number, y: number, z: number): void {
-    this.burstSparks(x, y, z, 0xff8a2b, 30, 14);
-    this.burstSparks(x, y, z, 0xffd23f, 16, 9);
-    this.burstSparks(x, y, z, 0xfff3d6, 10, 6); // white-hot core flash
-    this.burstSparks(x, y, z, 0x554a63, 8, 4); // dark debris/smoke flecks
-    this.shockwaves.spawn(x, y, z, 0xff8a2b, 9, 0.5);
-    this.shockwaves.spawn(x, y, z, 0xff4054, 6, 0.4);
+    this.burstSparks(x, y, z, 0xff8a2b, 62, 20, 0.7);
+    this.burstSparks(x, y, z, 0xffd23f, 34, 13, 0.6);
+    this.burstSparks(x, y, z, 0xfff3d6, 20, 9, 0.45); // white-hot core flash
+    this.burstSparks(x, y, z, 0x6b5a7a, 18, 8, 0.95); // dark debris/smoke flecks
+    this.shockwaves.spawn(x, y, z, 0xff8a2b, 14, 0.65);
+    this.shockwaves.spawn(x, y, z, 0xff4054, 9, 0.5);
+    this.shockwaves.spawn(x, y + 0.3, z, 0xffffff, 5, 0.32);
+    this.spawnFlash(x, y + 0.5, z, 0xffb52e, 9.5, 0.3);
   }
 
   /** Advances Double Strike rockets: gentle homing onto the locked target, then impact. */
@@ -1077,15 +1221,17 @@ export class GameWorld {
         if (this.playerPowerUps.tryAbsorb()) {
           this.stats.blastAbsorbed += 1;
           this.audio.playShieldAbsorb();
+          this.spawnFlash(st.x, st.y - 0.2, st.z, 0x3be8ff, 6, 0.3);
           this.showMessage('SHIELD BLOCKED IT!', 1.4);
           this.triggerHaptic([25, 20, 25]);
         } else {
           this.physics.applyRocketDisruption();
           this.stats.doubleStrikeHitsTaken += 1;
-          this.impactFlashTimer = 0.35;
+          this.impactFlashTimer = 0.5;
           this.audio.playRocketHit();
-          this.chase.shake(0.42);
-          this.kart.reactImpact(6);
+          this.chase.shake(0.62);
+          this.kart.reactImpact(9);
+          this.spawnComic(0, st.x, st.y, st.z);
           this.showMessage('ROCKET HIT!', 1.4);
           this.triggerHaptic([50, 30, 50]);
         }
@@ -1097,6 +1243,7 @@ export class GameWorld {
             if (Math.hypot(target.x - st.x, target.z - st.z) < 50) this.audio.playShieldAbsorb();
           } else {
             racer.applyRocketHit();
+            if (Math.hypot(target.x - st.x, target.z - st.z) < 55) this.spawnComic(1, target.x, target.y, target.z);
             if (r.ownerId === 'player') {
               this.stats.doubleStrikeHits += 1;
               this.showMessage(r.shotNumber === 2 ? 'DOUBLE STRIKE — DIRECT HIT AGAIN!' : 'DOUBLE STRIKE HIT!', 1.4);
@@ -1136,13 +1283,13 @@ export class GameWorld {
   }
 
   /** Sparks burst helper shared by combat effects. */
-  private burstSparks(x: number, y: number, z: number, colorHex: number, count: number, power: number): void {
+  private burstSparks(x: number, y: number, z: number, colorHex: number, count: number, power: number, life = 0.55): void {
     const c = new THREE.Color(colorHex);
     for (let k = 0; k < count; k++) {
       this.particles.emit(
         x, y + 0.4, z,
         (Math.random() - 0.5) * power * 2, Math.random() * power, (Math.random() - 0.5) * power * 2,
-        0.55, c.r, c.g, c.b,
+        life, c.r, c.g, c.b,
       );
     }
   }
@@ -1249,12 +1396,14 @@ export class GameWorld {
           } else {
             this.physics.applyBlastDisruption();
             this.stats.blastHitsTaken += 1;
-            this.impactFlashTimer = 0.3;
+            this.impactFlashTimer = 0.45;
             this.audio.playBlastHit();
-            this.burstSparks(p.x, p.y, p.z, 0xffa02e, 26, 13);
-            this.shockwaves.spawn(p.x, p.y, p.z, 0xffa02e, 8, 0.45);
-            this.chase.shake(0.35);
-            this.kart.reactImpact(4);
+            this.burstSparks(p.x, p.y, p.z, 0xffa02e, 34, 16);
+            this.shockwaves.spawn(p.x, p.y, p.z, 0xffa02e, 11, 0.55);
+            this.spawnFlash(p.x, p.y + 0.4, p.z, 0xffa02e, 8, 0.3);
+            this.spawnComic(2, p.x, p.y, p.z);
+            this.chase.shake(0.5);
+            this.kart.reactImpact(7);
             this.showMessage('ENERGY BLAST HIT!', 1.4);
             this.triggerHaptic([40, 30, 40]);
           }
@@ -1475,6 +1624,13 @@ export class GameWorld {
     this.lockOn.group.visible = false;
     for (const r of this.rockets) { r.active = false; r.mesh.visible = false; }
     this.impactFlashTimer = 0;
+    this.confettiTimer = 0;
+    this.confettiAcc = 0;
+    this.finishCelebrated = false;
+    this.bossTauntCooldown = 0;
+    this.bossWasAhead = false;
+    for (const f of this.flashPool) f.age = f.life;
+    for (const c of this.comicPool) c.age = 99;
     this.slotFullHintTimer = 0;
     this.pulseMineJustUnlocked = false;
     this.handMineProp.visible = false;
@@ -1853,6 +2009,7 @@ export class GameWorld {
       }
       if (this.rival.justPlantedMine) this.pendingPlantIds.push('boss');
       this.maybeBossEmpNova(phase);
+      this.updateBossTaunts(dt);
     } else if (this.opponentField.count > 0) {
       // Qualifying races: a field of distinct alien racers (the tutorial has none).
       for (const e of this.opponentField.entries) e.racer.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, e.racer.index);
@@ -2143,10 +2300,13 @@ export class GameWorld {
         } else if (me.type === 'hit' && me.racerId === 'player') {
           this.physics.applyMineDisruption(this.effects.mineDisrupt, this.effects.mineSpeedKeep);
           this.stats.mineHitsTaken += 1;
-          this.impactFlashTimer = 0.35;
+          this.impactFlashTimer = 0.55;
           this.audio.playMineHit();
           this.shockwaves.spawn(me.x, me.y, me.z, 0xff4054, 14, 0.7);
           this.shockwaves.spawn(me.x, me.y, me.z, 0xffb52e, 9, 0.45);
+          this.shockwaves.spawn(me.x, me.y + 0.3, me.z, 0xffffff, 6, 0.35);
+          this.spawnFlash(me.x, me.y + 0.6, me.z, 0xff8a2b, 10, 0.32);
+          this.spawnComic(0, me.x, me.y, me.z);
           for (let k = 0; k < 40; k++) {
             const warm = k % 3;
             this.particles.emit(
@@ -2156,8 +2316,8 @@ export class GameWorld {
               warm === 0 ? 1 : 1, warm === 0 ? 0.85 : 0.25, warm === 2 ? 0.9 : 0.25,
             );
           }
-          this.chase.shake(0.42);
-          this.kart.reactImpact(5);
+          this.chase.shake(0.6);
+          this.kart.reactImpact(8);
           this.showMessage('PULSE MINE HIT!', 1.4);
           this.triggerHaptic([50, 30, 50]);
         } else if (me.type === 'absorbed') {
@@ -2172,7 +2332,8 @@ export class GameWorld {
           if (racer) {
             racer.applyImpact(1.3, 0.45, true);
             this.stats.aiMineHits += 1;
-            this.burstSparks(me.x, me.y + 0.6, me.z, 0xff8a2b, 30, 13);
+            this.burstSparks(me.x, me.y + 0.6, me.z, 0xff8a2b, 38, 16);
+            if (Math.hypot(me.x - st.x, me.z - st.z) < 55) { this.spawnComic(1, me.x, me.y, me.z); this.spawnFlash(me.x, me.y + 0.6, me.z, 0xff8a2b, 8, 0.3); }
             this.shockwaves.spawn(me.x, me.y, me.z, 0xff4054, 12, 0.6);
             if (me.racerId === 'boss') this.rivalSparks = 18;
             if (Math.hypot(me.x - st.x, me.z - st.z) < 50) {
@@ -2382,6 +2543,7 @@ export class GameWorld {
       this.mineVisualPool[i].update(liveMines[i], this.clock);
     }
     this.shockwaves.update(dt);
+    this.updateEffectPools(dt);
     this.shieldVisual.update(this.playerPowerUps.shieldActive, this.playerPowerUps.shieldRemaining, st.x, st.y, st.z, this.clock);
     this.voltVisual.update(st.voltSurgeActive, st.x, st.y, st.z, this.clock);
     if (this.bossActive) { const rs = this.rival.state; this.rivalVoltVisual.update(this.rival.voltActive, rs.x, rs.y, rs.z, this.clock); }

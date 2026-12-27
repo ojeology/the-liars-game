@@ -92,15 +92,17 @@ export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RaceP
 
   if (race.kind === 'boss') {
     if (perf.position === 1) {
+      const finishCoins = finishCoinsFor(perf);
+      grant.tech += finishCoins;
       if (!cur.firstClear) {
         grant.tech += race.techReward;
         grant.style += race.styleReward;
-        grant.lines.push(`Robot Champion defeated · +${race.techReward} Tech Parts, +${race.styleReward} Style Tokens`);
+        grant.lines.push(`Robot Champion defeated · +${race.techReward + finishCoins} Tech Parts, +${race.styleReward} Style Tokens`);
         if (!save.characters.includes('robot')) { save.characters.push('robot'); grant.unlockedCharacter = 'robot'; grant.lines.push('R0-Z1K unlocked as a playable racer'); }
         save.bossDefeated = true;
         if (!save.stageCompleted) { save.stageCompleted = true; grant.stageCompleted = true; grant.lines.push('Robot Territory completed'); }
         cur.firstClear = true;
-      } else grant.lines.push('Champion defeated again · no duplicate first-clear reward');
+      } else grant.lines.push(`Champion defeated again · +${finishCoins} Tech Parts finish coins`);
       cur.completed = true;
       cur.bestTimeMs = minNullable(cur.bestTimeMs, perf.raceTimeMs);
       cur.bestPosition = minNullable(cur.bestPosition, perf.position);
@@ -112,6 +114,11 @@ export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RaceP
   }
 
   const starsRes = starsFor(race, perf);
+  // Every finish pays a small position-based coin payout (the modern kart-racer
+  // way); the big first-clear / podium / third-star bonuses stay one-time only.
+  const finishCoins = finishCoinsFor(perf);
+  grant.tech += finishCoins;
+  grant.lines.push(`Race finish · +${finishCoins} Tech Parts`);
   if (race.kind === 'tutorial') {
     if (!cur.firstClear) {
       grant.tech += race.techReward;
@@ -125,19 +132,19 @@ export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RaceP
     }
   } else {
     if (!cur.firstClear) {
-      grant.tech += 30;
-      grant.lines.push(`Race cleared · +30 Tech Parts`);
+      grant.tech += race.techReward;
+      grant.lines.push(`Race cleared · +${race.techReward} Tech Parts`);
       cur.firstClear = true;
     }
     if (starsRes.podium && !cur.podiumRewarded) {
-      grant.tech += 15;
-      grant.lines.push('Top three finish · +15 Tech Parts');
+      grant.tech += 25;
+      grant.lines.push('Top three finish · +25 Tech Parts');
       cur.podiumRewarded = true;
     }
     if (starsRes.total >= 3 && !cur.thirdStarRewarded) {
-      grant.tech += 10;
+      grant.tech += 20;
       grant.style += 5;
-      grant.lines.push('Third star earned · +10 Tech Parts, +5 Style Tokens');
+      grant.lines.push('Third star earned · +20 Tech Parts, +5 Style Tokens');
       cur.thirdStarRewarded = true;
     }
   }
@@ -149,6 +156,11 @@ export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RaceP
   save.techParts += grant.tech;
   save.styleTokens += grant.style;
   return { save, grant, starsBefore, starsAfter: cur.stars };
+}
+
+/** Small position-based Tech Part payout for every finish (big one-time bonuses stay separate). */
+function finishCoinsFor(perf: RacePerformance): number {
+  return perf.position <= 1 ? 20 : perf.position === 2 ? 14 : perf.position === 3 ? 10 : perf.position === 4 ? 6 : 5;
 }
 
 function minNullable(a: number | null, b: number): number {
@@ -188,6 +200,15 @@ export function upgradeEffects(save: CampaignSave, characterId: string = save.se
   };
 }
 
+/** Levels 4 and 5 are star-gated (like level-gated unlocks in Beach Buggy Racing 2):
+ *  Level 4 needs 6 total stars, Level 5 needs 10 — you cannot buy your way to maxed. */
+export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 4: 6, 5: 10 };
+
+/** Total stars earned across every race in the save. */
+export function totalStars(save: CampaignSave): number {
+  return Object.values(save.races).reduce((a, r) => a + (r?.stars ?? 0), 0);
+}
+
 export function upgradeCost(nextLevel: number): number | null {
   return nextLevel >= 1 && nextLevel <= UPGRADE_MAX_LEVEL ? UPGRADE_COSTS[nextLevel - 1] : null;
 }
@@ -198,6 +219,8 @@ export function buyUpgrade(input: CampaignSave, id: UpgradeId): { save: Campaign
   const level = save.upgrades[id] ?? 0;
   const cost = upgradeCost(level + 1);
   if (cost === null) return { save: input, ok: false, reason: 'Already at maximum level' };
+  const requiredStars = UPGRADE_STAR_REQUIREMENTS[level + 1] ?? 0;
+  if (totalStars(save) < requiredStars) return { save: input, ok: false, reason: `Level ${level + 1} needs ${requiredStars} stars — you have ${totalStars(save)}` };
   if (save.techParts < cost) return { save: input, ok: false, reason: 'Not enough Tech Parts' };
   save.techParts -= cost;
   save.upgrades[id] = level + 1;

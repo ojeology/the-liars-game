@@ -158,7 +158,7 @@ export const CAMPAIGN_STORAGE_KEY = 'alienRacing.campaign.v1';
 export const TOTAL_QUALIFYING_STARS = 13;
 export const BOSS_STAR_REQUIREMENT = 9;
 export const UPGRADE_MAX_LEVEL = 5;
-export const UPGRADE_COSTS: readonly number[] = [20, 30, 45, 65, 90];
+export const UPGRADE_COSTS: readonly number[] = [15, 40, 90, 200, 450];
 
 export const UPGRADE_DEFS: readonly UpgradeDef[] = [
   { id: 'engine', name: 'Engine', blurb: 'Punchier acceleration and a higher controlled top speed.', perLevel: '+3% acceleration, +1.2% top speed' },
@@ -263,41 +263,41 @@ export const RACE_DEFS: readonly RaceDef[] = [
   {
     id: 'race1', order: 1, kind: 'tutorial', name: 'First Contact', subtitle: 'Tutorial · Solo Run',
     description: 'Your first taste of the Nebula Sprint circuit. Race alone, learn the controls and cross the finish line — no pressure, no rivals.',
-    laps: 2, opponents: [], techReward: 20, styleReward: 0,
+    laps: 2, opponents: [], techReward: 25, styleReward: 0,
   },
   {
     id: 'race2', order: 2, kind: 'qualifier', name: 'The Pursuit', subtitle: 'Qualifier · 4 rivals',
     description: 'Four alien racers are already on the grid ahead of you. Overtake them, learn the track and chase down the leader.',
     laps: 3, opponents: [opp('zippit'), opp('skitter'), opp('bloop'), opp('trijax')],
     challenge: { kind: 'overtakes', label: 'Overtake 3 opponents', target: 3 },
-    techReward: 30, styleReward: 0,
+    techReward: 50, styleReward: 0,
   },
   {
     id: 'race3', order: 3, kind: 'qualifier', name: 'Heavy Metal', subtitle: 'Qualifier · 4 rivals',
     description: 'Grumbol\'s monster truck and Thrum\'s armoured hauler are rolling walls. Find a way around the heavy metal.',
     laps: 3, opponents: [opp('grumbol'), opp('thrum'), opp('zippit'), opp('vexil')],
     challenge: { kind: 'powerups', label: 'Use 2 PowerGate power-ups', target: 2 },
-    techReward: 30, styleReward: 0,
+    techReward: 50, styleReward: 0,
   },
   {
     id: 'race4', order: 4, kind: 'qualifier', name: 'Alien Tactics', subtitle: 'Qualifier · 5 rivals',
     description: 'Five different machines and five different racing minds. Read their lines, use your PowerGates and out-think them.',
     laps: 3, opponents: [opp('bloop'), opp('trijax'), opp('skitter'), opp('grumbol'), opp('pogo')],
     challenge: { kind: 'time', label: 'Finish within 1:38', target: 98000 },
-    techReward: 30, styleReward: 0,
+    techReward: 50, styleReward: 0,
   },
   {
     id: 'race5', order: 5, kind: 'qualifier', name: 'Final Qualification', subtitle: 'Qualifier · 5 rivals',
     description: 'The last gate before the champion. The fastest field in the territory, all fighting for the same prize.',
     laps: 3, opponents: [opp('zippit'), opp('grumbol'), opp('skitter'), opp('bloop'), opp('thrum')],
     challenge: { kind: 'time', label: 'Finish within 1:28', target: 88000 },
-    techReward: 30, styleReward: 0,
+    techReward: 50, styleReward: 0,
   },
   {
     id: 'race6', order: 6, kind: 'boss', name: 'Robot Showdown', subtitle: 'Boss Race · R0-Z1K',
     description: 'The Robot Champion R0-Z1K has cheated the start, seeded the track with Pulse Mines and never lost a showdown. Beat him and his territorial crown is yours.',
     laps: 3, opponents: [], boss: BOSS_SPEC, requiredStars: BOSS_STAR_REQUIREMENT,
-    techReward: 100, styleReward: 25,
+    techReward: 150, styleReward: 25,
   },
 ];
 

@@ -275,7 +275,7 @@ def main():
         page.wait_for_timeout(150)
         after = page.evaluate("(k) => JSON.parse(localStorage.getItem(k) || 'null')", KEY)
         live = page.locator(".garage-live").inner_text()
-        report("Tech Parts upgrade purchases are saved and change the live kart stats", after["upgrades"]["engine"] == before["upgrades"]["engine"] + 1 and after["techParts"] == before["techParts"] - 20 and "Top speed ×1.01" in live, f"engine {before['upgrades']['engine']}->{after['upgrades']['engine']}, tech {before['techParts']}->{after['techParts']}, live: {live[:70]!r}")
+        report("Tech Parts upgrade purchases are saved and change the live kart stats", after["upgrades"]["engine"] == before["upgrades"]["engine"] + 1 and after["techParts"] == before["techParts"] - 15 and "Top speed ×1.01" in live, f"engine {before['upgrades']['engine']}->{after['upgrades']['engine']}, tech {before['techParts']}->{after['techParts']}, live: {live[:70]!r}")
         shot("campaign_10_hub_garage_tech.jpg")
         # Cosmetics: buy, equip, unequip
         page.locator(".seg button", has_text="Cosmetic Shop").click()

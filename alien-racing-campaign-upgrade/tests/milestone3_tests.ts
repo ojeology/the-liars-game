@@ -144,7 +144,7 @@ for (let i = 0; i < POWERUP.mine_deploy_seconds * 60 + 5; i++) {
 ok(planted && !rival.isDeployingMine && rival.deploysCompleted === 1, 'AI mine deployment plants and completes');
 // Strip boost converts banked charge into a boost on exit.
 rival.onDriftStrip = true;
-for (let i = 0; i < 90; i++) rival.update(1 / 60, true, 1, 0);
+for (let i = 0; i < 170; i++) rival.update(1 / 60, true, 1, 0);
 ok(rival.stripCharge > 0.6, 'AI banks strip charge while on a strip', rival.stripCharge.toFixed(2));
 rival.onDriftStrip = false;
 rival.update(1 / 60, true, 1, 0);

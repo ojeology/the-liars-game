@@ -143,15 +143,15 @@ function testKartPhysics() {
   assert(physics.state.drifting, 'Kart initiates drift with sufficient speed and steer input');
 
   // 5. Multi-tier drift charging
-  // Step drift for 1.0s -> should reach Tier 1 Mini Boost
-  for (let i = 0; i < 60; i++) {
+  // Step drift for ~1.8s -> should reach Tier 1 Mini Boost (charge rate retuned in M7)
+  for (let i = 0; i < 110; i++) {
     physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(physics.state.driftCharge >= VEHICLE_SETTINGS.drift_tier_1_threshold, `Drift charges past Tier 1 threshold (${physics.state.driftCharge.toFixed(2)})`);
   assert(physics.state.driftTier >= 1, 'Drift tier reaches at least Tier 1');
 
-  // Step drift for another 1.4s -> should reach Tier 3 Hyper Boost
-  for (let i = 0; i < 84; i++) {
+  // Step drift for another ~2.9s -> should reach Tier 3 Hyper Boost (a long, committed drift)
+  for (let i = 0; i < 175; i++) {
     physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(physics.state.driftTier === 3, 'Drift tier reaches Tier 3 (Hyper Boost)');
@@ -160,7 +160,7 @@ function testKartPhysics() {
   physics.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, dummySurface, true);
   assert(physics.state.nitroActive, 'Releasing charged drift activates Nitro Boost');
   assert(physics.state.activeNitroTier === 3, 'Active nitro matches charged Tier 3');
-  assert(physics.state.nitroRemaining > 2.5, `Nitro duration is set properly for Tier 3 (${physics.state.nitroRemaining.toFixed(1)}s)`);
+  assert(physics.state.nitroRemaining > 2.0, `Nitro duration is set properly for Tier 3 (${physics.state.nitroRemaining.toFixed(1)}s)`);
 
   // 6b. A held drift must be a controlled slide, not a spin (about 65 deg/s, under 100).
   physics.reset(0, 0, 0, 0.4);
