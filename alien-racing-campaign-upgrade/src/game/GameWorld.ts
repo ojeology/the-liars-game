@@ -1577,7 +1577,7 @@ export class GameWorld {
   private tutorialCueText(): string | null {
     if (this.raceDef.kind !== 'tutorial' || this.session.phase !== 'racing') return null;
     if (!this.tutorialSteered) return 'STEER: hold ◀ or ▶ to follow the track';
-    if (!this.tutorialDrifted) return 'BLUE STRIP: drive over it — the kart drifts the corner itself';
+    if (!this.tutorialDrifted) return 'BLUE STRIP: steer INTO the corner across it — the kart auto-drifts';
     if (this.stats.gateCollections === 0) return 'GREEN GATE: drive through for a power-up';
     if (this.playerPowerUps.held) return 'TAP the power-up slot on the left to use it';
     if (this.heroCharacter === 'hero' && !this.shockwaveUsed) return 'GOLD button / R key: EARTH SHOCKWAVE — once per race!';
@@ -1864,8 +1864,9 @@ export class GameWorld {
       let autoDrift = false;
       const sequenceActive = this.playerDeploy !== null || this.playerStrike !== null;
       if (driving && !sequenceActive) {
-        // Automatic corner drifting (no DRIFT button): a real corner ahead blends a
-        // gentle steering assist and signals the drift; straights never drift.
+        // Automatic corner drifting (no DRIFT button): steering INTO a real corner
+        // ahead amplifies that turn and signals the drift. Hands-off steering never
+        // assists - the game does not drive itself; straights never drift.
         const corner = cornerAhead(this.track, this.kartIndex);
         const assist = assistedSteer(steer, corner, st.forwardSpeed >= 10 && !st.airborne);
         steer = assist.steer;

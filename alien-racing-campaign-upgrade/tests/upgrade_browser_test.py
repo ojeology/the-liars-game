@@ -93,16 +93,29 @@ with sync_playwright() as p:
     report("AI opponents use power-ups (situational brain fired)", ai["used"] >= 1, json.dumps(ai))
     page.screenshot(path=str(OUT / "upgrade-race2-ai.png"))
 
-    # --- automatic drift: NO drift input at all; the kart drifts the corner itself
-    seen = ev("""(() => { const w = window.__w; window.__harness.placePlayer(408, 0, 34);
-        let drifted = false, assisted = false, charged = false;
+    # --- player-led automatic drift: no DRIFT button, but neutral steering must NOT drive the kart
+    seen = ev("""(() => { const w = window.__w, t = w.track, wrap = (i) => ((i % t.count) + t.count) % t.count;
+        const dOf = (i) => { let d = t.headings[wrap(i + 34)] - t.headings[wrap(i)];
+          while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
+        const sign = dOf(408) < 0 ? 1 : -1;
+        // Neutral steering through the corner: no drift, no assist (the game does not play itself).
+        window.__harness.placePlayer(408, 0, 34);
+        let driftedOff = false, assistedOff = false;
         for (let c = 0; c < 40; c++) {
           window.__harness.step(6, () => ({ steer: 0, brake: false }));
+          const h = w.getHud(); driftedOff = driftedOff || h.drifting; assistedOff = assistedOff || h.assistedDrift;
+        }
+        // Steering INTO the corner (still no drift button): drift + meter charge engage.
+        window.__harness.placePlayer(408, 0, 34);
+        let drifted = false, assisted = false, charged = false;
+        for (let c = 0; c < 40; c++) {
+          window.__harness.step(6, () => ({ steer: 0.8 * sign, brake: false }));
           const h = w.getHud(); drifted = drifted || h.drifting; assisted = assisted || h.assistedDrift; charged = charged || h.nitroMeter > 0.01;
           if (drifted && assisted && charged) break;
         }
-        return { drifted, assisted, charged, speed: Math.round(w.getHud().speedKph) }; })()""")
-    report("Automatic drift: corner drift + meter charge engage with neutral steering", seen["drifted"] and seen["assisted"] and seen["charged"], json.dumps(seen))
+        return { driftedOff, assistedOff, drifted, assisted, charged, speed: Math.round(w.getHud().speedKph) }; })()""")
+    report("Player-led drift: neutral steering never auto-drifts; steering into the corner does",
+           not seen["driftedOff"] and not seen["assistedOff"] and seen["drifted"] and seen["assisted"] and seen["charged"], json.dumps(seen))
     ev("window.__harness.drawNow()")
     page.screenshot(path=str(OUT / "upgrade-assisted-drift.png"))
 

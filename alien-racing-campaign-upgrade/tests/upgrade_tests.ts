@@ -75,13 +75,17 @@ ok(straight >= 0, 'Track has straights where assisted drift must stay off', `str
 if (rightCorner >= 0) {
   const info = cornerAhead(track, rightCorner);
   const a = assistedSteer(0, info, true);
-  ok(a.assisting && a.steer > 0.2, 'Holding DRIFT into a right corner blends steer right without touching steering', a.steer.toFixed(2));
-  const b = assistedSteer(0, info, false);
-  ok(!b.assisting && b.steer === 0, 'No assist while DRIFT is not held');
+  ok(!a.assisting && a.steer === 0, 'Zero player steering: NO auto-steer (the game must not play itself)');
+  const b = assistedSteer(0.6, info, true);
+  ok(b.assisting && b.steer > 0.7, 'Steering INTO a right corner amplifies that steer right', b.steer.toFixed(2));
+  const c = assistedSteer(-0.6, info, true);
+  ok(!c.assisting && c.steer === -0.6, 'Counter-steering is never overridden by the assist');
+  const d = assistedSteer(0.6, info, false);
+  ok(!d.assisting && d.steer === 0.6, 'No assist while auto-drift is not allowed (e.g. airborne)');
 }
 if (leftCorner >= 0) {
-  const a = assistedSteer(0, cornerAhead(track, leftCorner), true);
-  ok(a.assisting && a.steer < -0.2, 'Holding DRIFT into a left corner blends steer left', a.steer.toFixed(2));
+  const a = assistedSteer(-0.6, cornerAhead(track, leftCorner), true);
+  ok(a.assisting && a.steer < -0.7, 'Steering INTO a left corner amplifies that steer left', a.steer.toFixed(2));
 }
 if (straight >= 0) {
   const a = assistedSteer(0.1, cornerAhead(track, straight), true);

@@ -114,8 +114,10 @@ ok(!phys2.state.drifting, 'No auto-drift signal means no drifting (straights sta
 const cornerIdx = DRIFT_STRIP_SPECS[1].startSample + 40;
 const cInfo = cornerAhead(track, cornerIdx);
 const a1 = assistedSteer(0, cInfo, true);
-ok(cInfo.cornerSign !== 0 && a1.assisting, 'Corner assist engages automatically when allowed');
-ok(!assistedSteer(0, cInfo, false).assisting, 'Assist stays off when auto-drift not allowed (e.g. airborne)');
+ok(cInfo.cornerSign !== 0 && !a1.assisting && a1.steer === 0, 'Hands-off: corner does NOT steer or drift the kart by itself');
+const a1b = assistedSteer(0.55 * cInfo.cornerSign, cInfo, true);
+ok(a1b.assisting && Math.abs(a1b.steer) >= 0.73 && Math.abs(a1b.steer) > 0.55, 'Steering into the corner engages the amplified auto-drift', a1b.steer.toFixed(2));
+ok(!assistedSteer(0.55 * cInfo.cornerSign, cInfo, false).assisting, 'Assist stays off when auto-drift not allowed (e.g. airborne)');
 
 // ---------- RivalRacer Double Strike + strips ----------
 const rival = new RivalRacer(track, { startIndex: 100, racingLine: 0 });
