@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ordinal, type GameWorld, type HudSnapshot } from '../game/GameWorld';
 import { formatTime } from '../game/racing/formatTime';
 import { RaceMap } from './RaceMap';
-import { PowerUpSlot } from './PowerUpSlot';
+import { EmpNovaIcon, PowerUpIcon, PowerUpSlot, ShockwaveIcon } from './PowerUpSlot';
+import type { PlayerPowerUp } from '../game/powerups/powerupTypes';
 
 interface RaceHudProps {
   hud: HudSnapshot;
@@ -129,6 +130,58 @@ function PauseMenu({ world, hud, sfxMuted, musicMuted, onToggleSfx, onToggleMusi
   );
 }
 
+const TRAINING_POWERS: Array<{ kind: PlayerPowerUp; label: string }> = [
+  { kind: 'energyBlast', label: 'Energy Blast' },
+  { kind: 'pulseMine', label: 'Pulse Mine' },
+  { kind: 'plasmaShield', label: 'Plasma Shield' },
+  { kind: 'voltSurge', label: 'Volt Surge' },
+  { kind: 'doubleStrike', label: 'Double Strike' },
+  { kind: 'gravityFlip', label: 'Gravity Flip' },
+  { kind: 'shrinkRay', label: 'Shrink Ray' },
+  { kind: 'alienEgg', label: 'Alien Egg' },
+  { kind: 'pocketBlackHole', label: 'Pocket Black Hole' },
+  { kind: 'cloneDecoys', label: 'Clone Decoys' },
+  { kind: 'bodySwap', label: 'Body Swap' },
+  { kind: 'ufoAbduction', label: 'UFO Abduction' },
+];
+
+/** Training Grounds bar: tap any power to load it into the slot for free, then fire it with the power button. */
+function TrainingPicker({ hud, world }: { hud: HudSnapshot; world: GameWorld }) {
+  const btn: React.CSSProperties = {
+    width: 44, height: 44, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    borderRadius: 10, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.35)', cursor: 'pointer',
+  };
+  return (
+    <div
+      style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 104, display: 'flex', gap: 6, padding: '6px 8px', background: 'rgba(18,6,38,0.78)', border: '1px solid rgba(255,255,255,0.28)', borderRadius: 14, maxWidth: '94vw', overflowX: 'auto', zIndex: 5 }}
+      role="toolbar" aria-label="Training power picker"
+    >
+      <span style={{ alignSelf: 'center', color: '#ffd23f', fontWeight: 800, fontSize: 11, whiteSpace: 'nowrap' }}>TRAINING</span>
+      {TRAINING_POWERS.map((p) => (
+        <button
+          key={p.kind}
+          type="button"
+          style={btn}
+          title={p.label}
+          aria-label={`Load ${p.label} into power slot`}
+          onClick={() => { world.playUiClick(); world.grantTrainingPower(p.kind); }}
+        >
+          <PowerUpIcon kind={p.kind} size={26} />
+        </button>
+      ))}
+      <button
+        type="button"
+        style={btn}
+        title={hud.empNovaAvailable ? 'Re-arm EMP Nova' : 'Re-arm Earth Shockwave'}
+        aria-label="Re-arm once-per-race special"
+        onClick={() => { world.playUiClick(); world.resetTrainingSpecial(); }}
+      >
+        {hud.empNovaAvailable ? <EmpNovaIcon size={26} /> : <ShockwaveIcon size={26} />}
+      </button>
+    </div>
+  );
+}
+
 export function RaceHud(props: RaceHudProps) {
   const { hud, world } = props;
   const intro = hud.phase === 'intro';
@@ -145,6 +198,7 @@ export function RaceHud(props: RaceHudProps) {
           </div>
           <div className="hud-bottom"><SpeedNitro hud={hud} /></div>
           <div className="hud-powerup"><PowerUpSlot hud={hud} world={world} /></div>
+          {hud.training && <TrainingPicker hud={hud} world={world} />}
           <div className="speed-lines" aria-hidden="true" style={{ opacity: hud.nitroState === 'active' ? 0.55 : hud.speedKph >= 135 ? 0.28 : 0, boxShadow: hud.nitroState === 'active' ? 'inset 0 0 150px rgba(255,190,60,0.35)' : undefined }} />
         </>
       )}

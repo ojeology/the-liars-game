@@ -303,6 +303,15 @@ export const RACE_DEFS: readonly RaceDef[] = [
 
 export const RACE_BY_ID: Record<RaceId, RaceDef> = Object.fromEntries(RACE_DEFS.map((r) => [r.id, r])) as Record<RaceId, RaceDef>;
 
+/** Training Grounds: a free practice session for testing every power's visuals. Not part of campaign progression — finishing it grants nothing (see applyRaceResult guard). */
+export const TRAINING_RACE_ID = 'training';
+export const TRAINING_RACE_DEF: RaceDef = {
+  id: TRAINING_RACE_ID as RaceId, order: 6, kind: 'qualifier', name: 'Training Grounds', subtitle: 'Free practice · test every power',
+  description: 'A pressure-free session with four rival target dummies. Tap any power in the training bar to load it into your slot, then fire it exactly as you would in a race. No rewards, no stars — just effects.',
+  laps: 99, opponents: [opp('zippit'), opp('skitter'), opp('bloop'), opp('trijax')],
+  techReward: 0, styleReward: 0,
+};
+
 export const NEXT_TERRITORY_PREVIEW = {
   name: 'Toxic Jungle Territory',
   tagline: 'Next territory · preview',

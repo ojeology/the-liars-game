@@ -55,6 +55,7 @@ export const ADVANCED_UNLOCKS_BY_RACE: Record<string, readonly PlayerPowerUp[]> 
 
 /** Green-gate reward pool for a campaign race: starter pair in Race 1, then cumulative unlocks. */
 export function powerPoolForRace(raceId: string): readonly PlayerPowerUp[] {
+  if (raceId === 'training') return [...BEGINNER_POWER_UPS, 'gravityFlip', 'shrinkRay', 'alienEgg', 'pocketBlackHole', 'cloneDecoys', 'bodySwap', 'ufoAbduction'];
   if (raceId === 'race1') return STARTER_POWER_UPS;
   const pool: PlayerPowerUp[] = [...BEGINNER_POWER_UPS];
   for (const [fromRace, adds] of Object.entries(ADVANCED_UNLOCKS_BY_RACE)) {

@@ -150,8 +150,8 @@ function testKartPhysics() {
   assert(physics.state.driftCharge >= VEHICLE_SETTINGS.drift_tier_1_threshold, `Drift charges past Tier 1 threshold (${physics.state.driftCharge.toFixed(2)})`);
   assert(physics.state.driftTier >= 1, 'Drift tier reaches at least Tier 1');
 
-  // Step drift for another ~2.9s -> should reach Tier 3 Hyper Boost (a long, committed drift)
-  for (let i = 0; i < 175; i++) {
+  // Step drift for another ~3.9s -> should reach Tier 3 Hyper Boost (a long, committed drift; charge rate slowed from 0.26/s to 0.17/s)
+  for (let i = 0; i < 235; i++) {
     physics.step(1 / 60, { steer: 1, autoDrift: true, brake: false }, dummySurface, true);
   }
   assert(physics.state.driftTier === 3, 'Drift tier reaches Tier 3 (Hyper Boost)');

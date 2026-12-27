@@ -16,6 +16,7 @@ import { RaceView } from '../src/components/RaceView';
 import { GameWorld } from '../src/game/GameWorld';
 import { loadSettings } from '../src/game/config/playerSettings';
 import { loadCampaign, RACE_BY_ID, saveCampaign, type CampaignSave } from '../src/game/campaign/campaign';
+import { TRAINING_RACE_DEF } from '../src/game/campaign/campaignData';
 
 declare global {
   interface Window {
@@ -45,7 +46,7 @@ function RaceHost({ raceId }: { raceId: string }) {
   return (
     <RaceView
       settings={loadSettings()}
-      race={RACE_BY_ID[raceId as keyof typeof RACE_BY_ID]}
+      race={RACE_BY_ID[raceId as keyof typeof RACE_BY_ID] ?? TRAINING_RACE_DEF}
       save={save}
       onSettingsChange={() => undefined}
       onSaveChange={(s) => { saveCampaign(s); (window as unknown as { __save?: CampaignSave }).__save = s; }}

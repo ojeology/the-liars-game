@@ -3,7 +3,7 @@ import { LandingBackdrop } from '../game/landing/landingBackdrop';
 import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from '../game/config/playerSettings';
 import type { CameraMode } from '../game/config/raceSettings';
 import {
-  buyCosmetic, buyUpgrade, COSMETICS, COSMETIC_SLOTS, equipCosmetic, nextOpenRace,
+  buyCosmetic, buyUpgrade, COSMETICS, COSMETIC_SLOTS, defaultSave, equipCosmetic, nextOpenRace,
   qualifyingStars, raceProgress, saveCampaign, selectCharacter, unequipCosmetic, upgradeCost, upgradeEffects, totalStars, UPGRADE_STAR_REQUIREMENTS,
   BOSS_STAR_REQUIREMENT, CHARACTER_DEFS, NEXT_TERRITORY_PREVIEW, RACE_BY_ID, RACE_DEFS, TOTAL_QUALIFYING_STARS,
   UPGRADE_DEFS, UPGRADE_MAX_LEVEL, type CampaignSave, type CosmeticSlot, type RaceId,
@@ -16,6 +16,7 @@ interface CampaignHubProps {
   save: CampaignSave;
   onChange: (next: CampaignSave) => void;
   onStartRace: (id: RaceId) => void;
+  onStartTraining: () => void;
   onReplayIntro: () => void;
   onSettingsChange: (next: PlayerSettings) => void;
 }
@@ -23,7 +24,7 @@ interface CampaignHubProps {
 type View = 'map' | 'garage' | 'pilots' | 'settings';
 
 /** Robot Territory campaign map: race selection, garage (Tech upgrades + cosmetic shop), pilots and settings. */
-export function CampaignHub({ settings, save, onChange, onStartRace, onReplayIntro, onSettingsChange }: CampaignHubProps) {
+export function CampaignHub({ settings, save, onChange, onStartRace, onStartTraining, onReplayIntro, onSettingsChange }: CampaignHubProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<View>('map');
   const [sel, setSel] = useState<RaceId>(() => nextOpenRace(save) ?? 'race1');
@@ -48,6 +49,12 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onReplayInt
     saveCampaign(next);
     onChange(next);
     setNote(message ?? null);
+  };
+  const resetProgress = () => {
+    try { localStorage.removeItem('alienRacing.level1.bestLapMs'); } catch { /* storage unavailable */ }
+    apply(defaultSave(), 'Progress reset — back to Race 1, First Contact. Good luck out there!');
+    setSel('race1');
+    setView('map');
   };
   const nav: Array<{ id: View; label: string }> = [
     { id: 'map', label: 'Campaign' }, { id: 'garage', label: 'Garage' }, { id: 'pilots', label: 'Pilots' }, { id: 'settings', label: 'Settings' },
@@ -128,6 +135,14 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onReplayInt
                   );
                 })}
               </div>
+              <button
+                type="button"
+                className="btn-main"
+                onClick={onStartTraining}
+                style={{ width: '100%', marginTop: 10 }}
+              >
+                🎯 TRAINING GROUNDS — test every power freely (no rewards)
+              </button>
               {save.stageCompleted && (
                 <div className="territory-preview">
                   <b>{NEXT_TERRITORY_PREVIEW.tagline}</b>
@@ -335,13 +350,14 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onReplayInt
           </section>
         )}
 
-        {view === 'settings' && <SettingsView settings={settings} onChange={onSettingsChange} onReplayIntro={onReplayIntro} />}
+        {view === 'settings' && <SettingsView settings={settings} onChange={onSettingsChange} onReplayIntro={onReplayIntro} onResetProgress={resetProgress} />}
       </div>
     </div>
   );
 }
 
-function SettingsView({ settings, onChange, onReplayIntro }: { settings: PlayerSettings; onChange: (n: PlayerSettings) => void; onReplayIntro: () => void }) {
+function SettingsView({ settings, onChange, onReplayIntro, onResetProgress }: { settings: PlayerSettings; onChange: (n: PlayerSettings) => void; onReplayIntro: () => void; onResetProgress: () => void }) {
+  const [confirmReset, setConfirmReset] = useState(false);
   const cameras: CameraMode[] = ['close', 'normal', 'far'];
   const { min, max, step } = STEERING_SENSITIVITY_RANGE;
   return (
@@ -362,6 +378,22 @@ function SettingsView({ settings, onChange, onReplayIntro }: { settings: PlayerS
         </div>
       </div>
       <button type="button" className="btn-side" onClick={onReplayIntro}>Replay opening cinematic</button>
+      <div className="field">
+        <span>Start over</span>
+        <button
+          type="button"
+          className="btn-side"
+          aria-label="Reset campaign progress"
+          style={confirmReset ? { borderColor: '#ff5a6e', color: '#ff8a9a' } : undefined}
+          onClick={() => {
+            if (confirmReset) { onResetProgress(); setConfirmReset(false); }
+            else setConfirmReset(true);
+          }}
+        >
+          {confirmReset ? 'Tap again to erase ALL progress' : 'Reset campaign progress'}
+        </button>
+        <small>Erases stars, Tech Parts, upgrades, cosmetics and the robot unlock, and removes your best lap. Your settings are kept.</small>
+      </div>
     </section>
   );
 }

@@ -4,6 +4,7 @@ import { CampaignHub } from './components/CampaignHub';
 import { RaceView } from './components/RaceView';
 import { loadSettings, PlayerSettings, saveSettings } from './game/config/playerSettings';
 import { loadCampaign, RACE_BY_ID, saveCampaign, type CampaignSave, type RaceId } from './game/campaign/campaign';
+import { TRAINING_RACE_DEF } from './game/campaign/campaignData';
 
 type Screen = 'cinematic' | 'hub' | 'race';
 
@@ -16,7 +17,7 @@ export default function App() {
   const [screen, setScreen] = useState<Screen>('cinematic');
   const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings());
   const [save, setSave] = useState<CampaignSave>(() => loadCampaign());
-  const [raceId, setRaceId] = useState<RaceId | null>(null);
+  const [raceId, setRaceId] = useState<RaceId | 'training' | null>(null);
 
   const updateSettings = useCallback((next: PlayerSettings) => {
     setSettings(next);
@@ -30,6 +31,11 @@ export default function App() {
 
   const startRace = useCallback((id: RaceId) => {
     setRaceId(id);
+    setScreen('race');
+  }, []);
+
+  const startTraining = useCallback(() => {
+    setRaceId('training');
     setScreen('race');
   }, []);
 
@@ -54,6 +60,7 @@ export default function App() {
           save={save}
           onChange={onSaveChange}
           onStartRace={startRace}
+          onStartTraining={startTraining}
           onReplayIntro={() => setScreen('cinematic')}
           onSettingsChange={updateSettings}
         />
@@ -64,7 +71,7 @@ export default function App() {
           key={raceId}
           settings={settings}
           onSettingsChange={updateSettings}
-          race={RACE_BY_ID[raceId]}
+          race={raceId === 'training' ? TRAINING_RACE_DEF : RACE_BY_ID[raceId]}
           save={save}
           onExit={exitRace}
           onSaveChange={onSaveChange}

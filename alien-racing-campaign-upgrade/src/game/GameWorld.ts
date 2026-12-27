@@ -202,6 +202,8 @@ export interface HudSnapshot {
   empNovaUsed: boolean;
   /** Beginner four unlocked for this save. */
   beginnerUnlocked: boolean;
+  /** Training Grounds session: free powers on tap, no rewards (99 laps). */
+  training: boolean;
   /** Assisted drift currently steering the kart into a corner. */
   assistedDrift: boolean;
   /** Player kart is over a Blue Drift Charge Strip right now. */
@@ -231,6 +233,8 @@ export class GameWorld {
   private readonly obstacles: ObstacleSet;
   private readonly kart: KartModel;
   private readonly raceDef: RaceDef;
+  /** Training Grounds: free-power testing session (no rewards, 99 laps). */
+  get training(): boolean { return (this.raceDef.id as string) === 'training'; }
   private readonly effects: UpgradeEffects;
   private readonly look: EquippedLook;
   private readonly heroCharacter: 'hero' | 'robot';
@@ -803,6 +807,7 @@ export class GameWorld {
       empNovaUsed: this.empUsed,
       empNovaReady: this.heroCharacter === 'robot' && !this.empUsed,
       beginnerUnlocked: this.beginnerUnlocked,
+      training: this.training,
       assistedDrift: this.assistedDriftActive,
       onDriftStrip: this.playerOnStrip,
       deployingMine: this.playerDeploy !== null,
@@ -1613,6 +1618,20 @@ export class GameWorld {
    * collectible from PowerGates, never given to AI racers. Affects only rivals
    * inside POWERUP.shockwave_radius; shields absorb it (and discharge).
    */
+  /** Training Grounds only: load any power into the slot for free testing (replaces whatever is held). */
+  grantTrainingPower(kind: PlayerPowerUp): boolean {
+    if (!this.training) return false;
+    this.playerPowerUps.held = kind;
+    return true;
+  }
+
+  /** Training Grounds only: re-arm the once-per-race special (Earth Shockwave / EMP Nova). */
+  resetTrainingSpecial(): void {
+    if (!this.training) return;
+    this.shockwaveUsed = false;
+    this.empUsed = false;
+  }
+
   activateShockwave(): boolean {
     if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
     if (this.heroCharacter !== 'hero') return false;

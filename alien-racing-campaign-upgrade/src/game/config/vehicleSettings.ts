@@ -45,7 +45,7 @@ export const VEHICLE_SETTINGS = {
   /** Minimum steering input magnitude (0..1) required to start a drift. */
   drift_minimum_steer: 0.25,
   /** Nitro meter gained per second while drifting (1.0 = full meter). */
-  drift_charge_rate: 0.26,
+  drift_charge_rate: 0.17,
   /** Nitro meter fraction that must be reached before exiting the automatic drift triggers a boost. */
   drift_boost_threshold: 0.3,
 

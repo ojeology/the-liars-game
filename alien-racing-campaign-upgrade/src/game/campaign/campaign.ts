@@ -86,6 +86,8 @@ export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RaceP
   const save: CampaignSave = structuredCloneSafe(input);
   const race = RACE_BY_ID[raceId];
   const grant = emptyGrant();
+  // Training Grounds (and any non-campaign id): never mutate campaign progress or pay rewards.
+  if (!race) return { save, grant, starsBefore: qualifyingStars(save), starsAfter: qualifyingStars(save) };
   const cur: RaceSave = save.races[raceId] ?? { stars: 0, completed: false, bestTimeMs: null, bestPosition: null, firstClear: false, podiumRewarded: false, thirdStarRewarded: false };
   const starsBefore = cur.stars;
   if (!perf.finished) return { save, grant, starsBefore, starsAfter: starsBefore };
