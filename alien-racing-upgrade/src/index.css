@@ -1,0 +1,500 @@
+@import "tailwindcss";
+
+:root {
+  --cream: #f6efe0;
+  --cream-dim: rgba(246, 239, 224, 0.74);
+  --ink: #1d2528;
+  --orange: #ff7a1a;
+  --lime: #9bd63b;
+  --teal: #2f9c8f;
+  --coral: #e8467c;
+  --font: "Trebuchet MS", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --s: min(96px, 20vh);
+  --b: min(108px, 23vh);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--cream);
+  font-family: var(--font);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.display {
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -0.02em;
+  line-height: 0.92;
+  text-transform: uppercase;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- panels and buttons ---------- */
+.panel {
+  background: rgba(29, 37, 40, 0.76);
+  border-radius: 12px;
+  border-left: 4px solid var(--orange);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+  color: var(--cream);
+}
+
+.icon-btn {
+  pointer-events: auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 2px solid rgba(246, 239, 224, 0.7);
+  background: rgba(29, 37, 40, 0.76);
+  color: var(--cream);
+  display: grid;
+  place-items: center;
+  transition: transform 0.12s ease-out, background 0.12s ease-out, color 0.12s ease-out;
+}
+.icon-btn:hover {
+  background: rgba(246, 239, 224, 0.94);
+  color: var(--ink);
+}
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.cta {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 14px 34px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--orange);
+  color: var(--ink);
+  font-weight: 900;
+  font-style: italic;
+  font-size: clamp(18px, 4.4vh, 24px);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 0 #b9540c, 0 10px 24px rgba(0, 0, 0, 0.25);
+  transition: transform 0.12s ease-out, box-shadow 0.12s ease-out, filter 0.12s ease-out;
+}
+.cta:hover {
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 0 #b9540c, 0 14px 28px rgba(0, 0, 0, 0.25);
+}
+.cta:active {
+  transform: translateY(4px);
+  box-shadow: 0 2px 0 #b9540c, 0 4px 10px rgba(0, 0, 0, 0.2);
+}
+.cta-secondary {
+  background: transparent;
+  color: var(--cream);
+  border: 3px solid rgba(246, 239, 224, 0.8);
+  box-shadow: none;
+}
+.cta-secondary:hover {
+  background: rgba(246, 239, 224, 0.94);
+  color: var(--ink);
+  box-shadow: none;
+}
+.cta-secondary:active {
+  transform: scale(0.96);
+  box-shadow: none;
+}
+
+.key {
+  display: inline-block;
+  min-width: 26px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(246, 239, 224, 0.12);
+  border: 1px solid rgba(246, 239, 224, 0.5);
+  color: var(--cream);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ---------- touch controls ---------- */
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.touch-btn {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 3px solid rgba(246, 239, 224, 0.85);
+  background: rgba(29, 37, 40, 0.42);
+  color: var(--cream);
+  touch-action: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  transition: transform 0.1s ease-out, background 0.1s ease-out, color 0.1s ease-out, border-color 0.15s ease-out;
+}
+.touch-btn.is-down {
+  transform: scale(0.9);
+  background: rgba(246, 239, 224, 0.95);
+  color: var(--ink);
+}
+.touch-btn__label {
+  font-size: 12px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  margin-top: 2px;
+}
+.steer-group {
+  position: absolute;
+  left: calc(18px + env(safe-area-inset-left));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 18px;
+}
+.btn-steer {
+  width: var(--s);
+  height: var(--s);
+}
+.right-cluster {
+  position: absolute;
+  right: calc(18px + env(safe-area-inset-right));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  width: calc(var(--b) * 2.16);
+  height: calc(var(--b) * 1.94);
+}
+.btn-drift {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: var(--b);
+  height: var(--b);
+  border-color: var(--orange);
+  background: rgba(255, 122, 26, 0.3);
+}
+.btn-drift.is-down {
+  background: var(--orange);
+}
+.btn-nitro {
+  position: absolute;
+  right: calc(var(--b) * 0.12);
+  bottom: calc(var(--b) * 1.14);
+  width: calc(var(--b) * 0.76);
+  height: calc(var(--b) * 0.76);
+}
+.btn-nitro.ready {
+  border-color: var(--lime);
+  background: rgba(155, 214, 59, 0.34);
+  animation: ready-pulse 0.9s ease-in-out infinite;
+}
+.btn-nitro.is-down {
+  background: var(--lime);
+}
+.btn-brake {
+  position: absolute;
+  right: calc(var(--b) * 1.16);
+  bottom: calc(var(--b) * 0.18);
+  width: calc(var(--b) * 0.76);
+  height: calc(var(--b) * 0.76);
+}
+
+/* ---------- racing HUD ---------- */
+.hud-tl {
+  position: absolute;
+  left: calc(14px + env(safe-area-inset-left));
+  top: calc(10px + env(safe-area-inset-top));
+  padding: 8px 14px 10px;
+  min-width: 172px;
+}
+.hud-label {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--cream-dim);
+}
+.hud-lap {
+  font-size: clamp(22px, 5.4vh, 34px);
+}
+.hud-dim {
+  color: var(--cream-dim);
+  font-size: 0.6em;
+}
+.hud-rows {
+  margin-top: 4px;
+  display: grid;
+  gap: 2px;
+  font-size: clamp(13px, 3.1vh, 16px);
+}
+.hud-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.hud-rows dt {
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  font-size: 0.78em;
+  color: var(--cream-dim);
+  align-self: center;
+}
+.hud-rows dd {
+  margin: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hud-best {
+  color: var(--lime);
+}
+.hud-speed {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px 12px;
+  border-left-color: var(--lime);
+}
+.hud-speed .display {
+  font-size: clamp(24px, 6vh, 38px);
+}
+.hud-unit {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cream-dim);
+}
+.hud-warn {
+  position: absolute;
+  left: 50%;
+  top: 21%;
+  transform: translateX(-50%);
+  font-size: clamp(24px, 6vh, 40px);
+  color: var(--coral);
+  text-shadow: 0 2px 0 var(--ink);
+}
+.toast {
+  position: absolute;
+  left: 50%;
+  top: 15%;
+  transform: translate(-50%, 0);
+  font-size: clamp(22px, 6vh, 40px);
+  white-space: nowrap;
+  color: var(--cream);
+  text-shadow: 0 3px 0 var(--ink);
+  animation: toast-in 280ms ease-out both;
+}
+.toast--accent {
+  color: var(--orange);
+}
+.toast--record {
+  color: var(--lime);
+}
+.hud-nitro-state {
+  font-size: 12px;
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  color: var(--cream-dim);
+}
+.hud-nitro-state.is-ready {
+  color: var(--lime);
+}
+.nitro-bar {
+  position: relative;
+  height: 14px;
+  border-radius: 7px;
+  background: rgba(29, 37, 40, 0.62);
+  border: 2px solid rgba(246, 239, 224, 0.85);
+  overflow: hidden;
+}
+.nitro-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--orange);
+  transition: width 80ms linear, background 0.2s ease-out;
+}
+.nitro-fill.ready {
+  background: var(--lime);
+}
+.nitro-fill.boost {
+  background: var(--cream);
+}
+
+.count {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(72px, 22vh, 160px);
+  color: var(--cream);
+  text-shadow: 6px 6px 0 var(--orange), 0 0 2px var(--ink);
+  animation: count-pop 1s ease-out both;
+}
+
+.flash {
+  position: absolute;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  background: var(--cream);
+  animation: flash-out 450ms ease-out forwards;
+}
+
+.boost-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, rgba(143, 240, 230, 0) 45%, rgba(255, 122, 26, 0.42) 100%);
+  opacity: 0;
+  transition: opacity 0.25s ease-out;
+}
+.boost-vignette.is-on {
+  opacity: 1;
+}
+
+.start-screen {
+  background: linear-gradient(90deg, rgba(29, 37, 40, 0.9) 0%, rgba(29, 37, 40, 0.66) 40%, rgba(29, 37, 40, 0) 72%);
+}
+.title {
+  font-size: clamp(48px, 15vh, 104px);
+}
+.title-orange {
+  color: var(--orange);
+}
+.results-panel {
+  background: rgba(29, 37, 40, 0.92);
+  border-radius: 20px;
+  border-top: 6px solid var(--orange);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+}
+.rotate-notice {
+  display: none;
+}
+
+@media (orientation: portrait) and (hover: none) {
+  .rotate-notice {
+    display: flex;
+  }
+}
+
+.rise {
+  animation: rise-in 360ms ease-out both;
+}
+.rise-delay {
+  animation-delay: 80ms;
+}
+.warn {
+  animation: warn-blink 0.7s ease-in-out infinite;
+}
+
+@keyframes ready-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(155, 214, 59, 0.6);
+  }
+  50% {
+    box-shadow: 0 0 0 12px rgba(155, 214, 59, 0);
+  }
+}
+@keyframes toast-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.9);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1.05);
+  }
+  32%,
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+@keyframes count-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.6);
+  }
+  25% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+}
+@keyframes flash-out {
+  0% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes warn-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast,
+  .rise,
+  .btn-nitro.ready,
+  .warn,
+  .count,
+  .flash {
+    animation: none;
+  }
+  .cta,
+  .icon-btn,
+  .touch-btn,
+  .boost-vignette {
+    transition: none;
+  }
+}
