@@ -42,7 +42,7 @@ func _build_ground() -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(450.0, 1.0, 450.0)
 	visual.mesh = mesh
-	visual.material_override = _material(Color("a88da9"))
+	visual.material_override = _material(Color("60b46d"))
 	visual.position.y = -0.56
 	add_child(visual)
 
@@ -75,10 +75,10 @@ func _ring_mesh(inner: float, outer: float, color: Color, y: float, dashed: bool
 	add_child(visual)
 
 func _build_road() -> void:
-	_ring_mesh(-HALF_WIDTH, HALF_WIDTH, Color("364363"), 0.0)
-	_ring_mesh(-HALF_WIDTH + 0.45, -HALF_WIDTH + 0.7, Color("8bded5"), 0.025)
-	_ring_mesh(HALF_WIDTH - 0.7, HALF_WIDTH - 0.45, Color("8bded5"), 0.025)
-	_ring_mesh(-0.09, 0.09, Color("f5c67e"), 0.03, true)
+	_ring_mesh(-HALF_WIDTH, HALF_WIDTH, Color("312845"), 0.0)
+	_ring_mesh(-HALF_WIDTH + 0.45, -HALF_WIDTH + 0.7, Color("0adacb"), 0.025)
+	_ring_mesh(HALF_WIDTH - 0.7, HALF_WIDTH - 0.45, Color("0adacb"), 0.025)
+	_ring_mesh(-0.09, 0.09, Color("ffce45"), 0.03, true)
 	# Checkerboard start/finish line, perpendicular to the local road direction.
 	var direction: Vector3 = (points[1] - points[COUNT - 1]).normalized()
 	var normal := _normal_at(0)
@@ -130,11 +130,11 @@ func _build_barriers() -> void:
 			instance += 1
 	var visible_barriers := MultiMeshInstance3D.new()
 	visible_barriers.multimesh = multi
-	visible_barriers.material_override = _material(Color("62547d"))
+	visible_barriers.material_override = _material(Color("e3e1d0"))
 	add_child(visible_barriers)
 	var visible_stripes := MultiMeshInstance3D.new()
 	visible_stripes.multimesh = stripe
-	visible_stripes.material_override = _material(Color("f7b18d"))
+	visible_stripes.material_override = _material(Color("ed3b88"))
 	add_child(visible_stripes)
 
 func crossed_checkpoint(index: int, from: Vector3, to: Vector3) -> bool:

@@ -9,7 +9,7 @@ func _run() -> void:
 	await process_frame
 	var kart: CharacterBody3D = scene.kart
 	var visual: Node3D = kart.visual
-	if visual.wheel_spinners.size() != 4 or visual.front_pivots.size() != 2 or not visual.get_node_or_null("PipDriver"):
+	if visual.wheel_spinners.size() != 4 or visual.front_pivots.size() != 2 or not visual.get_node_or_null("MarcusDriver"):
 		_fail("Driver or four-wheel visual assembly missing")
 		return
 	var planet: Node3D = null

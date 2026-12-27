@@ -51,3 +51,10 @@ Six Godot headless tests and desktop/mobile-viewport browser automation passed; 
 Pip has a racing backpack and an animated wobble on impact; the kart has extra bumper, fins and tail lamps. Five animated crystals alternate across the circuit, leaving room to steer around them. A hit reduces speed and provides a visible message, with a cooldown to prevent rapid repeat hits. Existing controls and race/checkpoint rules are retained.
 
 Seven headless tests passed including obstacle gating, slowdown, cooldown and avoidance; browser automation passed desktop controls, mobile viewport multitouch, three laps, restart and best-lap reload. These checks do not replace a physical-device test. The signed debug APK was exported and signature verified, not installed or tested on an Android phone. No physical FPS measurement. A previous concurrent web test showed intermittent best-lap persistence mismatch and remains a follow-up concern.
+
+
+## Stage 5 — initial reference-inspired visuals
+
+Inspected the user-supplied playable site and documented observed systems in `reference_adaptation.md`. Built a procedural Earth racer, colourful kart and neon circuit palette inspired by the reference, without importing its assets. This is only the first visual interpretation, not a complete adaptation. The prior three-lap race and crystal hazards remain; campaign, cinematic, two-lap tutorial, garage, rivals, boss and powers remain unimplemented.
+
+Seven headless tests passed. Sequential desktop/mobile-viewport browser automation passed the race and controls tests after an orphaned software-rendering browser was stopped; under resource contention earlier attempts timed out. Android debug export and signature verification succeeded; no physical Android device installation, gameplay or performance test was available.

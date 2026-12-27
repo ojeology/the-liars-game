@@ -1,5 +1,5 @@
 extends Node3D
-## Original low-poly kart and its driver, Pip. Visual-only: no collision/handling changes.
+## Procedural Vanguard-inspired kart and Earth racer. Visual-only; no handling changes.
 var kart: CharacterBody3D
 var wheel_spinners: Array[Node3D] = []
 var front_pivots: Array[Node3D] = []
@@ -13,19 +13,23 @@ var paints: Dictionary = {}
 
 func _ready() -> void:
 	paints = {
-		"hull": _material(Color("453c79")),
-		"deck": _material(Color("7062ad")),
-		"trim": _material(Color("f7b263")),
-		"teal": _material(Color("54c8bf")),
-		"skin": _material(Color("76d8cb")),
-		"skin_dark": _material(Color("48ada9")),
-		"suit": _material(Color("e97561")),
+		"hull": _material(Color("a81d52")),
+		"deck": _material(Color("e6306e")),
+		"trim": _material(Color("ffcb42")),
+		"teal": _material(Color("13c8d2")),
+		"skin": _material(Color("c4895b")),
+		"skin_dark": _material(Color("744527")),
+		"suit": _material(Color("e6eced")),
 		"dark": _material(Color("202b43")),
 		"tire": _material(Color("202631")),
 		"hub": _material(Color("b9e9db")),
 		"white": _material(Color("fff6de")),
 		"pupil": _material(Color("243b54")),
 		"glow": _material(Color("7af6dc"), true),
+		"hair": _material(Color("382719")),
+		"blue": _material(Color("263d70")),
+		"orange": _material(Color("ee883c")),
+		"lime": _material(Color("c5e52d")),
 	}
 	_build_kart()
 	_build_driver()
@@ -83,8 +87,8 @@ func _rod(parent: Node3D, a: Vector3, b: Vector3, radius: float, paint: String) 
 
 func _build_kart() -> void:
 	# Rounded racing hull, nose, cockpit rim and a distinctive split rear wing.
-	_sphere(self, Vector3(0, 0.04, 0), Vector3(0.82, 0.28, 1.28), "hull")
-	_sphere(self, Vector3(0, 0.24, -0.62), Vector3(0.69, 0.18, 0.60), "deck")
+	_sphere(self, Vector3(0, 0.04, 0), Vector3(0.82, 0.28, 1.28), "deck")
+	_sphere(self, Vector3(0, 0.24, -0.62), Vector3(0.69, 0.18, 0.60), "hull")
 	_sphere(self, Vector3(0, 0.34, -0.99), Vector3(0.40, 0.09, 0.27), "teal")
 	_sphere(self, Vector3(0, 0.24, 0.38), Vector3(0.70, 0.13, 0.68), "trim")
 	_sphere(self, Vector3(0, 0.33, 0.30), Vector3(0.58, 0.11, 0.55), "dark")
@@ -96,6 +100,9 @@ func _build_kart() -> void:
 	_box(self, Vector3(0, 0.35, 1.06), Vector3(1.42, 0.15, 0.27), "teal")
 	_box(self, Vector3(-0.61, 0.43, 1.10), Vector3(0.12, 0.31, 0.35), "deck")
 	_box(self, Vector3(0.61, 0.43, 1.10), Vector3(0.12, 0.31, 0.35), "deck")
+	for side in [-1.0, 1.0]:
+		_box(self, Vector3(side * 0.76, 0.12, 0.15), Vector3(0.18, 0.19, 1.35), "lime")
+		_box(self, Vector3(side * 0.86, 0.22, 0.18), Vector3(0.10, 0.11, 1.45), "teal")
 	for x in [-0.78, 0.78]:
 		_sphere(self, Vector3(x, 0.03, -0.53), Vector3(0.20, 0.13, 0.47), "trim")
 		var exhaust := _cylinder(self, Vector3(x * 0.53, 0.12, 1.10), 0.15, 0.42, "dark")
@@ -120,26 +127,22 @@ func _build_kart() -> void:
 			center.name = "WheelHub"
 
 func _build_driver() -> void:
-	# Pip: a small teal alien with a wide head, panoramic side eyes and antennae.
+	# Original procedural interpretation of Marcus in a white-and-blue racing suit.
 	driver_rig = Node3D.new()
-	driver_rig.name = "PipDriver"
+	driver_rig.name = "MarcusDriver"
 	add_child(driver_rig)
-	_sphere(driver_rig, Vector3(0, 0.67, 0.22), Vector3(0.36, 0.40, 0.27), "suit")
-	# Backpack and racing stripe distinguish Pip from the seat at chase distance.
-	_box(driver_rig, Vector3(0, 0.78, 0.42), Vector3(0.42, 0.48, 0.13), "dark")
-	_box(driver_rig, Vector3(0, 0.80, 0.50), Vector3(0.12, 0.30, 0.04), "teal")
-	_sphere(driver_rig, Vector3(0, 0.78, 0.42), Vector3(0.24, 0.28, 0.06), "trim")
-	_sphere(driver_rig, Vector3(0, 1.29, 0.16), Vector3(0.48, 0.36, 0.31), "skin")
-	# Fins and two side-mounted eyes remain readable from a rear chase camera.
+	_sphere(driver_rig, Vector3(0, 0.70, 0.20), Vector3(0.33, 0.37, 0.24), "blue")
+	_sphere(driver_rig, Vector3(0, 0.75, 0.31), Vector3(0.30, 0.31, 0.15), "suit")
+	_box(driver_rig, Vector3(0, 0.75, 0.46), Vector3(0.12, 0.40, 0.05), "orange")
+	_sphere(driver_rig, Vector3(0, 1.20, 0.13), Vector3(0.31, 0.34, 0.26), "skin")
+	_sphere(driver_rig, Vector3(0, 1.43, 0.16), Vector3(0.34, 0.19, 0.28), "hair")
 	for side in [-1.0, 1.0]:
-		_sphere(driver_rig, Vector3(side * 0.45, 1.40, 0.16), Vector3(0.25, 0.14, 0.15), "skin_dark")
-		_sphere(driver_rig, Vector3(side * 0.43, 1.32, 0.23), Vector3(0.16, 0.17, 0.15), "white")
-		_sphere(driver_rig, Vector3(side * 0.48, 1.33, 0.36), Vector3(0.065, 0.085, 0.035), "pupil")
-		_sphere(driver_rig, Vector3(side * 0.49, 1.36, 0.39), Vector3(0.022, 0.026, 0.015), "white")
-		_rod(driver_rig, Vector3(side * 0.19, 1.54, 0.13), Vector3(side * 0.26, 1.79, 0.12), 0.035, "skin_dark")
-		_sphere(driver_rig, Vector3(side * 0.26, 1.79, 0.12), Vector3(0.09, 0.09, 0.09), "trim")
-		# Short boots are modelled at the forward footwell.
-		_sphere(driver_rig, Vector3(side * 0.27, 0.40, -0.44), Vector3(0.14, 0.13, 0.24), "dark")
+		_sphere(driver_rig, Vector3(side * 0.31, 1.20, 0.12), Vector3(0.08, 0.10, 0.08), "skin")
+		_sphere(driver_rig, Vector3(side * 0.12, 1.24, -0.10), Vector3(0.07, 0.08, 0.035), "white")
+		_sphere(driver_rig, Vector3(side * 0.12, 1.24, -0.135), Vector3(0.035, 0.045, 0.02), "pupil")
+		_sphere(driver_rig, Vector3(side * 0.23, 1.40, -0.05), Vector3(0.15, 0.15, 0.17), "hair")
+		_sphere(driver_rig, Vector3(side * 0.25, 0.42, -0.40), Vector3(0.13, 0.13, 0.27), "blue")
+		_sphere(driver_rig, Vector3(side * 0.25, 0.40, -0.62), Vector3(0.14, 0.11, 0.17), "orange")
 	left_arm = _arm(-1.0)
 	right_arm = _arm(1.0)
 	steering_wheel = Node3D.new()
