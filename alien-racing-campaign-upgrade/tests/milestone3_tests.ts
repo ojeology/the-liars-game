@@ -145,6 +145,19 @@ rival.onDriftStrip = false;
 rival.update(1 / 60, true, 1, 0);
 ok(rival.stripBoostRemaining > 0 && rival.stripCharge === 0, 'AI strip boost triggers on strip exit');
 
+// ---------- EMP Nova (R0-Z1K signature) ----------
+rival.heldPowerUp = 'voltSurge';
+rival.shieldRemaining = 3;
+rival.voltRemaining = 2;
+rival.stripCharge = 0.8;
+rival.startDoubleStrike('player');
+const speedBeforeEmp = rival.speed;
+rival.applyEmpHit();
+ok(rival.heldPowerUp === null && rival.shieldRemaining === 0 && rival.voltRemaining === 0 && rival.stripCharge === 0, 'EMP Nova wipes held power, shield, volt and strip charge');
+ok(!rival.isStriking && rival.strikeTargetId === '', 'EMP Nova cancels a running Double Strike');
+ok(rival.spin > 0 && rival.speed <= speedBeforeEmp * POWERUP.emp_speed_keep + 0.01, 'EMP Nova spins the rival and cuts speed to the EMP keep share', `${speedBeforeEmp.toFixed(1)} -> ${rival.speed.toFixed(1)}`);
+ok(POWERUP.emp_radius === 30 && POWERUP.emp_boss_trigger_range < POWERUP.emp_radius, 'EMP constants: radius 30 with a shorter boss trigger range');
+
 // ---------- Universal deploy geometry per vehicle category ----------
 for (const kind of ['kart', 'speedster', 'monster', 'bike', 'truck', 'hover', 'trike', 'boss']) {
   const geo = DEPLOY_GEOMETRIES[kind];

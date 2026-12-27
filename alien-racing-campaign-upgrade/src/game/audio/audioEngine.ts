@@ -480,6 +480,14 @@ export class AudioEngine {
     }
   }
 
+  /** EMP Nova (R0-Z1K): harsh descending zap with a crackling static burst. */
+  playEmpNova(): void {
+    this.tone(920, 0.32, 'sawtooth', 0.22, 160, 0.01);
+    this.tone(1500, 0.18, 'square', 0.1, 420, 0.05);
+    this.playNoiseBurst(0.35, 0.28, 2600, 'highpass');
+    for (let i = 0; i < 5; i++) this.tone(600 + (i % 3) * 340, 0.06, 'square', 0.08, 200, 0.06 + i * 0.06);
+  }
+
   /** Ramp launch: a short rising whoosh as the kart leaves the ground. */
   playAirborne(): void {
     this.tone(300, 0.28, 'sine', 0.1, 760);

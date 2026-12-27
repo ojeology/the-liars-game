@@ -248,6 +248,19 @@ export class RivalRacer {
     this.jumpOffset = Math.max(this.jumpOffset, 0.15);
   }
 
+  /** EMP Nova hit (R0-Z1K signature): systems fried — shield, held power, Volt Surge and strip charge wiped, any deployment/strike cancelled, plus spin + speed cut. Shields do not absorb it. */
+  applyEmpHit(): void {
+    this.shieldRemaining = 0;
+    this.voltRemaining = 0;
+    this.voltVisualRemaining = 0;
+    this.heldPowerUp = null;
+    this.stripCharge = 0;
+    if (this.strikeElapsed >= 0) { this.strikeElapsed = -1; this.strikeTargetId = ''; this.strikeShotsFired = 0; this.justFiredShot = 0; }
+    if (this.deployingMine) { this.deployingMine = false; this.mineDeployT = -1; this.justPlantedMine = false; }
+    this.aiCooldown = Math.max(this.aiCooldown, 1.5);
+    this.applyImpact(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep);
+  }
+
   /** Samples until the next jump ramp starts (Infinity when none is near). */
   private rampAheadSamples(): number {
     let best = Infinity;

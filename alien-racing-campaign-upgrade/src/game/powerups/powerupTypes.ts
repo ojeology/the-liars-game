@@ -115,6 +115,15 @@ export const POWERUP = {
   /** Seconds of disruption inflicted by Earth Shockwave. */
   shockwave_disrupt_seconds: 1.3,
 
+  /** EMP Nova radius (m) — R0-Z1K's robot-exclusive signature (once per race). */
+  emp_radius: 30,
+  /** Share of speed kept by a racer whose systems were fried by EMP Nova. */
+  emp_speed_keep: 0.4,
+  /** Seconds of disruption inflicted by EMP Nova. */
+  emp_disrupt_seconds: 1.4,
+  /** Boss R0-Z1K fires his EMP Nova when the hero is within this range (m). */
+  emp_boss_trigger_range: 26,
+
   /** AI re-evaluates its held power-up at most this often (seconds). */
   ai_think_seconds: 0.35,
   /** Minimum gap between two AI activations of the same racer (seconds). */

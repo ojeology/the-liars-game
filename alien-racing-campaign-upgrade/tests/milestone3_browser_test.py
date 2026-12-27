@@ -312,6 +312,30 @@ with sync_playwright() as p:
                  hasDrift: btns.includes('DRIFT'), slotW: r ? Math.round(r.width) : 0 }; })()""")
     report("Mobile 844x390: power-up slot visible, no DRIFT button", mob["inView"] and not mob["hasDrift"], json.dumps(mob))
 
+    # --- HUD overlap regression: no two HUD elements may intersect at any viewport (user bug: signature button over left steer)
+    OVERLAP_JS = """(() => {
+      const sel = {standing:'.standing', map:'.race-map', pause:'.pause-btn', slot:'.powerup-slot', sig:'.shockwave-btn',
+                   speedo:'.speed-nitro', steerL:'button[aria-label="Steer left"]',
+                   steerR:'button[aria-label="Steer right"]', brake:'button[aria-label="Brake"]'};
+      const R = {};
+      for (const [k, s2] of Object.entries(sel)) { const el = document.querySelector(s2);
+        if (el) { const r = el.getBoundingClientRect(); R[k] = {l:r.left, t:r.top, r:r.right, b:r.bottom}; } }
+      const keys = Object.keys(R); const hits = [];
+      for (let i=0;i<keys.length;i++) for (let j=i+1;j<keys.length;j++) {
+        const a=R[keys[i]], c=R[keys[j]];
+        const ox = Math.min(a.r,c.r)-Math.max(a.l,c.l), oy = Math.min(a.b,c.b)-Math.max(a.t,c.t);
+        if (ox>2 && oy>2) hits.push(keys[i]+' x '+keys[j]);
+      }
+      return hits;
+    })()"""
+    for vw, vh in [(1280,720),(844,390),(667,375),(568,320),(390,844)]:
+        page.set_viewport_size({"width": vw, "height": vh})
+        page.wait_for_timeout(200)
+        ev("window.__harness.step(10, () => window.__harness.autoInput()); window.__harness.drawNow()")
+        hits = ev(OVERLAP_JS)
+        report(f"No overlapping HUD buttons at {vw}x{vh}", len(hits) == 0, ", ".join(hits))
+    page.set_viewport_size({"width": 1280, "height": 720})
+
     # =========================================================== BOSS RACE: approved animation preserved
     page.set_viewport_size({"width": 1280, "height": 720})
     page.add_init_script(f"try{{localStorage.setItem('{KEY}', {json.dumps(SAVE_JSON)})}}catch(e){{}}")
@@ -341,6 +365,60 @@ with sync_playwright() as p:
         return { started: b.started, maxHip: +b.maxHip.toFixed(2), completed: w.rival.deploysCompleted > b.before }; }""")
     report("Robot Champion boss deployment preserved (jump-out, plant, return)",
            boss["started"] and boss["maxHip"] > 1.0 and boss["completed"], json.dumps(boss))
+
+    # --- Boss EMP Nova: R0-Z1K fries the hero once when he gets close
+    bossEmp = ev("""() => { const w = window.__w, h = window.__harness;
+        w.playerPowerUps.held = 'energyBlast';
+        let fired = false;
+        for (let c = 0; c < 220 && !fired; c++) {
+          h.placePlayer(w.rival.index + 7, w.rival.lateral, 32);
+          h.step(6, () => h.autoInput());
+          if (w.stats.bossEmpUses >= 1) fired = true;
+        }
+        const heldAfter = w.playerPowerUps.held;
+        if (fired) { h.step(3, () => h.autoInput()); h.drawNow(); }
+        return { fired, uses: w.stats.bossEmpUses, heldAfter }; }""")
+    page.screenshot(path=str(OUT / "m4-boss-emp.png"))
+    empAgain = ev("""() => { const w = window.__w, h = window.__harness;
+        for (let c = 0; c < 30; c++) { h.placePlayer(w.rival.index + 7, w.rival.lateral, 32); h.step(6, () => h.autoInput()); }
+        return { uses: w.stats.bossEmpUses }; }""")
+    report("Boss EMP Nova fires once up close and wipes the hero's held power",
+           bossEmp["fired"] and bossEmp["heldAfter"] is None and empAgain["uses"] == 1,
+           json.dumps({"fire": bossEmp, "again": empAgain}))
+
+    # --- Playable R0-Z1K: EMP Nova signature button (robot-only, once per race, no Earth Shockwave)
+    robot_save = json.dumps({**make_save(), "characters": ["hero", "robot"], "selectedCharacter": "robot"})
+    page.add_init_script(f"try{{localStorage.setItem('{KEY}', {json.dumps(robot_save)})}}catch(e){{}}")
+    page.goto(URL + "?race=race2")
+    page.wait_for_function("window.__w !== null && window.__w !== undefined", timeout=60000)
+    page.wait_for_timeout(500)
+    ev("""() => { const w = window.__w, h = window.__harness;
+        let f = 0; while (w.getHud().phase !== 'racing' && f < 1200) { h.step(10, () => h.autoInput()); f += 10; }
+    }""")
+    page.wait_for_timeout(700)  # let React render the racing HUD (EMP button) before reading the DOM
+    emp = ev("""() => { const w = window.__w, h = window.__harness;
+        const hud = w.getHud();
+        const btns = [...document.querySelectorAll('button')].map(b => (b.textContent || '').trim().toUpperCase());
+        const e0 = w.opponentField.entries[0];
+        e0.racer.shieldRemaining = 3; e0.racer.heldPowerUp = 'voltSurge'; e0.racer.voltRemaining = 2;
+        const spdBefore = e0.racer.speed;
+        h.placePlayer(e0.racer.index - 3, e0.racer.lateral, 24);
+        const acted = w.activateEmpNova();
+        const again = w.activateEmpNova();
+        const shockAsRobot = w.activateShockwave();
+        h.step(3, () => h.autoInput()); h.drawNow();
+        return { empAvail: hud.empNovaAvailable, shockAvail: hud.shockwaveAvailable,
+                 hasEmpBtn: btns.some(t => t.includes('EMP NOVA')), hasShockBtn: btns.some(t => t.includes('EARTH SHOCKWAVE')),
+                 acted, again, shockAsRobot, shield: e0.racer.shieldRemaining, held: e0.racer.heldPowerUp,
+                 volt: e0.racer.voltRemaining, spin: +e0.racer.spin.toFixed(2),
+                 spdBefore: Math.round(spdBefore), spdAfter: Math.round(e0.racer.speed),
+                 statsUsed: w.stats.empNovasUsed, hits: w.stats.empNovaHits }; }""")
+    page.screenshot(path=str(OUT / "m4-robot-emp.png"))
+    report("Playable R0-Z1K: EMP Nova button (no Earth Shockwave), fries rival once per race",
+           emp["empAvail"] and not emp["shockAvail"] and emp["hasEmpBtn"] and not emp["hasShockBtn"]
+           and emp["acted"] and not emp["again"] and not emp["shockAsRobot"]
+           and emp["shield"] == 0 and emp["held"] is None and emp["volt"] == 0 and emp["spin"] > 0
+           and emp["spdAfter"] < emp["spdBefore"] and emp["statsUsed"] == 1 and emp["hits"] >= 1, json.dumps(emp))
 
     report("Zero JS page errors in browser tests", len(errors) == 0, "; ".join(errors[:4]))
     browser.close()

@@ -91,6 +91,16 @@ export function ShockwaveIcon({ size = 34 }: { size?: number }) {
   );
 }
 
+/** EMP Nova crackling-burst icon (robot-exclusive ability). */
+export function EmpNovaIcon({ size = 34 }: { size?: number }) {
+  return (
+    <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+      <path d="M27 3 12 27h11l-4 18 17-26H24l3-16z" fill="#b28cff" stroke="#59f3ff" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M6 10l5 3M42 9l-5 4M7 38l6-2M41 39l-6-3" stroke="#d3b8ff" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 /**
  * Single-slot inventory and manual activation button for the four ordinary
  * beginner power-ups, PLUS the separate Earth Shockwave button underneath.
@@ -118,6 +128,9 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
   const label = held ? powerUpName(held) : 'Green Gate';
 
   const shockReady = hud.shockwaveReady && hud.phase === 'racing' && !hud.paused;
+  const empReady = hud.empNovaReady && hud.phase === 'racing' && !hud.paused;
+  // Exactly one signature button per character: Earth Shockwave (Marcus) or EMP Nova (R0-Z1K).
+  const sigKind = hud.shockwaveAvailable ? 'shockwave' : hud.empNovaAvailable ? 'emp' : null;
 
   return (
     <div className="powerup-slot-wrap" data-held={held ?? 'none'} data-shield={hud.shieldActive} data-volt={hud.voltSurgeActive}>
@@ -158,20 +171,38 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
           <span className="slot-bar"><i style={{ transform: `scaleX(${Math.max(0, Math.min(1, effectLeft / effectMax))})` }} /></span>
         )}
       </button>
-      <button
-        type="button"
-        className="shockwave-btn"
-        aria-label={hud.shockwaveUsed ? 'Earth Shockwave used this race' : hud.shockwaveAvailable ? 'Activate Earth Shockwave (once per race)' : 'Earth Shockwave is Marcus Vale only'}
-        aria-disabled={!shockReady}
-        data-state={hud.shockwaveUsed ? 'used' : hud.shockwaveAvailable ? 'ready' : 'locked'}
-        onPointerDown={(e) => { e.preventDefault(); if (shockReady) world.activateShockwave(); }}
-      >
-        <ShockwaveIcon size={30} />
-        <span className="slot-text">
-          <b>Earth Shockwave</b>
-          <small>{hud.shockwaveUsed ? 'USED THIS RACE' : hud.shockwaveAvailable ? 'ONCE PER RACE · TAP' : 'MARCUS ONLY'}</small>
-        </span>
-      </button>
+      {sigKind === 'shockwave' && (
+        <button
+          type="button"
+          className="shockwave-btn"
+          aria-label={hud.shockwaveUsed ? 'Earth Shockwave used this race' : 'Activate Earth Shockwave (once per race)'}
+          aria-disabled={!shockReady}
+          data-state={hud.shockwaveUsed ? 'used' : 'ready'}
+          onPointerDown={(e) => { e.preventDefault(); if (shockReady) world.activateShockwave(); }}
+        >
+          <ShockwaveIcon size={30} />
+          <span className="slot-text">
+            <b>Earth Shockwave</b>
+            <small>{hud.shockwaveUsed ? 'USED THIS RACE' : 'ONCE PER RACE · TAP'}</small>
+          </span>
+        </button>
+      )}
+      {sigKind === 'emp' && (
+        <button
+          type="button"
+          className="shockwave-btn emp-btn"
+          aria-label={hud.empNovaUsed ? 'EMP Nova used this race' : 'Activate EMP Nova (once per race)'}
+          aria-disabled={!empReady}
+          data-state={hud.empNovaUsed ? 'used' : 'ready'}
+          onPointerDown={(e) => { e.preventDefault(); if (empReady) world.activateEmpNova(); }}
+        >
+          <EmpNovaIcon size={30} />
+          <span className="slot-text">
+            <b>EMP Nova</b>
+            <small>{hud.empNovaUsed ? 'USED THIS RACE' : 'ONCE PER RACE · TAP'}</small>
+          </span>
+        </button>
+      )}
       {hud.slotFullHint && <div className="slot-note full">Slot full — drive on</div>}
       {!hud.slotFullHint && hud.nearbyCoolingGate > 0 && !held && (
         <div className="slot-note">Gate recharge: {Math.ceil(hud.nearbyCoolingGate)}</div>

@@ -103,3 +103,40 @@ never gate-awarded, never used by AI.
   over the ramp rather than a lane change.
 - The game remains a browser build (single-file HTML); there is no Android
   project in the repository to produce an APK from.
+
+## Post-release fixes (user feedback)
+
+### Overlapping HUD buttons — fixed
+Root cause (measured in Chromium): the power-up stack was anchored from the
+top with vh-based offsets, while the left steer button is vh-sized from the
+bottom. At phone landscape sizes the signature button overlapped the steer
+button by 11–32 px (844×390, 667×375, 740×360, 568×320), stealing steering
+taps; in portrait the standings panel overlapped the pause button and the
+speedo overlapped both steer buttons. Fix: the stack is now bottom-anchored
+directly above the left steer button using the same clamp (88px/26vh/150px)
+plus a 16 px gap, so overlap is structurally impossible at any height;
+compact panel sizes kick in at ≤440 px height, the top corners shrink at
+≤640 px width, and the speedo moves to top-centre in portrait. Verified by
+rectangle-intersection checks at 1280×720, 844×390, 667×375, 568×320 and
+390×844 — zero intersections.
+
+### R0-Z1K unique power: EMP Nova
+The playable Robot Champion previously only borrowed Marcus's starting
+Plasma Shield and showed a locked "MARCUS ONLY" button. He now has his own
+signature ability, **EMP Nova**, in the same button slot (exactly one
+signature button is shown per character: Earth Shockwave for Marcus, EMP
+Nova for R0-Z1K; R key works for both):
+- Player-robot: once per race, rivals within 30 m have their shields, held
+  powers, Volt Surge and strip charge wiped, any deployment/Double Strike
+  cancelled, and are spun for 1.4 s keeping 40% speed. Shields do not absorb
+  it. He keeps the Champion Core free-Shield start as well.
+- Boss R0-Z1K (AI) fires his own EMP Nova once per race when the hero gets
+  within 26 m: the hero's held power, shield and Volt Surge are wiped,
+  deployment/strike sequences are cancelled, and the kart is disrupted the
+  same way. Separate charge from the player-robot's.
+
+Verification: node milestone3 suite extended (FAILED: 0); browser suite now
+25/25 (5 overlap sizes, boss EMP once-only + held-power wipe, playable-robot
+EMP button/absence of Earth Shockwave/effects/once-only); upgrade browser
+11/11; campaign browser 24/24; build 2,634.48 kB (gzip 1,033.26 kB).
+Screenshots: `m4-robot-emp.png`, `m4-boss-emp.png`, refreshed `m3-mobile.png`.

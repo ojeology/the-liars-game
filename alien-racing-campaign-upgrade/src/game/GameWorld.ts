@@ -166,6 +166,11 @@ export interface HudSnapshot {
   /** Earth Shockwave still unused this race. */
   shockwaveReady: boolean;
   shockwaveUsed: boolean;
+  /** EMP Nova (robot-exclusive, once per race): available to this racer at all. */
+  empNovaAvailable: boolean;
+  /** EMP Nova still unused this race. */
+  empNovaReady: boolean;
+  empNovaUsed: boolean;
   /** Beginner four unlocked for this save. */
   beginnerUnlocked: boolean;
   /** Assisted drift currently steering the kart into a corner. */
@@ -266,6 +271,10 @@ export class GameWorld {
   private pulseMineJustUnlocked = false;
   /** Earth Shockwave: consumed for the rest of this race once used. */
   private shockwaveUsed = false;
+  /** EMP Nova (R0-Z1K-exclusive, once per race): the player-robot's charge is spent. */
+  private empUsed = false;
+  /** Boss R0-Z1K's own EMP Nova charge (separate from the player-robot's). */
+  private bossEmpUsed = false;
   private assistedDriftActive = false;
   /** Guards start() so one mounted world can never begin the same race twice. */
   private startConsumed = false;
@@ -277,7 +286,7 @@ export class GameWorld {
   readonly stats = {
     gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0,
     minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
-    blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0,
+    blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0, empNovasUsed: 0, empNovaHits: 0, bossEmpUses: 0,
     doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
   };
   private readonly session = new RaceSession();
@@ -322,7 +331,7 @@ export class GameWorld {
       if (!e.repeat) this.activatePowerUp();
     } else if (e.code === 'KeyR') {
       e.preventDefault();
-      if (!e.repeat) this.activateShockwave();
+      if (!e.repeat) { if (this.heroCharacter === 'robot') this.activateEmpNova(); else this.activateShockwave(); }
     }
   };
 
@@ -689,6 +698,9 @@ export class GameWorld {
       shockwaveAvailable: this.heroCharacter === 'hero',
       shockwaveReady: this.heroCharacter === 'hero' && !this.shockwaveUsed,
       shockwaveUsed: this.shockwaveUsed,
+      empNovaAvailable: this.heroCharacter === 'robot',
+      empNovaUsed: this.empUsed,
+      empNovaReady: this.heroCharacter === 'robot' && !this.empUsed,
       beginnerUnlocked: this.beginnerUnlocked,
       assistedDrift: this.assistedDriftActive,
       onDriftStrip: this.playerOnStrip,
@@ -850,6 +862,67 @@ export class GameWorld {
     this.stats.shockwaveHits += hits;
     this.showMessage(hits > 0 ? `EARTH SHOCKWAVE! ${hits} RIVAL${hits === 1 ? '' : 'S'} HIT!` : 'EARTH SHOCKWAVE!', 1.8);
     return true;
+  }
+
+  /**
+   * EMP NOVA - R0-Z1K's robot-exclusive signature ability (playable robot only).
+   * Separate from the ordinary slot: own button (and R key), once per race, never
+   * collectible from PowerGates. Rivals inside POWERUP.emp_radius have their shields,
+   * held powers and Volt Surge wiped and are spun/slowed; shields do NOT absorb it.
+   */
+  activateEmpNova(): boolean {
+    if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
+    if (this.heroCharacter !== 'robot') return false;
+    if (this.empUsed) return false;
+    if (this.playerDeploy || this.playerStrike) return false;
+    this.empUsed = true;
+    this.stats.empNovasUsed += 1;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    this.audio.playEmpNova();
+    this.shockwaves.spawn(st.x, gy, st.z, 0xb28cff, POWERUP.emp_radius, 0.7);
+    this.shockwaves.spawn(st.x, gy + 0.4, st.z, 0x59f3ff, POWERUP.emp_radius * 0.62, 0.55);
+    this.chase.shake(0.45);
+    this.triggerHaptic([50, 30, 70]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > POWERUP.emp_radius) continue;
+      r.racer.applyEmpHit();
+      this.burstSparks(rs.x, rs.y, rs.z, 0xb28cff, 22, 12);
+      hits += 1;
+    }
+    this.stats.empNovaHits += hits;
+    this.showMessage(hits > 0 ? `EMP NOVA! ${hits} RIVAL${hits === 1 ? '' : 'S'} FRIED!` : 'EMP NOVA!', 1.8);
+    return true;
+  }
+
+  /** Boss R0-Z1K fires his own EMP Nova (once per race) when the hero gets close. */
+  private maybeBossEmpNova(phase: string): void {
+    if (!this.bossActive || this.bossEmpUsed || this.heroCharacter === 'robot') return;
+    if (phase !== 'racing' || this.recovering || this.session.raceTime < 4) return;
+    if (this.rival.isDeployingMine || this.rival.strikeElapsed >= 0) return;
+    const st = this.physics.state;
+    const rs = this.rival.state;
+    if (Math.hypot(rs.x - st.x, rs.z - st.z) > POWERUP.emp_boss_trigger_range) return;
+    this.bossEmpUsed = true;
+    this.stats.bossEmpUses += 1;
+    const gy = rs.y - V.ride_height;
+    this.audio.playEmpNova();
+    this.shockwaves.spawn(rs.x, gy, rs.z, 0xb28cff, POWERUP.emp_radius, 0.7);
+    this.shockwaves.spawn(rs.x, gy + 0.4, rs.z, 0x59f3ff, POWERUP.emp_radius * 0.62, 0.55);
+    this.chase.shake(0.45);
+    this.triggerHaptic([60, 30, 60]);
+    // Hero systems fried: stored power, shield and Volt Surge wiped, sequences cancelled.
+    this.playerPowerUps.held = null;
+    this.playerPowerUps.shieldActive = false;
+    this.playerPowerUps.shieldRemaining = 0;
+    this.physics.state.voltSurgeRemaining = 0;
+    this.physics.state.voltSurgeActive = false;
+    this.playerDeploy = null;
+    this.playerStrike = null;
+    this.physics.applyRocketDisruption(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep);
+    this.showMessage('EMP NOVA! R0-Z1K FRIED YOUR SYSTEMS!', 1.8);
   }
 
   // ---------------------------------------------------------------- combat helpers
@@ -1395,14 +1468,16 @@ export class GameWorld {
     this.tutorialDrifted = false;
     this.rivalVoltVisual.update(false, 0, 0, 0, 0);
     this.voltVisual.update(false, 0, 0, 0, 0);
-    // Earth Shockwave re-arms every race; projectiles and AI hands clear.
+    // Signature abilities (Earth Shockwave / EMP Nova) re-arm every race; projectiles and AI hands clear.
     this.shockwaveUsed = false;
+    this.empUsed = false;
+    this.bossEmpUsed = false;
     this.assistedDriftActive = false;
     for (const p of this.projectiles) { p.active = false; p.mesh.visible = false; }
     Object.assign(this.stats, {
       gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0,
       minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
-      blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0,
+      blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0, empNovasUsed: 0, empNovaHits: 0, bossEmpUses: 0,
       doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
     });
     if (this.bossActive) this.audio.playBossAlarm();
@@ -1506,6 +1581,7 @@ export class GameWorld {
     if (this.stats.gateCollections === 0) return 'GREEN GATE: drive through for a power-up';
     if (this.playerPowerUps.held) return 'TAP the power-up slot on the left to use it';
     if (this.heroCharacter === 'hero' && !this.shockwaveUsed) return 'GOLD button / R key: EARTH SHOCKWAVE — once per race!';
+    if (this.heroCharacter === 'robot' && !this.empUsed) return 'VIOLET button / R key: EMP NOVA — fry nearby rivals once per race!';
     return 'Follow the track through the START/FINISH gate';
   }
 
@@ -1759,6 +1835,7 @@ export class GameWorld {
         this.startRivalMineDeploy();
       }
       if (this.rival.justPlantedMine) this.pendingPlantIds.push('boss');
+      this.maybeBossEmpNova(phase);
     } else if (this.opponentField.count > 0) {
       // Qualifying races: a field of distinct alien racers (the tutorial has none).
       for (const e of this.opponentField.entries) e.racer.onDriftStrip = phase === 'racing' && stripAtIndex(this.track.count, e.racer.index);

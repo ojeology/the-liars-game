@@ -176,7 +176,7 @@ export const CHARACTER_DEFS: Record<'hero' | 'robot', PlayableCharacterDef> = {
   robot: {
     id: 'robot', name: 'R0-Z1K', title: 'Robot Champion', unlock: 'boss',
     description: 'The fallen champion of Robot Territory, now racing under your colours in his armoured battle machine.',
-    abilityName: 'Champion Core', abilityDescription: 'Begins every race with a free Plasma Shield already loaded and +1s shield duration.',
+    abilityName: 'Champion Core', abilityDescription: 'Starts every race with a free Plasma Shield loaded — plus his signature EMP Nova (once per race) that fries nearby rivals, wiping their shields, held powers and speed.',
   },
 };
 

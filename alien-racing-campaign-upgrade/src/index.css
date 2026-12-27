@@ -163,7 +163,7 @@ button {
 .field input { width: 100%; accent-color: #ff8a1f; height: 28px; }
 
 /* ---------- PowerGate HUD slot ---------- */
-.hud-powerup { position: absolute; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + clamp(98px, 28vh, 132px)); z-index: 12; }
+.hud-powerup { position: absolute; left: max(12px, env(safe-area-inset-left)); /* Anchored above the left steer button (same clamp as TouchControls' big button) so the stack can never overlap steering at any viewport height. */ bottom: calc(max(12px, env(safe-area-inset-bottom)) + clamp(88px, 26vh, 150px) + 16px); z-index: 12; }
 .powerup-slot { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 9px; width: clamp(142px, 25vw, 186px); height: clamp(66px, 21vh, 92px); padding: 6px 10px; border-radius: 18px; border: 3px solid rgba(255, 255, 255, 0.35); background: rgba(18, 7, 40, 0.8); color: #fff; box-shadow: 0 4px 16px rgba(10, 2, 26, 0.45); touch-action: none; user-select: none; }
 .powerup-slot[aria-disabled='true'] { opacity: 0.85; }
 .powerup-slot[aria-disabled='false']:active { transform: scale(0.94); }
@@ -183,6 +183,31 @@ button {
 .shockwave-btn[data-state='used'] { opacity: 0.45; border-color: rgba(255,255,255,0.3); box-shadow: none; filter: grayscale(0.8); }
 .shockwave-btn[data-state='locked'] { opacity: 0.55; border-color: rgba(255,255,255,0.3); box-shadow: none; }
 .shockwave-btn .slot-text small { color: #ffd23f; }
+/* EMP Nova: R0-Z1K's signature button (same footprint as Earth Shockwave, violet). */
+.emp-btn { border-color: #b28cff; background: linear-gradient(160deg, rgba(48,16,84,0.94), rgba(20,12,40,0.9)); box-shadow: 0 0 18px rgba(178,140,255,0.45); }
+.emp-btn .slot-text small { color: #d3b8ff; }
+/* Short landscape screens: compact panels so the bottom-anchored stack stays clear of the standings. */
+@media (max-height: 440px) {
+  .standing .place { font-size: clamp(26px, 10vh, 42px); }
+  .standing dl { font-size: clamp(10px, 3vh, 13px); }
+  .powerup-slot { height: 58px; }
+  .shockwave-btn { min-height: 44px; margin-top: 6px; }
+  .slot-text b { font-size: 12px; }
+  .slot-text small { font-size: 9px; }
+}
+/* Narrow screens: shrink the top corners so standings, pause button and race map never collide. */
+@media (max-width: 640px) {
+  .standing { padding: 4px 10px; gap: 8px; }
+  .standing .place { font-size: 30px; }
+  .standing dl { font-size: 11px; }
+  .race-map { width: 100px; }
+  .pause-btn { width: 40px; height: 40px; }
+}
+/* Portrait: speedo at top-centre, clear of both steer buttons and the power-up stack. */
+@media (orientation: portrait) {
+  .hud-bottom { top: calc(max(10px, env(safe-area-inset-top)) + 88px); bottom: auto; }
+  .speed-nitro { width: min(210px, 48vw); }
+}
 .unlock-card { display: flex; align-items: center; gap: 14px; padding: 10px 12px; margin-top: 10px; border-radius: 16px; background: linear-gradient(135deg, rgba(255,42,60,0.22), rgba(91,35,168,0.35)); border: 2px solid #ff4054; }
 .unlock-card h3 { margin: 2px 0 4px; font-size: clamp(18px, 5.5vh, 26px); font-weight: 900; font-style: italic; color: #ff6b7d; line-height: 1; }
 .unlock-card .uk { font-size: clamp(9px, 2.8vh, 11px); font-weight: 900; letter-spacing: 0.16em; color: #ffd23f; }
