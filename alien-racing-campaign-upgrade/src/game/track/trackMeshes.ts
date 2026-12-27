@@ -139,9 +139,21 @@ const rand = () => (grain = (grain * 16807) % 2147483647) / 2147483647;
 
 function asphaltTexture(): THREE.CanvasTexture {
   return repeating(makeCanvasTexture(512, 512, (c, w, h) => {
-    c.fillStyle = '#4a4272';
+    c.fillStyle = '#463d6e';
     c.fillRect(0, 0, w, h);
-    for (let i = 0; i < 16000; i++) { const v = rand(); c.fillStyle = v < 0.5 ? `rgba(20,16,36,${0.12 + v * 0.3})` : `rgba(170,160,205,${(v - 0.5) * 0.4})`; c.fillRect(rand() * w, rand() * h, 1.7, 1.7); }
+    // Large tonal patches: repairs and oil stains break up the flat base.
+    for (let i = 0; i < 10; i++) {
+      c.fillStyle = i % 2 ? 'rgba(24,18,44,0.20)' : 'rgba(140,128,180,0.13)';
+      c.beginPath(); c.ellipse(rand() * w, rand() * h, 40 + rand() * 130, 24 + rand() * 80, rand() * 3, 0, Math.PI * 2); c.fill();
+    }
+    for (let i = 0; i < 16000; i++) { const v = rand(); c.fillStyle = v < 0.5 ? `rgba(16,12,32,${0.16 + v * 0.38})` : `rgba(185,175,220,${(v - 0.5) * 0.5})`; c.fillRect(rand() * w, rand() * h, 1.7, 1.7); }
+    // Hairline cracks wandering across the surface.
+    c.strokeStyle = 'rgba(14,10,28,0.5)'; c.lineWidth = 1.4;
+    for (let i = 0; i < 9; i++) {
+      c.beginPath(); let x = rand() * w, y = rand() * h; c.moveTo(x, y);
+      for (let k = 0; k < 5; k++) { x += (rand() - 0.5) * 130; y += (rand() - 0.5) * 90; c.lineTo(x, y); }
+      c.stroke();
+    }
     // Rubbered-in wheel lines (the texture's V axis runs across the road)
     for (const y of [0.3, 0.4, 0.6, 0.7]) { const g = c.createLinearGradient(0, h * (y - 0.05), 0, h * (y + 0.05)); g.addColorStop(0, 'rgba(18,14,32,0)'); g.addColorStop(0.5, 'rgba(18,14,32,0.42)'); g.addColorStop(1, 'rgba(18,14,32,0)'); c.fillStyle = g; c.fillRect(0, h * (y - 0.05), w, h * 0.1); }
     c.strokeStyle = 'rgba(16,12,28,0.6)'; c.lineWidth = 2;
@@ -210,7 +222,8 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
   const shoulder = track.shoulderHalfWidth;
 
   // Asphalt: fine grain, patched seams and darker wheel lines
-  group.add(new THREE.Mesh(profileStrip(track, [[-road, 0.02, 0], [road, 0.02, 1]], 18), new THREE.MeshLambertMaterial({ map: asphaltTexture(), side: THREE.DoubleSide })));
+  const roadTex = asphaltTexture();
+  group.add(new THREE.Mesh(profileStrip(track, [[-road, 0.02, 0], [road, 0.02, 1]], 10), new THREE.MeshLambertMaterial({ map: roadTex, bumpMap: roadTex, bumpScale: 0.5, side: THREE.DoubleSide })));
 
   // Grass verges that fall away to the plain
   const verge = new THREE.MeshLambertMaterial({ map: vergeTexture(), side: THREE.DoubleSide });
@@ -504,6 +517,8 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
     for (const corner of CHEVRON_CORNER_SAMPLES) { placeArrow(corner.sample - 60, cornerMat); placeArrow(corner.sample - 95, cornerMat); }
     for (const ramp of track.ramps) placeArrow(ramp.startSample - 30, rampMat);
   }
+
+  group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).receiveShadow = true; });
 
   return {
     group,

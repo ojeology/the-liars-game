@@ -105,7 +105,7 @@ function batch(parent: THREE.Object3D, skip: Set<THREE.Object3D>): void {
     (mat instanceof THREE.MeshBasicMaterial ? groups.glow : groups.lit).push(g);
     parent.remove(child);
   }
-  if (groups.lit.length) parent.add(new THREE.Mesh(mergeGeometries(groups.lit), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 })));
+  if (groups.lit.length) parent.add(new THREE.Mesh(mergeGeometries(groups.lit), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.18 })));
   if (groups.glow.length) parent.add(new THREE.Mesh(mergeGeometries(groups.glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
 }
 
@@ -228,6 +228,16 @@ export function createKartModel(options: KartOptions): KartModel {
     strut.position.set(side * 0.44, 0.62, -0.7);
     body.add(strut);
   }
+  // Wing mirrors on stalks — they catch a highlight from the chase cam.
+  for (const side of [-1, 1]) {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 6), chrome);
+    stalk.rotation.z = side * 1.1;
+    stalk.position.set(side * 0.62, 1.32, 0.55);
+    body.add(stalk);
+    body.add(placed(rbox(0.07, 0.16, 0.3, 0.03, paintDark), side * 0.78, 1.42, 0.55));
+    body.add(placed(rbox(0.02, 0.12, 0.24, 0.01, chrome), side * 0.83, 1.42, 0.55));
+  }
+
   // Steering column and wheel
   const column = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 8), chrome);
   column.position.set(0, 1.2, 0.52);
@@ -372,7 +382,8 @@ export function createKartModel(options: KartOptions): KartModel {
     pivot.add(spin);
     spin.add(new THREE.Mesh(tyreGeo, tire));
     spin.add(new THREE.Mesh(treadGeo, treadMat));
-    spin.add(new THREE.Mesh(rimGeo, chrome));
+    const rimMesh = new THREE.Mesh(rimGeo, new THREE.MeshStandardMaterial({ color: 0xd9c8ff, roughness: 0.28, metalness: 0.75 }));
+    spin.add(rimMesh);
     const spokeA = new THREE.Mesh(spokeGeo, paintDark);
     const spokeB = new THREE.Mesh(spokeGeo, paintDark);
     spokeA.rotation.x = Math.PI / 4;
@@ -390,7 +401,7 @@ export function createKartModel(options: KartOptions): KartModel {
     const hubCap = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), glowMat);
     hubCap.scale.x = 0.55;
     spin.add(hubCap);
-    batch(spin, new Set());
+    batch(spin, new Set([rimMesh]));
     wheelSpins.push(spin);
     if (isFront) frontPivots.push(pivot);
   }
@@ -464,6 +475,12 @@ export function createKartModel(options: KartOptions): KartModel {
     pedalAccel: PEDAL_ACCEL.clone(),
     pedalBrake: PEDAL_BRAKE.clone(),
   }, options.driverPalette);
+
+  // Karts cast and receive shadows (flame rigs and glow sprites excluded via transparency).
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && !(m.material as THREE.Material | undefined)?.transparent) { m.castShadow = true; m.receiveShadow = true; }
+  });
 
   return {
     root,

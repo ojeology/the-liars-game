@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TrackData, isClearOfTrack } from '../track/trackData';
 import { GROUND_Y } from '../track/trackMeshes';
 import { PALETTE, colorOf } from '../render/palette';
-import { makeBannerTexture, makeGlowDotTexture, makeGroundTexture } from '../render/textures';
+import { makeBannerTexture, makeGlowDotTexture, makeGroundTexture, makeLavaTexture } from '../render/textures';
 import { instanced, ModelName, Palette, Placement } from '../assets/models';
 import { ROCK_PALETTE, stoneMaterial } from '../track/obstacles';
 import { buildTowers } from './cityscape';
@@ -62,18 +62,18 @@ export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien
   skyGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   const sky = new THREE.Mesh(
     skyGeo,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }),
+    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, toneMapped: false }),
   );
   sky.name = 'sky';
   scene.add(sky);
 
   // Two alien suns / moons as soft glowing sprites.
   const glow = makeGlowDotTexture();
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: spec.sunColor, fog: false, depthWrite: false }));
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: spec.sunColor, fog: false, depthWrite: false, toneMapped: false }));
   sun.position.set(-420, 230, -560);
   sun.scale.set(260, 260, 1);
   scene.add(sun);
-  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: PALETTE.cyan, fog: false, depthWrite: false }));
+  const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: PALETTE.cyan, fog: false, depthWrite: false, toneMapped: false }));
   moon.position.set(520, 170, 380);
   moon.scale.set(150, 150, 1);
   scene.add(moon);
@@ -82,7 +82,7 @@ export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien
   const planetGroup = new THREE.Group();
   planetGroup.position.set(-260, 310, -680);
   const planetGeo = new THREE.SphereGeometry(72, 24, 16);
-  const planetMat = new THREE.MeshBasicMaterial({ color: 0x582492, fog: false });
+  const planetMat = new THREE.MeshBasicMaterial({ color: 0x582492, fog: false, toneMapped: false });
   const planetMesh = new THREE.Mesh(planetGeo, planetMat);
   planetGroup.add(planetMesh);
 
@@ -127,7 +127,7 @@ export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien
   const sunLight = new THREE.DirectionalLight(spec.sunColor, spec.sunInt);
   sunLight.position.set(-38, 62, 26);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(2048, 2048);
   const shadowCam = sunLight.shadow.camera;
   shadowCam.left = -26;
   shadowCam.right = 26;
@@ -177,9 +177,10 @@ export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien
   groundTex.repeat.set(240, 240);
   const groundGeo = new THREE.PlaneGeometry(2400, 2400);
   groundGeo.rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: groundTex, color: spec.groundTint }));
+  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: groundTex, bumpMap: groundTex, bumpScale: 0.4, color: spec.groundTint }));
   ground.position.y = GROUND_Y;
   ground.name = 'ground';
+  ground.receiveShadow = true;
   scene.add(ground);
 }
 
@@ -664,6 +665,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
   }
 
   // ---- Forge Tunnel: ribbed industrial gallery + factory stacks ------------------
+  let emberGeo: THREE.BufferGeometry | null = null;
+  let emberBase: Float32Array | null = null;
   let gateGroup: THREE.Group | null = null;
   let gateDoors: THREE.Group[] = [];
   let gateOpen = 0;
@@ -749,18 +752,48 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     for (let smp = 564; smp <= 668; smp += 9) lavaSamples.push(smp);
     const poolGeo = new THREE.CircleGeometry(1, 20);
     poolGeo.rotateX(-Math.PI / 2);
-    const poolMats = [new THREE.MeshBasicMaterial({ color: 0xff6a1f }), new THREE.MeshBasicMaterial({ color: 0xffb52e })];
+    const lavaTex = makeLavaTexture();
+    const poolMats = [new THREE.MeshBasicMaterial({ map: lavaTex, color: 0xffd2a0 }), new THREE.MeshBasicMaterial({ map: lavaTex, color: 0xffffff })];
     const pools: THREE.InstancedMesh[] = poolMats.map((m) => new THREE.InstancedMesh(poolGeo, m, lavaSamples.length));
     const poolIdx = [0, 0];
+    const poolCenters: Array<{ x: number; y: number; z: number; r: number }> = [];
+    const rimGeo = new THREE.DodecahedronGeometry(0.9, 0);
+    const rimRocks = new THREE.InstancedMesh(rimGeo, new THREE.MeshLambertMaterial({ color: 0x33261f, flatShading: true }), lavaSamples.length * 7);
+    let rimIdx = 0;
     lavaSamples.forEach((smp, k) => {
       const side = k % 2 === 0 ? 1 : -1;
       const c = ptAt(smp, side * (15.5 + rnd() * 6));
       const r = 8 + rnd() * 6;
+      const py = c.y - (c.y - GROUND_Y) * 0.25 + 0.06;
       const m = k % 2;
-      setInst(pools[m], poolIdx[m]++, c.x, c.y - (c.y - GROUND_Y) * 0.25 + 0.06, c.z, rnd() * 6.3, r, 1, r * (0.6 + rnd() * 0.5));
+      setInst(pools[m], poolIdx[m]++, c.x, py, c.z, rnd() * 6.3, r, 1, r * (0.6 + rnd() * 0.5));
+      poolCenters.push({ x: c.x, y: py, z: c.z, r });
+      for (let j = 0; j < 7; j++) {
+        const ang = rnd() * Math.PI * 2, d = r * (0.82 + rnd() * 0.3), sc = 0.6 + rnd() * 1.1;
+        setInst(rimRocks, rimIdx++, c.x + Math.cos(ang) * d, py + sc * 0.35, c.z + Math.sin(ang) * d, rnd() * 6.3, sc, sc * (0.6 + rnd() * 0.5), sc);
+      }
     });
     pools.forEach((m, mi) => { m.count = poolIdx[mi]; });
     pools.forEach(finish);
+    rimRocks.count = rimIdx;
+    finish(rimRocks);
+    // Ember particles drifting up from the pools (animated in __zoneUpdate).
+    const EMBER_N = 150;
+    emberBase = new Float32Array(EMBER_N * 3);
+    const emberPos = new Float32Array(EMBER_N * 3);
+    for (let i = 0; i < EMBER_N; i++) {
+      const pc = poolCenters[i % poolCenters.length];
+      const ang = rnd() * Math.PI * 2, d = rnd() * pc.r * 0.8;
+      emberBase[i * 3] = pc.x + Math.cos(ang) * d;
+      emberBase[i * 3 + 1] = pc.y + 0.3;
+      emberBase[i * 3 + 2] = pc.z + Math.sin(ang) * d;
+    }
+    emberPos.set(emberBase);
+    emberGeo = new THREE.BufferGeometry();
+    emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3));
+    const embers = new THREE.Points(emberGeo, new THREE.PointsMaterial({ map: makeGlowDotTexture(), color: 0xffa030, size: 0.55, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    embers.frustumCulled = false;
+    scene.add(embers);
     const basaltGeo = new THREE.ConeGeometry(1, 1, 6);
     basaltGeo.translate(0, 0.5, 0);
     const basalt = new THREE.InstancedMesh(basaltGeo, new THREE.MeshLambertMaterial({ color: 0x2a2438, flatShading: true }), lavaSamples.length);
@@ -771,6 +804,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       setInst(basalt, k, c.x, GROUND_Y - 0.3, c.z, rnd() * 6.3, w, 5 + rnd() * 8, w);
     });
     finish(basalt);
+    basalt.castShadow = true;
     const chanGeo = new THREE.BoxGeometry(1.7, 0.22, track.spacing * 8.4);
     const chans = new THREE.InstancedMesh(chanGeo, poolMats[0], lavaSamples.length * 2);
     lavaSamples.forEach((smp, k) => {
@@ -864,6 +898,15 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       );
       b.mesh.rotation.x = rolling * 14;
       b.mesh.rotation.z = rolling * 9;
+    }
+    // Emberfall embers rising from the lava pools.
+    if (emberGeo && emberBase) {
+      const pos = emberGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) {
+        const life = (t * 0.13 + (i % 23) / 23) % 1;
+        pos.setXYZ(i, emberBase[i * 3] + Math.sin(t * 0.9 + i * 1.71) * 0.6 * life, emberBase[i * 3 + 1] + life * 5.5, emberBase[i * 3 + 2] + Math.cos(t * 0.7 + i * 2.33) * 0.5 * life);
+      }
+      pos.needsUpdate = true;
     }
     // Waterfall shimmer.
     for (const m of waterfallMats) m.opacity = 0.38 + Math.sin(t * 3.1) * 0.1;
