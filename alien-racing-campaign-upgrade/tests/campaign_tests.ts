@@ -1,0 +1,296 @@
+/**
+ * ALIEN RACING - Stage 1 campaign logic tests (Node, no rendering).
+ *   npx esbuild tests/campaign_tests.ts --bundle --platform=node --outfile=/tmp/camp.cjs && node /tmp/camp.cjs
+ */
+import {
+  applyRaceResult, buyCosmetic, buyUpgrade, commitRaceResult, COSMETICS, COSMETIC_BY_ID, defaultSave, emptyGrant, equipCosmetic,
+  equippedLook, isRaceUnlocked, loadCampaign, nextOpenRace, qualifyingStars, selectCharacter, starsFor, unequipCosmetic, upgradeCost,
+  upgradeEffects, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, BOSS_SPEC, RACE_BY_ID, RACE_DEFS, RacePerformance, saveCampaign,
+} from '../src/game/campaign/campaign';
+import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from '../src/game/racing/opponentField';
+import { RivalRacer } from '../src/game/racing/rivalRacer';
+import { buildTrackData } from '../src/game/track/trackData';
+import { RaceSession, RACE_INTRO_SECONDS } from '../src/game/racing/raceSession';
+import { KartPhysics } from '../src/game/vehicle/kartPhysics';
+import { PlayerPowerUps } from '../src/game/powerups/playerPowerUps';
+import { PowerGateSystem } from '../src/game/powerups/powerGate';
+
+let passed = 0, failed = 0;
+function ok(c: boolean, name: string, detail = '') {
+  if (c) { passed++; console.log('✓', name, detail); }
+  else { failed++; console.error('✗ FAIL', name, detail); }
+}
+const perf = (o: Partial<RacePerformance> = {}): RacePerformance => ({ finished: true, position: 1, totalRacers: 6, raceTimeMs: 80000, overtakes: 4, powerUpsUsed: 3, hitsTaken: 0, ...o });
+const tutorialPerf = (o: Partial<RacePerformance> = {}): RacePerformance => ({ finished: true, position: 1, totalRacers: 1, raceTimeMs: 70000, overtakes: 0, powerUpsUsed: 1, hitsTaken: 0, ...o });
+
+// ---------------- 1. Campaign data integrity
+console.log('\n[1] Campaign structure');
+ok(RACE_DEFS.length === 6, 'Stage 1 contains exactly 6 races');
+ok(RACE_DEFS.every((r, i) => r.order === i + 1), 'Races are ordered 1..6');
+ok(RACE_BY_ID.race1.kind === 'tutorial' && RACE_BY_ID.race1.opponents.length === 0 && !RACE_BY_ID.race1.boss, 'Race 1 First Contact is solo (no opponents, no boss)');
+ok(RACE_BY_ID.race1.laps === 2, 'Tutorial is a short 2-lap run');
+ok(['race2', 'race3', 'race4', 'race5'].every((id) => { const r = RACE_BY_ID[id as 'race2']; return r.kind === 'qualifier' && r.opponents.length >= 4 && r.opponents.length <= 5 && !r.boss; }), 'Races 2-5 each field 4-5 alien opponents and no boss');
+ok(RACE_DEFS.filter((r) => r.kind !== 'boss').every((r) => r.opponents.every((o) => o.id !== BOSS_SPEC.id)), 'Robot Champion never appears in the qualifying races');
+ok(RACE_BY_ID.race6.kind === 'boss' && RACE_BY_ID.race6.opponents.length === 0 && RACE_BY_ID.race6.boss?.id === BOSS_SPEC.id, 'Race 6 is the Robot Showdown against R0-Z1K');
+ok(RACE_BY_ID.race6.requiredStars === 9, 'Boss race lists the 9-star requirement');
+ok(RACE_DEFS.filter((r) => r.kind === 'qualifier').every((r) => !!r.challenge), 'Every qualifier has a third-star challenge');
+const roster = [...new Map(RACE_DEFS.flatMap((r) => r.opponents).map((o) => [o.id, o])).values()];
+ok(roster.length >= 8, `Unique qualifying opponents: ${roster.length}`);
+ok(new Set(roster.map((o) => o.name)).size === roster.length, 'Every opponent has a unique name');
+ok(new Set(roster.map((o) => o.species)).size === roster.length, 'Every opponent is a distinct alien species');
+ok(new Set(roster.map((o) => o.description)).size === roster.length, 'Every opponent has a unique identity/personality');
+ok(new Set(roster.map((o) => JSON.stringify(o.palette))).size === roster.length, 'No two opponents share the same colour scheme');
+ok(new Set(roster.map((o) => `${o.stats.topSpeed}/${o.stats.cornerGrip}`)).size >= 6, 'Opponents have different performance profiles');
+const allKinds = new Set<unknown>([...roster.map((o) => o.vehicle), BOSS_SPEC.vehicle]);
+ok(allKinds.size >= 7, `Distinct vehicle categories in use: ${[...allKinds].join(', ')}`);
+for (const id of ['race2', 'race3', 'race4', 'race5'] as const) {
+  const kinds = new Set(RACE_BY_ID[id].opponents.map((o) => o.vehicle));
+  ok(kinds.size === RACE_BY_ID[id].opponents.length, `${id} fields a different vehicle category for every opponent (${[...kinds].join(', ')})`);
+}
+ok(['monster', 'bike', 'truck', 'hover', 'trike', 'speedster', 'kart', 'boss'].every((k) => allKinds.has(k as never)), 'Monster truck, bike, truck, hover, trike, speedster, kart and boss machine all exist');
+ok(roster.some((o) => o.vehicle === 'monster') && roster.some((o) => o.vehicle === 'speedster' && o.stats.topSpeed >= 45), 'Roster includes a monster truck and a noticeably fast alien racer');
+ok(roster.some((o) => o.stats.topSpeed <= 43.6) && roster.some((o) => o.stats.cornerGrip >= 56), 'Roster mixes heavy/slow and agile racers');
+
+// ---------------- 2. Stars
+console.log('\n[2] Stars');
+const tut = starsFor(RACE_BY_ID.race1, tutorialPerf({ position: 1 }));
+ok(tut.total === 1, 'Tutorial awards 1 star for finishing');
+ok(starsFor(RACE_BY_ID.race1, tutorialPerf({ finished: false })).total === 0, 'Tutorial with no finish = 0 stars');
+const r2 = RACE_BY_ID.race2;
+ok(starsFor(r2, perf({ position: 6, overtakes: 0 })).total === 1, 'Qualifier: finish outside top 3, no challenge = 1 star');
+ok(starsFor(r2, perf({ position: 3, overtakes: 0 })).total === 2, 'Qualifier: top three = 2 stars');
+ok(starsFor(r2, perf({ position: 2, overtakes: 3 })).total === 3, 'Qualifier: top three with the special challenge = 3 stars');
+ok(starsFor(r2, perf({ position: 2, overtakes: 2 })).total === 2, 'Overtake challenge needs the full target');
+ok(RACE_BY_ID.race3.challenge?.kind === 'powerups' && starsFor(RACE_BY_ID.race3, perf({ position: 1, powerUpsUsed: 2 })).total === 3, 'Race 3 challenge: use 2 power-ups');
+ok(RACE_BY_ID.race4.challenge?.kind === 'time' && starsFor(RACE_BY_ID.race4, perf({ position: 1, raceTimeMs: 98000 })).challenge && !starsFor(RACE_BY_ID.race4, perf({ position: 1, raceTimeMs: 98001 })).challenge, 'Race 4 challenge: finish within 1:38');
+ok(RACE_BY_ID.race5.challenge?.kind === 'time' && starsFor(RACE_BY_ID.race5, perf({ position: 2, raceTimeMs: 87000 })).total === 3, 'Race 5 challenge: finish within 1:28');
+let totalStars = 0;
+for (const r of RACE_DEFS) { if (r.kind === 'tutorial') totalStars += 1; else if (r.kind === 'qualifier') totalStars += 3; }
+ok(totalStars === 13, `Maximum qualifying stars available = ${totalStars} (1 + 4×3)`);
+ok(starsFor(RACE_BY_ID.race6, perf({ position: 1 })).total === 0, 'Boss race shows no standard stars');
+
+// ---------------- 3. Progression rules
+console.log('\n[3] Progression');
+let save = defaultSave();
+ok(save.characters.length === 1 && save.characters[0] === 'hero', 'Only the human hero is playable at the start');
+ok(isRaceUnlocked(save, 'race1') && !isRaceUnlocked(save, 'race2') && !isRaceUnlocked(save, 'race6'), 'Initially only Race 1 is unlocked');
+ok(nextOpenRace(save) === 'race1', 'Next available race is Race 1');
+let res = applyRaceResult(save, 'race1', tutorialPerf());
+save = res.save;
+ok(res.grant.tech === 20 && save.races.race1?.stars === 1 && save.races.race1?.completed === true, 'Finishing Race 1 awards the tutorial star and a Tech reward');
+ok(isRaceUnlocked(save, 'race2') && nextOpenRace(save) === 'race2', 'Race 2 unlocks after finishing the tutorial');
+ok(!isRaceUnlocked(save, 'race3'), 'Race 3 stays locked until Race 2 is completed');
+res = applyRaceResult(save, 'race2', perf({ position: 4, overtakes: 1 })); save = res.save;
+ok(save.races.race2?.stars === 1 && res.grant.tech === 30, 'Race 2 first clear: 1 star, +30 Tech');
+ok(isRaceUnlocked(save, 'race3'), 'Race 3 unlocks after clearing Race 2 (no podium needed)');
+res = applyRaceResult(save, 'race2', perf({ position: 2, overtakes: 3 })); save = res.save;
+ok(save.races.race2?.stars === 3 && res.grant.tech === 25 && res.grant.style === 5, 'Replay improving to 3 stars pays podium +15 and third-star +10/+5', `tech ${res.grant.tech}, style ${res.grant.style}`);
+res = applyRaceResult(save, 'race2', perf({ position: 2, overtakes: 3 })); save = res.save;
+ok(res.grant.tech === 0 && res.grant.style === 0 && save.races.race2?.stars === 3, 'Repeating the same result pays nothing (no star/currency farming)');
+res = applyRaceResult(save, 'race2', perf({ position: 6, overtakes: 0, raceTimeMs: 99000 })); save = res.save;
+ok(save.races.race2?.stars === 3, 'Worse replay keeps the previously earned stars');
+for (const id of ['race3', 'race4', 'race5'] as const) {
+  res = applyRaceResult(save, id, perf({ position: 4, overtakes: 0, powerUpsUsed: 0, raceTimeMs: 120000 })); save = res.save;
+}
+ok(isRaceUnlocked(save, 'race5') && save.races.race5?.completed, 'All qualifiers can be completed through the reward flow');
+ok(qualifyingStars(save) === 1 + 3 + 1 + 1 + 1, 'Qualifying stars tally correctly after mixed results', `${qualifyingStars(save)}`);
+ok(!isRaceUnlocked(save, 'race6'), 'Boss stays locked below 9 stars even after finishing Race 5');
+res = applyRaceResult(save, 'race3', perf({ position: 3, powerUpsUsed: 0 })); save = res.save;
+ok(qualifyingStars(save) === 8 && !isRaceUnlocked(save, 'race6'), 'With 8 qualifying stars the boss is still locked');
+res = applyRaceResult(save, 'race4', perf({ position: 3, raceTimeMs: 120000 })); save = res.save;
+ok(qualifyingStars(save) === 9 && isRaceUnlocked(save, 'race6'), 'At exactly 9 qualifying stars the Robot Showdown unlocks');
+ok(nextOpenRace(save) === 'race6', 'Next open race is the Robot Showdown');
+const beforeLoss = save;
+res = applyRaceResult(save, 'race6', perf({ position: 2, totalRacers: 2 })); save = res.save;
+ok(!save.bossDefeated && !save.characters.includes('robot') && save.techParts === beforeLoss.techParts && save.styleTokens === beforeLoss.styleTokens && save.stageCompleted === false, 'Losing the showdown changes nothing (no stars, rewards or unlocks lost)');
+res = applyRaceResult(save, 'race6', perf({ position: 1, totalRacers: 2 })); save = res.save;
+ok(save.bossDefeated && save.stageCompleted && save.characters.includes('robot'), 'Beating R0-Z1K completes Robot Territory and unlocks the Robot Champion');
+ok(res.grant.tech === 100 && res.grant.style === 25 && res.grant.unlockedCharacter === 'robot' && res.grant.stageCompleted, 'Boss first clear pays +100 Tech, +25 Style and reports the character unlock');
+const afterBoss = save;
+res = applyRaceResult(save, 'race6', perf({ position: 1, totalRacers: 2 })); save = res.save;
+ok(res.grant.tech === 0 && res.grant.style === 0 && save.techParts === afterBoss.techParts, 'Boss replays do not pay first-clear rewards again');
+save = afterBoss;
+ok(selectCharacter(save, 'robot').ok && selectCharacter(save, 'robot').save.selectedCharacter === 'robot', 'Unlocked Robot Champion can be selected');
+const lockedSave = defaultSave();
+ok(!selectCharacter(lockedSave, 'robot').ok, 'Robot Champion cannot be selected before being unlocked');
+
+// ---------------- 4. Race durations / RaceSession
+console.log('\n[4] RaceSession laps and boss cheat');
+{
+  const session = new RaceSession(2, false);
+  session.beginIntro(2, false);
+  ok(session.totalLaps === 2 && !session.cheatEnabled, 'RaceSession accepts per-race laps and cheat flag');
+  for (let t = 0; t < (RACE_INTRO_SECONDS + 3 + 0.1) * 60; t++) session.update(1 / 60);
+  ok(session.phase === 'racing', 'Intro -> countdown -> racing still works');
+  let ev = session.completeLap();
+  ok(ev.some((e) => e.type === 'lap') && session.phase === 'racing' && session.lapsCompleted === 1 && session.displayLap() === 2, 'Tutorial lap 1 does not finish the race (2-lap race)');
+  ev = session.completeLap();
+  ok(ev.some((e) => e.type === 'finish') && session.phase === 'finished', 'Second lap finishes the 2-lap tutorial');
+}
+{
+  const session = new RaceSession(3, true);
+  session.beginIntro(3, true);
+  const events: string[] = [];
+  for (let t = 0; t < (RACE_INTRO_SECONDS + 3.5) * 60 && session.phase !== 'racing'; t++) for (const e of session.update(1 / 60)) events.push(e.type === 'countdown' ? `c${e.value}` : e.type);
+  ok(events.join(',').includes('c3,c2,cheat,c1,go'), 'Boss race countdown emits 3, 2, cheat, 1, GO', events.join(','));
+  ok(session.cheatHappened, 'Cheat flag set on the boss race');
+}
+{
+  const session = new RaceSession(3, false);
+  session.beginIntro(3, false);
+  const events: string[] = [];
+  for (let t = 0; t < (RACE_INTRO_SECONDS + 3.5) * 60 && session.phase !== 'racing'; t++) for (const e of session.update(1 / 60)) events.push(e.type);
+  ok(!events.includes('cheat'), 'Qualifying races have no countdown cheat');
+}
+
+// ---------------- 5. Upgrades
+console.log('\n[5] Upgrades');
+{
+  const s0 = defaultSave();
+  const e0 = upgradeEffects(s0);
+  ok(e0.topSpeedMul === 1 && e0.accelMul === 1 && e0.gateCooldown === 5 && e0.shieldDuration === 4 && Math.abs(e0.mineDisrupt - 1.53) < 1e-9 && e0.mineSpeedKeep === 0.42 && !e0.startShield, 'Stock upgrades produce the known base handling values', `mineDisrupt ${e0.mineDisrupt.toFixed(2)}s (hero grit)`);
+  let s = { ...s0, techParts: 1000 };
+  for (const def of UPGRADE_DEFS) {
+    let count = 0;
+    for (let l = 0; l < UPGRADE_MAX_LEVEL; l++) { const r = buyUpgrade(s, def.id); if (r.ok) { s = r.save; count++; } }
+    ok(count === UPGRADE_MAX_LEVEL && s.upgrades[def.id] === 5, `${def.name} can be upgraded to level 5`);
+    const more = buyUpgrade(s, def.id);
+    ok(!more.ok && more.reason === 'Already at maximum level', `${def.name} cannot exceed level 5`);
+  }
+  ok(UPGRADE_COSTS.reduce((a, b) => a + b, 0) === 250, 'Each category costs 250 Tech Parts to max');
+  const e5 = upgradeEffects(s);
+  ok(e5.topSpeedMul > 1.05 && e5.accelMul > 1.13 && e5.gateCooldown < 3.7 && e5.shieldDuration > 6.4 && e5.mineDisrupt < 1.2 && e5.mineSpeedKeep > 0.65, 'Level 5 upgrades change every effect value', `top×${e5.topSpeedMul.toFixed(2)} accel×${e5.accelMul.toFixed(2)} gate ${e5.gateCooldown.toFixed(1)}s shield ${e5.shieldDuration.toFixed(1)}s`);
+  const e1 = upgradeEffects(s, 'robot');
+  ok(e1.startShield && e1.shieldDuration === e5.shieldDuration + 1 && e1.mineDisrupt > e5.mineDisrupt, 'Robot Champion gets +1s shield, a free starting shield and slower recovery than the hero');
+  const poor = buyUpgrade({ ...s0, techParts: 5 }, 'engine');
+  ok(!poor.ok && poor.reason === 'Not enough Tech Parts', 'Upgrade is refused without enough Tech Parts');
+  ok(upgradeCost(1) === 20 && upgradeCost(6) === null, 'Upgrade cost table has five levels');
+  const surf = { lateral: 0, rightX: 1, rightZ: 0, onShoulder: false };
+  const p0 = new KartPhysics(); p0.reset(0, 0, 0, 0.4); for (let i = 0; i < 240; i++) p0.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  const p1 = new KartPhysics(); p1.setUpgrades(e5.topSpeedMul, e5.accelMul); p1.reset(0, 0, 0, 0.4); for (let i = 0; i < 240; i++) p1.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  const a0 = new KartPhysics(); a0.reset(0, 0, 0, 0.4); for (let i = 0; i < 60; i++) a0.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  const a1 = new KartPhysics(); a1.setUpgrades(e5.topSpeedMul, e5.accelMul); a1.reset(0, 0, 0, 0.4); for (let i = 0; i < 60; i++) a1.step(1 / 60, { steer: 0, drift: false, brake: false }, surf, true);
+  ok(p1.state.forwardSpeed > p0.state.forwardSpeed * 1.04 && a1.state.forwardSpeed > a0.state.forwardSpeed * 1.08, 'Engine upgrade measurably raises real acceleration and top speed', `${a0.state.forwardSpeed.toFixed(1)} -> ${a1.state.forwardSpeed.toFixed(1)} u/s after 1s; ${p0.state.forwardSpeed.toFixed(1)} -> ${p1.state.forwardSpeed.toFixed(1)} after 4s`);
+  const gate = new PowerGateSystem(buildTrackData(), Math.random, undefined, e5.gateCooldown);
+  ok(gate.cooldownSeconds < 5, 'Energy Core upgrade shortens the real PowerGate cooldown');
+  const pu = new PlayerPowerUps(); pu.shieldDuration = e5.shieldDuration; pu.store('plasmaShield'); pu.activate();
+  ok(Math.abs(pu.shieldRemaining - e5.shieldDuration) < 1e-9, 'Plasma Shield upgrade raises the real shield duration');
+}
+
+// ---------------- 6. Cosmetics
+console.log('\n[6] Cosmetics');
+{
+  const s0 = defaultSave();
+  ok(s0.cosmetics.owned.length === 3 && s0.cosmetics.equipped.paint === 'paint-magenta' && s0.cosmetics.equipped.outfit === 'outfit-vanguard' && s0.cosmetics.equipped.trail === 'trail-cyan', 'Default cosmetics are owned and equipped');
+  ok(COSMETICS.some((c) => c.slot === 'paint' && c.cost > 0) && COSMETICS.some((c) => c.slot === 'outfit' && c.cost > 0) && COSMETICS.some((c) => c.slot === 'trail' && c.cost > 0), 'Shop offers paid kart paints, driver outfits and ion trails');
+  let s = { ...s0, styleTokens: 0 };
+  const noMoney = buyCosmetic(s, 'paint-solar');
+  ok(!noMoney.ok && noMoney.reason === 'Not enough Style Tokens', 'Cosmetic purchase refused without Style Tokens');
+  ok(!equipCosmetic(s, 'paint-solar').ok, 'Unowned cosmetic cannot be equipped');
+  s = { ...s0, styleTokens: 50 };
+  const bought = buyCosmetic(s, 'paint-solar'); s = bought.save;
+  ok(bought.ok && s.cosmetics.owned.includes('paint-solar') && s.styleTokens === 50 - COSMETIC_BY_ID['paint-solar'].cost, 'Buying a cosmetic deducts Style Tokens and adds it to the inventory');
+  ok(!buyCosmetic(s, 'paint-solar').ok, 'A cosmetic cannot be bought twice');
+  const eq = equipCosmetic(s, 'paint-solar'); s = eq.save;
+  ok(eq.ok && s.cosmetics.equipped.paint === 'paint-solar' && equippedLook(s).paint.paint === COSMETIC_BY_ID['paint-solar'].palette!.paint, 'Equipping a paint job changes the kart look used by the game');
+  ok(unequipCosmetic(s, 'paint').save.cosmetics.equipped.paint === 'paint-magenta', 'Unequip returns the slot to its default look');
+  const outfit = buyCosmetic({ ...s, styleTokens: 40 }, 'outfit-solar').save;
+  const eqOutfit = equipCosmetic(outfit, 'outfit-solar').save;
+  const heroLook = equippedLook(eqOutfit);
+  ok(heroLook.characterId === 'hero' && heroLook.driverPalette?.SciFi_Main === 0xff8a1f, 'Equipped outfit recolours the human hero in gameplay');
+  const robotLook = equippedLook({ ...eqOutfit, characters: ['hero', 'robot'], selectedCharacter: 'robot' });
+  ok(!!robotLook.driverPalette && robotLook.driverPalette.K_Blue === 0xff8a1f && robotLook.driverPalette.K_Metal === 0xfff4dc, 'Outfit also recolours the Robot Champion when selected');
+  const trail = equipCosmetic(buyCosmetic({ ...s, styleTokens: 40 }, 'trail-crimson').save, 'trail-crimson').save;
+  ok(equippedLook(trail).trail === 0xff5a36, 'Equipped ion trail changes the exhaust/boost colour');
+  ok(JSON.stringify(upgradeEffects(s0)) === JSON.stringify(upgradeEffects(eqOutfit)), 'Cosmetics never change vehicle performance');
+}
+
+// ---------------- 7. Save persistence
+console.log('\n[7] Persistence');
+{
+  const mem = new Map<string, string>();
+  (globalThis as unknown as { localStorage: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void; clear(): void } }).localStorage = {
+    getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); }, clear: () => mem.clear(),
+  };
+  let s = defaultSave();
+  s = applyRaceResult(s, 'race1', tutorialPerf()).save;
+  s = applyRaceResult(s, 'race2', perf({ position: 1, overtakes: 3 })).save;
+  s = { ...s, techParts: s.techParts + 300, styleTokens: 80 };
+  s = buyUpgrade(s, 'engine').save;
+  s = buyCosmetic(s, 'trail-gold').save;
+  s = equipCosmetic(s, 'trail-gold').save;
+  saveCampaign(s);
+  const loaded = loadCampaign();
+  ok(loaded.techParts === s.techParts && loaded.styleTokens === s.styleTokens, 'Tech Parts and Style Tokens persist');
+  ok(loaded.races.race1?.stars === 1 && loaded.races.race2?.stars === 3 && loaded.upgrades.engine === s.upgrades.engine, 'Stars, completion and upgrades persist');
+  ok(loaded.cosmetics.owned.includes('trail-gold') && loaded.cosmetics.equipped.trail === 'trail-gold', 'Purchased and equipped cosmetics persist');
+  ok(loaded.characters.includes('hero') && !loaded.characters.includes('robot'), 'Character roster persists (robot still locked)');
+  mem.set('alienRacing.campaign.v1', '{broken json');
+  const fallback = loadCampaign();
+  ok(fallback.races.race1 === undefined && fallback.techParts === 0, 'Corrupt save falls back to a clean default instead of crashing');
+  mem.clear();
+  commitRaceResult('race1', tutorialPerf());
+  const reloaded = loadCampaign();
+  ok(reloaded.races.race1?.completed === true && reloaded.races.race1?.stars === 1, 'Race results are committed to persistent storage');
+  ok(emptyGrant().tech === 0, 'Empty grant helper is zeroed');
+}
+
+// ---------------- 8. Multi-opponent field (real AI)
+console.log('\n[8] Multi-opponent AI field');
+{
+  const track = buildTrackData();
+  const field = new OpponentField(track);
+  const grid = track.count - QUALIFIER_HERO_GRID_OFFSET;
+  field.build(RACE_BY_ID.race2.opponents, grid, 4242);
+  ok(field.count === 4, 'Race 2 field builds 4 AI opponents');
+  ok(field.entries.every((e) => e.lap.getProgress() > -QUALIFIER_HERO_GRID_OFFSET && e.lap.getProgress() < 0) && new Set(field.entries.map((e) => e.lap.getProgress())).size === 4, 'Opponents start ahead of the player on the grid and behind the line', field.entries.map((e) => e.lap.getProgress().toFixed(0)).join(',') + ' vs hero -26');
+  const dt = 1 / 60;
+  let raceTime = 0, maxStep = 0;
+  const finished: Array<{ name: string; t: number; order: number }> = [];
+  const prev = field.entries.map((e) => ({ x: e.racer.state.x, z: e.racer.state.z }));
+  for (let f = 0; f < 60 * 280 && finished.length < field.count; f++) {
+    raceTime += dt;
+    const { newlyFinished } = field.update(dt, true, 3, raceTime, -QUALIFIER_HERO_GRID_OFFSET, () => []);
+    for (const e of newlyFinished) finished.push({ name: e.spec.name, t: +raceTime.toFixed(1), order: e.finishOrder });
+    field.entries.forEach((e, i) => {
+      const d = Math.hypot(e.racer.state.x - prev[i].x, e.racer.state.z - prev[i].z) / dt;
+      if (d > 50) (globalThis as unknown as { __jumps: string[] }).__jumps = [...(((globalThis as unknown as { __jumps?: string[] }).__jumps) ?? []), `${e.spec.name}@${e.racer.index}:${d.toFixed(0)}`];
+      maxStep = Math.max(maxStep, d);
+      prev[i] = { x: e.racer.state.x, z: e.racer.state.z };
+    });
+  }
+  ok(finished.length === 4, 'All 4 AI opponents complete 3 laps and finish the race', finished.map((x) => `${x.name} ${x.t}s`).join(', '));
+  ok(finished.every((x) => x.t > 60 && x.t < 150), 'AI lap pace is realistic (60-150 s for 3 laps)');
+  ok(new Set(finished.map((x) => x.t)).size >= 2, 'Opponents finish at different times (varied pace)');
+  ok(new Set(finished.map((x) => x.order)).size === 4 && finished.every((x) => x.order >= 1 && x.order <= 4), 'Finishing order is recorded for every opponent');
+  ok(maxStep < 90, 'Opponents move continuously (no teleporting)', `peak world step ${(maxStep / 60).toFixed(2)} units/frame (nominal speed 46 u/s; denser sample spacing in corners inflates this)`);
+  ok(field.entries.every((e) => !Number.isNaN(e.racer.state.x)), 'AI positions stay valid');
+  const crashes = field.entries.reduce((a, e) => a + e.racer.crashes, 0);
+  console.log(`   note: ${crashes} obstacle accidents among the 4 opponents during the race`);
+  const f5 = new OpponentField(track);
+  f5.build(RACE_BY_ID.race5.opponents, grid, 99);
+  let done5 = 0;
+  for (let f = 0; f < 60 * 280 && done5 < f5.count; f++) done5 += f5.update(1 / 60, true, 3, f / 60, -QUALIFIER_HERO_GRID_OFFSET, () => []).newlyFinished.length;
+  ok(f5.count === 5 && done5 === 5, 'All 5 opponents finish the 3-lap Race 5 field');
+  const slow = new RivalRacer(track, { startIndex: grid, racingLine: 0, topSpeed: 36, cornerGrip: 40, obstacleAwareness: 1, easeOffFrom: 9999 });
+  const fast = new RivalRacer(track, { startIndex: grid - 6, racingLine: 0, topSpeed: 46, cornerGrip: 56, obstacleAwareness: 1, easeOffFrom: 9999 });
+  const laneBefore = fast.lateral;
+  let passed = false, movedOut = false;
+  for (let f = 0; f < 60 * 12 && !passed; f++) {
+    slow.update(1 / 60, true, 1, 0, []);
+    fast.update(1 / 60, true, 1, 0, [{ x: slow.state.x, z: slow.state.z, speed: slow.state.forwardSpeed }]);
+    if (Math.abs(fast.lateral - laneBefore) > 0.5) movedOut = true;
+    const sIdx = slow.index, fIdx = fast.index;
+    const dist = ((fIdx - sIdx) % track.count + track.count) % track.count;
+    if (dist > 2 && dist < track.count / 2 && f > 60) passed = true;
+  }
+  ok(movedOut, 'A faster opponent steers out of the lane to pass traffic ahead');
+  ok(passed, 'A faster opponent overtakes a slower racer on track');
+  ok(field.entries.length === 4 && field.specs.length === 4, 'OpponentField exposes its racers and specs');
+  const solo = new OpponentField(track);
+  solo.build(RACE_BY_ID.race1.opponents, grid);
+  ok(solo.count === 0 && solo.entries.length === 0, 'Tutorial race builds no AI opponents at all');
+}
+
+console.log(`\nCampaign logic tests: ${passed}/${passed + failed} passed`);
+process.exit(failed ? 1 : 0);

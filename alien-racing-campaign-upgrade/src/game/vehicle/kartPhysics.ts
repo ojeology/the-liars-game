@@ -1,0 +1,661 @@
+import { VEHICLE_SETTINGS as S } from '../config/vehicleSettings';
+import { POWERUP } from '../powerups/powerupTypes';
+
+/** Normalised driver intent for one frame. */
+export interface DriveInput {
+  /** -1 = full left, 0 = centre, +1 = full right. */
+  steer: number;
+  /** DRIFT button held. */
+  drift: boolean;
+  /** BRAKE button held. */
+  brake: boolean;
+}
+
+/**
+ * Coordinates of the track surface beneath the kart, supplied by the track system.
+ * Lateral offset is positive towards the track's right-hand side.
+ */
+export interface SurfaceInfo {
+  lateral: number;
+  rightX: number;
+  rightZ: number;
+  onShoulder: boolean;
+}
+
+/** Complete physical state of the kart. Read-only for the rest of the game. */
+export interface KartState {
+  x: number;
+  y: number;
+  z: number;
+  /** Nose direction on the ground plane: forward = (sin h, 0, cos h). */
+  heading: number;
+  vx: number;
+  vz: number;
+  /** Speed along the nose (negative = reversing). */
+  forwardSpeed: number;
+  /** Speed sideways relative to the nose (drift slide). */
+  lateralSpeed: number;
+  /** Smoothed steering input in [-1, 1]. */
+  steer: number;
+  drifting: boolean;
+  /** Nitro meter 0..1, charged by drifting. */
+  driftCharge: number;
+  /** Current charged drift boost tier: 0 (none), 1 (mini), 2 (super), 3 (hyper). */
+  driftTier: 0 | 1 | 2 | 3;
+  /** True for one frame when the drift tier increases (triggers sound/visual cue). */
+  driftTierUp: boolean;
+  /** True for one frame when drift initiates and kart hops. */
+  driftHopJustStarted: boolean;
+  /** Vertical micro-hop offset in world units. */
+  hopOffset: number;
+  /** Body pitch angle (radians) reacting to acceleration/braking. */
+  bodyPitch: number;
+  /** Body roll angle (radians) reacting to steering and drift. */
+  bodyRoll: number;
+  nitroActive: boolean;
+  nitroRemaining: number;
+  nitroDuration: number;
+  nitroCooldown: number;
+  /** Active boost tier while nitro is firing: 1 | 2 | 3. */
+  activeNitroTier: 1 | 2 | 3;
+  /** True for exactly one frame when a nitro boost starts. */
+  nitroJustStarted: boolean;
+  /** Track boost pad active state. */
+  padBoostActive: boolean;
+  padBoostRemaining: number;
+  /** HEAD BOOST kart surge: active flag and remaining time. */
+  headBoostActive: boolean;
+  headBoostRemaining: number;
+  /** Speed the surge holds the kart at (units/s). */
+  headBoostTarget: number;
+  /** True for one frame when a boost pad is triggered. */
+  padBoostJustStarted: boolean;
+  /** Impact speed of a barrier hit this frame (0 when no collision). */
+  impactSpeed: number;
+  /** True while DRIFT is held (used for drift-visual and sound). */
+  driftHeld: boolean;
+  /** Whether the kart is currently on the shoulder (slower surface). */
+  onShoulder: boolean;
+  /** BRAKE held this frame (drives the driver's braking lean). */
+  braking: boolean;
+  /** Vertical suspension offset of the body (bumps and kerbs), world units. */
+  suspensionY: number;
+  /** Pitch of the body on its suspension from acceleration and braking (radians). */
+  suspensionPitch: number;
+  /** Roll of the body on its suspension from cornering (radians). */
+  suspensionRoll: number;
+  /** Vertical velocity of the suspension (used for bounce). */
+  suspensionVel: number;
+  /** 0..1 how hard the suspension is currently compressed (drives the bump feel). */
+  bumpIntensity: number;
+  /** Volt Surge (player or scripted): active flag, remaining seconds and speed cap. */
+  voltSurgeActive: boolean;
+  voltSurgeRemaining: number;
+  voltSurgeDuration: number;
+  voltSurgeSpeed: number;
+  /** Seconds of Pulse Mine steering interference remaining (0 = normal driving). */
+  mineDisruptRemaining: number;
+  mineDisruptDuration: number;
+  /** Pulse Mine launch: vertical offset, time left, spin angle and spin/vertical speed. */
+  launchOffset: number;
+  launchTime: number;
+  launchSpin: number;
+  launchVel: number;
+  launchSpinVel: number;
+}
+
+export function createKartState(): KartState {
+  return {
+    x: 0,
+    y: 0,
+    z: 0,
+    heading: 0,
+    vx: 0,
+    vz: 0,
+    forwardSpeed: 0,
+    lateralSpeed: 0,
+    steer: 0,
+    drifting: false,
+    driftCharge: 0,
+    driftTier: 0,
+    driftTierUp: false,
+    driftHopJustStarted: false,
+    hopOffset: 0,
+    bodyPitch: 0,
+    bodyRoll: 0,
+    nitroActive: false,
+    nitroRemaining: 0,
+    nitroDuration: 0,
+    nitroCooldown: 0,
+    activeNitroTier: 1,
+    nitroJustStarted: false,
+    padBoostActive: false,
+    padBoostRemaining: 0,
+    headBoostActive: false,
+    headBoostRemaining: 0,
+    headBoostTarget: 0,
+    padBoostJustStarted: false,
+    impactSpeed: 0,
+    driftHeld: false,
+    onShoulder: false,
+    braking: false,
+    suspensionY: 0,
+    suspensionPitch: 0,
+    suspensionRoll: 0,
+    suspensionVel: 0,
+    bumpIntensity: 0,
+    voltSurgeActive: false,
+    voltSurgeRemaining: 0,
+    voltSurgeDuration: 0,
+    voltSurgeSpeed: POWERUP.volt_surge_speed,
+    mineDisruptRemaining: 0,
+    mineDisruptDuration: 0,
+    launchOffset: 0,
+    launchTime: 0,
+    launchSpin: 0,
+    launchVel: 0,
+    launchSpinVel: 0,
+  };
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/**
+ * Arcade kart controller with multi-stage drift boosting, micro-hop,
+ * and dynamic suspension pitch/roll.
+ */
+export class KartPhysics {
+  readonly state: KartState = createKartState();
+  private hopVelocity = 0;
+  private prevForwardSpeed = 0;
+  private prevHeading = 0;
+  private kerbCooldown = 0;
+  private hitCooldown = 0;
+  private wallContact = false;
+  private disruptClock = 0;
+  private topSpeedMul = 1;
+  private accelMul = 1;
+
+  /** Applies Engine upgrade multipliers (1 = stock). Kept separate from the shared tuning table. */
+  setUpgrades(topSpeedMul: number, accelMul: number): void {
+    this.topSpeedMul = topSpeedMul;
+    this.accelMul = accelMul;
+  }
+
+  /** True while the kart is flying through the air from a Pulse Mine blast. */
+  get airborneFromMine(): boolean {
+    return this.state.launchTime > 0;
+  }
+
+  reset(x: number, z: number, heading: number, y = 0): void {
+    const s = this.state;
+    s.x = x;
+    s.y = y;
+    s.z = z;
+    s.heading = heading;
+    s.vx = 0;
+    s.vz = 0;
+    s.forwardSpeed = 0;
+    s.lateralSpeed = 0;
+    s.steer = 0;
+    s.drifting = false;
+    s.driftHeld = false;
+    s.driftCharge = 0;
+    s.driftTier = 0;
+    s.driftTierUp = false;
+    s.driftHopJustStarted = false;
+    s.hopOffset = 0;
+    s.bodyPitch = 0;
+    s.bodyRoll = 0;
+    s.nitroActive = false;
+    s.nitroRemaining = 0;
+    s.nitroDuration = 0;
+    s.nitroCooldown = 0;
+    s.activeNitroTier = 1;
+    s.nitroJustStarted = false;
+    s.padBoostActive = false;
+    s.padBoostRemaining = 0;
+    s.padBoostJustStarted = false;
+    s.headBoostActive = false;
+    s.headBoostRemaining = 0;
+    s.headBoostTarget = 0;
+    s.impactSpeed = 0;
+    s.onShoulder = false;
+    s.braking = false;
+    s.suspensionY = 0;
+    s.suspensionPitch = 0;
+    s.suspensionRoll = 0;
+    s.suspensionVel = 0;
+    s.bumpIntensity = 0;
+    s.voltSurgeActive = false;
+    s.voltSurgeRemaining = 0;
+    s.voltSurgeDuration = 0;
+    s.mineDisruptRemaining = 0;
+    s.mineDisruptDuration = 0;
+    s.launchOffset = 0;
+    s.launchTime = 0;
+    s.launchSpin = 0;
+    s.launchVel = 0;
+    s.launchSpinVel = 0;
+    this.disruptClock = 0;
+    this.hopVelocity = 0;
+    this.prevForwardSpeed = 0;
+    this.prevHeading = heading;
+    this.hitCooldown = 0;
+    this.wallContact = false;
+  }
+
+  /**
+   * HEAD BOOST kart surge: a short, bounded speed increase. It sets a target speed cap
+   * rather than injecting raw velocity, so it can never run away.
+   */
+  triggerHeadBoost(durationSeconds: number, targetSpeed: number): void {
+    const s = this.state;
+    s.headBoostActive = true;
+    s.headBoostRemaining = durationSeconds;
+    s.headBoostTarget = targetSpeed;
+  }
+
+  /**
+   * Contact with a crossing creature: a soft bump that costs a fixed share of speed
+   * and kicks the suspension. The creature is unharmed; the kart is briefly slowed.
+   */
+  applyWildlifeBump(severity: number): void {
+    const s = this.state;
+    const keep = 1 - 0.38 * severity;
+    s.forwardSpeed *= keep;
+    s.vx *= keep;
+    s.vz *= keep;
+    s.suspensionVel += 1.6 * severity;
+    s.impactSpeed = Math.max(s.impactSpeed, 6 * severity);
+  }
+
+  /**
+   * Volt Surge: manual activation from the single power-up slot (or the rival's scripted cheat).
+   * Uses a moderate, capped speed and normal steering limits.
+   */
+  triggerVoltSurge(durationSeconds: number = POWERUP.volt_duration, speedCap: number = POWERUP.volt_surge_speed): void {
+    const s = this.state;
+    s.voltSurgeActive = true;
+    s.voltSurgeRemaining = durationSeconds;
+    s.voltSurgeDuration = durationSeconds;
+    s.voltSurgeSpeed = speedCap;
+  }
+
+  /**
+   * Pulse Mine hit (unshielded): costs speed once and briefly disturbs steering.
+   * Never lifts the kart off the ground and never locks it in place.
+   */
+  applyMineDisruption(seconds: number = POWERUP.mine_disrupt_seconds, speedKeep: number = POWERUP.mine_speed_keep): void {
+    const s = this.state;
+    s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
+    this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
+    s.mineDisruptRemaining = seconds;
+    s.mineDisruptDuration = seconds;
+    this.disruptClock = 0;
+    s.suspensionVel += 1.1;
+    // Exciting but brief blast launch: a low hop with a full barrel roll, never off the track.
+    // Air time of a ballistic hop with instantaneous upward velocity v0 and gravity g is 2*v0/g.
+    const g = 21, v0 = 7.2;
+    s.launchVel = v0;
+    s.launchTime = (2 * v0) / g;
+    s.launchSpinVel = (s.steer >= 0 ? 1 : -1) * ((Math.PI * 2) / s.launchTime); // exactly one full barrel roll
+    if (s.launchOffset < 0.01) s.launchOffset = 0.02;
+  }
+
+  /** Triggers a track boost pad surge. */
+  triggerBoostPad(): void {
+    const s = this.state;
+    s.padBoostActive = true;
+    s.padBoostRemaining = S.boost_pad_duration;
+    s.padBoostJustStarted = true;
+    if (s.forwardSpeed < S.boost_pad_speed) {
+      s.forwardSpeed = S.boost_pad_speed;
+    }
+  }
+
+  /**
+   * Advances the kart by dt seconds.
+   * @param allowDriving false during countdown / recovery: the kart coasts to a stop.
+   */
+  step(dt: number, input: DriveInput, surface: SurfaceInfo, allowDriving: boolean): void {
+    const s = this.state;
+    s.nitroJustStarted = false;
+    s.driftTierUp = false;
+    s.driftHopJustStarted = false;
+    s.padBoostJustStarted = false;
+    s.impactSpeed = 0;
+    s.onShoulder = surface.onShoulder;
+    s.braking = allowDriving && input.brake;
+
+    let steerTarget = allowDriving ? clamp(input.steer, -1, 1) : 0;
+    // Mine disruption: a gentle sideways wobble on steering input that eases out at the end.
+    if (s.mineDisruptRemaining > 0) {
+      this.disruptClock += dt;
+      const fade = Math.min(1, s.mineDisruptRemaining / 0.65);
+      steerTarget = clamp(steerTarget + Math.sin(this.disruptClock * 11.5) * POWERUP.mine_steer_interference * fade, -1, 1);
+    }
+    // Build up towards the held direction slowly; return to centre faster so corrections are easy.
+    const steerRate = Math.abs(steerTarget) >= Math.abs(s.steer) ? S.steering_response : S.steering_release_response;
+    s.steer += (steerTarget - s.steer) * (1 - Math.exp(-steerRate * dt));
+
+    const wasDriftHeld = s.driftHeld;
+    s.driftHeld = allowDriving && input.drift;
+
+    // Drift state with hysteresis so the slide does not flicker at the thresholds.
+    const wasDrifting = s.drifting;
+    const steerNeeded = wasDrifting ? S.drift_minimum_steer * 0.5 : S.drift_minimum_steer;
+    const speedNeeded = wasDrifting ? S.drift_minimum_speed * 0.8 : S.drift_minimum_speed;
+    const isDriftingNow =
+      s.driftHeld && Math.abs(s.steer) >= steerNeeded && s.forwardSpeed >= speedNeeded;
+
+    // Mini-hop when first initiating drift
+    if (!wasDrifting && isDriftingNow && s.forwardSpeed >= S.drift_minimum_speed) {
+      this.hopVelocity = S.drift_hop_impulse;
+      s.driftHopJustStarted = true;
+    }
+    s.drifting = isDriftingNow;
+
+    // Simulate vertical hop offset (gravity & spring return)
+    // Pulse Mine launch (vertical hop and barrel roll) runs independently of driving.
+    if (s.launchTime > 0) {
+      s.launchTime = Math.max(0, s.launchTime - dt);
+      s.launchOffset += s.launchVel * dt;
+      s.launchVel -= 21 * dt;
+      s.launchSpin += s.launchSpinVel * dt;
+      if (s.launchOffset <= 0 || s.launchTime === 0) {
+        s.launchOffset = 0;
+        s.launchSpin = 0;
+        s.launchVel = 0;
+        s.launchSpinVel = 0;
+        s.launchTime = 0;
+        s.suspensionVel += 1.5;
+      }
+    }
+
+    if (s.hopOffset > 0 || this.hopVelocity !== 0) {
+      s.hopOffset += this.hopVelocity * dt;
+      this.hopVelocity -= 22 * dt; // gravity
+      if (s.hopOffset <= 0) {
+        s.hopOffset = 0;
+        this.hopVelocity = 0;
+      }
+    }
+
+    // Nitro meter: charges while drifting, calculates tiers
+    const prevTier = s.driftTier;
+    if (s.drifting && !s.nitroActive && s.nitroCooldown <= 0) {
+      s.driftCharge = Math.min(1, s.driftCharge + S.drift_charge_rate * dt);
+      let newTier: 0 | 1 | 2 | 3 = 0;
+      if (s.driftCharge >= S.drift_tier_3_threshold) newTier = 3;
+      else if (s.driftCharge >= S.drift_tier_2_threshold) newTier = 2;
+      else if (s.driftCharge >= S.drift_tier_1_threshold) newTier = 1;
+
+      if (newTier > prevTier) {
+        s.driftTierUp = true;
+      }
+      s.driftTier = newTier;
+    } else if (!s.drifting && !s.nitroActive) {
+      s.driftTier = 0;
+    }
+
+    // Release drift to activate nitro boost based on tier reached
+    if (wasDriftHeld && !s.driftHeld && !s.nitroActive) {
+      if (s.driftCharge >= S.drift_boost_threshold && s.nitroCooldown <= 0) {
+        let tier: 1 | 2 | 3 = 1;
+        let duration: number = S.nitro_tier_1_duration;
+        if (s.driftCharge >= S.drift_tier_3_threshold) {
+          tier = 3;
+          duration = S.nitro_tier_3_duration;
+        } else if (s.driftCharge >= S.drift_tier_2_threshold) {
+          tier = 2;
+          duration = S.nitro_tier_2_duration;
+        } else {
+          tier = 1;
+          duration = S.nitro_tier_1_duration;
+        }
+
+        s.nitroActive = true;
+        s.activeNitroTier = tier;
+        s.nitroDuration = duration;
+        s.nitroRemaining = duration;
+        s.nitroJustStarted = true;
+      }
+      if (!s.nitroActive) {
+        s.driftCharge = 0;
+        s.driftTier = 0;
+      }
+    }
+
+    // Nitro duration countdown
+    if (s.nitroActive) {
+      s.nitroRemaining -= dt;
+      if (s.nitroRemaining <= 0) {
+        s.nitroActive = false;
+        s.nitroRemaining = 0;
+        s.nitroCooldown = S.nitro_cooldown;
+        s.driftCharge = 0;
+        s.driftTier = 0;
+      }
+    } else if (s.nitroCooldown > 0) {
+      s.nitroCooldown = Math.max(0, s.nitroCooldown - dt);
+    }
+
+    // Track boost pad duration countdown
+    if (s.padBoostActive) {
+      s.padBoostRemaining -= dt;
+      if (s.padBoostRemaining <= 0) {
+        s.padBoostActive = false;
+        s.padBoostRemaining = 0;
+      }
+    }
+
+    if (s.headBoostActive) {
+      s.headBoostRemaining -= dt;
+      if (s.headBoostRemaining <= 0) {
+        s.headBoostActive = false;
+        s.headBoostRemaining = 0;
+      }
+    }
+
+    if (s.voltSurgeRemaining > 0) {
+      s.voltSurgeRemaining = Math.max(0, s.voltSurgeRemaining - dt);
+      if (s.voltSurgeRemaining === 0) s.voltSurgeActive = false;
+    }
+    if (s.mineDisruptRemaining > 0) {
+      s.mineDisruptRemaining = Math.max(0, s.mineDisruptRemaining - dt);
+    }
+
+    // Yaw: steering authority scales with speed and reduces at very high speed.
+    const lowSpeed = clamp(Math.abs(s.forwardSpeed) / S.low_speed_steering_threshold, 0, 1);
+    const highSpeed = 1 - S.high_speed_steering_reduction * clamp(Math.abs(s.forwardSpeed) / S.maximum_speed, 0, 1);
+    const reverseSign = s.forwardSpeed < -0.5 ? -1 : 1;
+    let yawRate = -s.steer * S.steering_strength * lowSpeed * highSpeed * reverseSign;
+    if (s.drifting) yawRate *= S.drift_yaw_multiplier;
+    const yawCap = s.drifting ? S.max_drift_yaw_rate : S.max_yaw_rate;
+    yawRate = clamp(yawRate, -yawCap, yawCap);
+    s.heading += yawRate * dt;
+
+    // Nitro top speed multiplier based on tier
+    let nitroTopFraction = 0;
+    if (s.nitroActive) {
+      if (s.activeNitroTier === 3) nitroTopFraction = S.nitro_tier_3_strength;
+      else if (s.activeNitroTier === 2) nitroTopFraction = S.nitro_tier_2_strength;
+      else nitroTopFraction = S.nitro_tier_1_strength;
+    }
+    if (s.padBoostActive) {
+      nitroTopFraction = Math.max(nitroTopFraction, 0.42);
+    }
+    if (s.headBoostActive) {
+      nitroTopFraction = Math.max(nitroTopFraction, s.headBoostTarget / S.maximum_speed - 1);
+    }
+
+    const offRoadFactor = surface.onShoulder ? S.offroad_speed_multiplier : 1;
+    let topSpeed = S.maximum_speed * this.topSpeedMul * (1 + nitroTopFraction) * offRoadFactor;
+    if (s.voltSurgeActive) topSpeed = Math.max(topSpeed, s.voltSurgeSpeed);
+
+    // Automatic acceleration, or braking while BRAKE is held
+    if (allowDriving && input.brake) {
+      if (s.forwardSpeed > 0.5) {
+        s.forwardSpeed -= S.braking_strength * dt;
+      } else if (s.forwardSpeed > -S.reverse_speed) {
+        s.forwardSpeed -= S.acceleration * 0.6 * dt;
+      }
+    } else if (allowDriving) {
+      const boostMult = s.voltSurgeActive ? POWERUP.volt_surge_accel_multiplier : s.nitroActive || s.padBoostActive || s.headBoostActive ? S.nitro_acceleration_multiplier : 1;
+      const accel = S.acceleration * this.accelMul * boostMult;
+      if (s.forwardSpeed < topSpeed) {
+        s.forwardSpeed += accel * Math.max(0, 1 - s.forwardSpeed / topSpeed) * dt;
+      } else {
+        s.forwardSpeed -= (s.forwardSpeed - topSpeed) * (1 - Math.exp(-1.4 * dt));
+      }
+    }
+
+    // Drag: rolling resistance, plus extra drag on the grass shoulder
+    const drag = S.rolling_drag + (surface.onShoulder ? S.offroad_drag : 0);
+    s.forwardSpeed *= Math.exp(-drag * dt);
+
+    // Arcade lateral grip & drift powerslide:
+    // When driving normally, lateral slide quickly returns to zero (planted).
+    // When drifting, rear kicks outward proportional to steering and speed!
+    const targetLateral = s.drifting ? -s.steer * (s.forwardSpeed * 0.32) : 0;
+    const lateralResponse = s.drifting ? 4.8 : S.normal_grip;
+    s.lateralSpeed += (targetLateral - s.lateralSpeed) * (1 - Math.exp(-lateralResponse * dt));
+
+    const fx = Math.sin(s.heading);
+    const fz = Math.cos(s.heading);
+    const rx = -fz;
+    const rz = fx;
+
+    s.vx = s.forwardSpeed * fx + s.lateralSpeed * rx;
+    s.vz = s.forwardSpeed * fz + s.lateralSpeed * rz;
+
+    s.x += s.vx * dt;
+    s.z += s.vz * dt;
+
+    // Dynamic body pitch & roll calculation
+    const targetPitch =
+      allowDriving && input.brake
+        ? S.body_pitch_brake * Math.min(1, s.forwardSpeed / 20)
+        : allowDriving && s.forwardSpeed < topSpeed * 0.8
+          ? -S.body_pitch_accel * (s.nitroActive ? 1.8 : 1)
+          : 0;
+    s.bodyPitch += (targetPitch - s.bodyPitch) * (1 - Math.exp(-8 * dt));
+
+    // Suspension: a spring-damper reacts to kerbs, grass bumps and obstacles, while
+    // pitch and roll follow real acceleration instead of being arbitrary rotations.
+    const accel = dt > 0 ? (s.forwardSpeed - this.prevForwardSpeed) / dt : 0;
+    this.prevForwardSpeed = s.forwardSpeed;
+    let headingRate = (s.heading - this.prevHeading) / Math.max(dt, 1e-4);
+    if (headingRate > Math.PI) headingRate -= Math.PI * 2;
+    if (headingRate < -Math.PI) headingRate += Math.PI * 2;
+    this.prevHeading = s.heading;
+    const lateralAccel = headingRate * Math.max(0, s.forwardSpeed);
+
+    const pitchSpring = clamp(-accel * S.suspension_pitch_gain, -0.06, 0.06);
+    const rollSpring = clamp(-lateralAccel * S.suspension_roll_gain, -S.suspension_max_roll, S.suspension_max_roll);
+    s.suspensionPitch += (pitchSpring - s.suspensionPitch) * (1 - Math.exp(-7 * dt));
+    s.suspensionRoll += (rollSpring - s.suspensionRoll) * (1 - Math.exp(-7 * dt));
+
+    // Bumps: kerb edges and off-road rumble push the body up through the spring.
+    if (Math.abs(surface.lateral) > 8.4 && Math.abs(surface.lateral) < 10.2 && Math.abs(s.forwardSpeed) > 6) {
+      if (this.kerbCooldown <= 0) {
+        s.suspensionVel += S.kerb_bump_impulse;
+        this.kerbCooldown = 0.16;
+      }
+    }
+    if (surface.onShoulder && Math.abs(s.forwardSpeed) > 4 && Math.random() < S.offroad_bump_rate * dt) {
+      s.suspensionVel += S.kerb_bump_impulse * 0.55;
+    }
+    this.kerbCooldown = Math.max(0, this.kerbCooldown - dt);
+    this.hitCooldown = Math.max(0, this.hitCooldown - dt);
+
+    // Spring-damper integration (semi-implicit Euler)
+    const springAccel = -S.suspension_stiffness * s.suspensionY - 2 * Math.sqrt(S.suspension_stiffness) * S.suspension_damping * s.suspensionVel;
+    s.suspensionVel += springAccel * dt;
+    s.suspensionY = Math.min(0.18, Math.max(-0.1, s.suspensionY + s.suspensionVel * dt));
+    s.bumpIntensity = Math.min(1, Math.abs(s.suspensionVel));
+
+    const rollMagnitude = s.drifting ? S.body_roll_drift : S.body_roll_steer;
+    const targetRoll = s.steer * rollMagnitude * (0.4 + 0.6 * clamp(Math.abs(s.forwardSpeed) / S.maximum_speed, 0, 1));
+    s.bodyRoll += (targetRoll - s.bodyRoll) * (1 - Math.exp(-9 * dt));
+  }
+
+  /** Writes a world velocity back into the nose-frame speeds that step() integrates. */
+  private setVelocity(vx: number, vz: number): void {
+    const s = this.state;
+    s.vx = vx;
+    s.vz = vz;
+    const fx = Math.sin(s.heading), fz = Math.cos(s.heading);
+    s.forwardSpeed = vx * fx + vz * fz;
+    s.lateralSpeed = -vx * fz + vz * fx;
+  }
+
+  /** Turns the nose towards a world direction by at most 'amount' of the difference. */
+  private guideHeading(dx: number, dz: number, amount: number): void {
+    let d = Math.atan2(dx, dz) - this.state.heading;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    this.state.heading += d * amount;
+  }
+
+  /**
+   * Pushes the kart out of a solid obstacle (a circle on the ground) and glances it off
+   * to the nearer side, so a hit costs speed once and never traps the kart.
+   * Returns true on the frame a new hit starts.
+   */
+  resolveObstacle(ox: number, oz: number, radius: number): boolean {
+    const s = this.state;
+    const footprint = radius + S.collision_half_width * 0.9;
+    const dx = s.x - ox, dz = s.z - oz;
+    const dist = Math.hypot(dx, dz);
+    if (dist >= footprint) return false;
+    const nx = dist > 1e-4 ? dx / dist : -Math.sin(s.heading), nz = dist > 1e-4 ? dz / dist : -Math.cos(s.heading);
+    s.x += nx * (footprint - dist);
+    s.z += nz * (footprint - dist);
+    const vn = s.vx * nx + s.vz * nz;
+    if (vn >= 0) return false;
+    // Slide direction: the tangent closest to the direction of travel.
+    let tx = -nz, tz = nx;
+    const vt = s.vx * tx + s.vz * tz;
+    if (vt < 0) { tx = -tx; tz = -tz; }
+    const fresh = this.hitCooldown <= 0;
+    const speed = Math.hypot(s.vx, s.vz) * (fresh ? S.obstacle_speed_retention : 1);
+    if (fresh) {
+      s.impactSpeed = Math.max(s.impactSpeed, -vn);
+      this.hitCooldown = S.obstacle_hit_cooldown;
+    }
+    this.guideHeading(tx * 0.9 + nx * 0.35, tz * 0.9 + nz * 0.35, 0.3);
+    this.setVelocity((tx * 0.94 + nx * 0.2) * speed, (tz * 0.94 + nz * 0.2) * speed);
+    return fresh;
+  }
+
+  /**
+   * Called by the world after the track projection is known. Applies barrier
+   * collision against the footprint limit.
+   */
+  constrainToBarrier(lateral: number, rightX: number, rightZ: number, limit: number): void {
+    const s = this.state;
+    const touching = Math.abs(lateral) > limit;
+    if (!touching) {
+      this.wallContact = false;
+      return;
+    }
+    const side = lateral > 0 ? 1 : -1;
+    const overflow = Math.abs(lateral) - limit;
+    s.x -= rightX * side * overflow;
+    s.z -= rightZ * side * overflow;
+
+    const outward = (s.vx * rightX + s.vz * rightZ) * side;
+    if (outward > 0) {
+      const bounce = 1 + (this.wallContact ? 0 : S.wall_restitution);
+      const keep = this.wallContact ? 1 - S.wall_scrape_drag / 60 : 1 - Math.min(0.3, outward * S.wall_impact_loss);
+      if (!this.wallContact) s.impactSpeed = Math.max(s.impactSpeed, outward);
+      // The barrier guides the nose along the track, like a kart glancing off a tyre wall.
+      const along = s.vx * rightZ - s.vz * rightX >= 0 ? 1 : -1;
+      this.guideHeading(rightZ * along - rightX * side * 0.1, -rightX * along - rightZ * side * 0.1, S.wall_guide_rate / 60);
+      this.setVelocity((s.vx - rightX * side * outward * bounce) * keep, (s.vz - rightZ * side * outward * bounce) * keep);
+    }
+    this.wallContact = true;
+  }
+}

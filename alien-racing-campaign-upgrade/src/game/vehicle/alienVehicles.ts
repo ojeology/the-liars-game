@@ -1,0 +1,297 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { createKartModel, RaceResult } from './kartModel';
+import { createDriverRig, DriverRig, DriverPose } from '../characters/driverRig';
+import type { OpponentSpec, VehicleKind } from '../campaign/campaignData';
+import type { KartState } from './kartPhysics';
+
+/**
+ * Procedural alien racing vehicles. Every vehicle category has its own silhouette,
+ * wheel layout and riding position, so opponents are recognisable from a distance.
+ * Static parts are merged into a single vertex-coloured mesh per vehicle; wheels stay
+ * separate so they can spin and steer.
+ */
+export interface VehicleModel {
+  root: THREE.Group;
+  update(state: KartState, dt: number, time: number, result?: RaceResult): void;
+  dispose(): void;
+}
+
+/** Vertex-coloured geometry builder: merges many primitives into one draw call. */
+class Kit {
+  private readonly lit: THREE.BufferGeometry[] = [];
+  private readonly glow: THREE.BufferGeometry[] = [];
+  private readonly tmpColor = new THREE.Color();
+
+  add(geo: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, glow = false): this {
+    let g = geo.index ? geo.toNonIndexed() : geo.clone();
+    g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    const n = g.getAttribute('position').count;
+    const col = new Float32Array(n * 3);
+    this.tmpColor.setHex(color);
+    for (let i = 0; i < n; i++) { col[i * 3] = this.tmpColor.r; col[i * 3 + 1] = this.tmpColor.g; col[i * 3 + 2] = this.tmpColor.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    (glow ? this.glow : this.lit).push(g);
+    return this;
+  }
+
+  build(litMat: THREE.Material, glowMat: THREE.Material): THREE.Group {
+    const grp = new THREE.Group();
+    if (this.lit.length) grp.add(new THREE.Mesh(mergeGeometries(this.lit), litMat));
+    if (this.glow.length) grp.add(new THREE.Mesh(mergeGeometries(this.glow), glowMat));
+    return grp;
+  }
+}
+
+const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+const cyl = (rt: number, rb: number, h: number, seg = 10) => new THREE.CylinderGeometry(rt, rb, h, seg);
+const cone = (r: number, h: number, seg = 8) => new THREE.ConeGeometry(r, h, seg);
+
+interface WheelSpec { x: number; y: number; z: number; r: number; w: number; front: boolean }
+
+function makeWheel(r: number, w: number, color: number, hub: number): { group: THREE.Group; spin: THREE.Group } {
+  const group = new THREE.Group();
+  const spin = new THREE.Group();
+  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 14), new THREE.MeshLambertMaterial({ color: 0x14121c }));
+  tyre.rotation.z = Math.PI / 2;
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r * 0.55, w * 1.04, 10), new THREE.MeshLambertMaterial({ color }));
+  rim.rotation.z = Math.PI / 2;
+  const hubMesh = new THREE.Mesh(new THREE.BoxGeometry(w * 1.06, r * 0.95, r * 0.22), new THREE.MeshLambertMaterial({ color: hub }));
+  spin.add(tyre, rim, hubMesh);
+  group.add(spin);
+  return { group, spin };
+}
+
+/** Builds crest decoration relative to a driver's head (world-positioned in vehicle space). */
+function addCrest(body: THREE.Object3D, headPos: THREE.Vector3, spec: OpponentSpec, colorMat: THREE.Material, glowMat: THREE.Material): void {
+  if (!spec.crest || spec.crest === 'none') return;
+  const g = new THREE.Group();
+  g.position.copy(headPos);
+  const p = spec.palette;
+  if (spec.crest === 'horns') {
+    for (const s of [-1, 1]) {
+      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.32, 6), colorMat);
+      horn.position.set(s * 0.14, 0.22, 0);
+      horn.rotation.z = -s * 0.5;
+      g.add(horn);
+    }
+  } else if (spec.crest === 'antennae') {
+    for (const s of [-1, 1]) {
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.34, 5), colorMat);
+      stalk.position.set(s * 0.1, 0.3, 0);
+      stalk.rotation.z = -s * 0.25;
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), glowMat);
+      tip.position.set(s * 0.18, 0.48, 0);
+      g.add(stalk, tip);
+    }
+  } else if (spec.crest === 'spikes') {
+    for (let i = 0; i < 4; i++) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2, 5), i % 2 ? glowMat : colorMat);
+      spike.position.set(0, 0.26 - i * 0.02, -0.18 + i * 0.12);
+      spike.rotation.x = -0.35;
+      g.add(spike);
+    }
+  } else if (spec.crest === 'fin') {
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 4), glowMat);
+    fin.position.set(0, 0.32, -0.05);
+    fin.scale.z = 1.6;
+    g.add(fin);
+  }
+  void p;
+  body.add(g);
+}
+
+function driverPoseFromState(state: KartState, result: RaceResult): DriverPose {
+  return {
+    steer: state.steer, drifting: state.drifting, braking: state.braking ? 1 : 0,
+    boosting: state.voltSurgeActive ? 1 : 0, speedNorm: Math.min(1, Math.abs(state.forwardSpeed) / 46),
+    victory: result === 'win' ? 1 : 0, defeat: result === 'lose' ? 1 : 0, headBoost: 0,
+  };
+}
+
+function attachDriver(root: THREE.Group, body: THREE.Group, spec: OpponentSpec, seat: THREE.Vector3, wheel: THREE.Object3D, pedals: [THREE.Vector3, THREE.Vector3], leanX: number, steerMax: number) {
+  const driver: DriverRig = createDriverRig('alien', {
+    frame: body, kartRoot: root, wheel, seat, pedalAccel: pedals[0], pedalBrake: pedals[1],
+  }, spec.driverPalette);
+  driver.root.rotation.x = leanX;
+  root.updateMatrixWorld(true);
+  // Keep the crest at the head position measured in the vehicle body's local space.
+  driver.update(driverPoseFromState({ steer: 0, drifting: false, braking: false, voltSurgeActive: false, forwardSpeed: 0 } as never, 'none'), 1 / 60, 0);
+  root.updateMatrixWorld(true);
+  const headW = driver.bone('Head').getWorldPosition(new THREE.Vector3());
+  const headLocal = body.worldToLocal(headW.clone());
+  addCrest(body, headLocal, spec, new THREE.MeshLambertMaterial({ color: spec.palette.body }), new THREE.MeshBasicMaterial({ color: spec.palette.glow }));
+  return { driver, steerMax };
+}
+
+/**
+ * Builds an alien racing vehicle of the requested category for one opponent spec.
+ * The returned root is positioned by the caller (GameWorld) each frame.
+ */
+export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
+  const kind: VehicleKind = spec.vehicle;
+  // Existing kart model, recoloured, for standard karts and the Robot Champion's battle machine.
+  if (kind === 'kart' || kind === 'boss') {
+    const kart = createKartModel({
+      driver: 'alien', theme: 'rival', plateNumber: spec.vehicle === 'boss' ? '00' : '',
+      palette: { paint: spec.palette.body, paintDark: spec.palette.body2, nose: spec.palette.accent, pods: spec.palette.body2, stripe: spec.palette.glow, glow: spec.palette.glow, flame: spec.palette.glow },
+      driverPalette: spec.driverPalette,
+    });
+    kart.root.scale.setScalar(spec.scale);
+    return {
+      root: kart.root,
+      update(state, dt, time, result = 'none') { kart.update(state, dt, time, result); },
+      dispose() { kart.dispose(); },
+    };
+  }
+
+  const p = spec.palette;
+  const root = new THREE.Group();
+  root.name = `vehicle-${spec.id}`;
+  root.scale.setScalar(spec.scale);
+  const body = new THREE.Group();
+  root.add(body);
+  const litMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const glowMat = new THREE.MeshBasicMaterial({ vertexColors: true });
+
+  const spinner: Array<{ spin: THREE.Group; r: number; pivot?: THREE.Group }> = [];
+  const wheels: WheelSpec[] = [];
+  let steerGroup: THREE.Object3D;
+  let driver: DriverRig | null = null;
+  let steerMax = 0.35;
+  let seat = new THREE.Vector3(0, 0.95, -0.3);
+  let wheelObj = new THREE.Group();
+  let pedals: [THREE.Vector3, THREE.Vector3] = [new THREE.Vector3(-0.2, 0.3, 0.4), new THREE.Vector3(0.2, 0.3, 0.4)];
+  let leanX = 0;
+  let hoverBob = 0;
+
+  if (kind === 'speedster') {
+    const k = new Kit();
+    // Low, long arrow body with twin tail fins.
+    k.add(box(1.25, 0.34, 3.3), p.body, 0, 0.46, 0).add(cone(0.62, 1.5, 4), p.accent, 0, 0.46, 2.2, Math.PI / 2, 0, 0).add(box(0.9, 0.18, 1.5), p.body2, 0, 0.68, 0.2)
+      .add(box(0.12, 0.52, 0.9), p.accent, -0.52, 0.78, -1.45, -0.25, 0, 0).add(box(0.12, 0.52, 0.9), p.accent, 0.52, 0.78, -1.45, -0.25, 0, 0)
+      .add(box(1.5, 0.08, 0.38), p.glow, 0, 0.98, -1.5, 0, 0, 0, true).add(cyl(0.12, 0.16, 0.32), p.body2, -0.3, 0.62, -1.72, Math.PI / 2, 0, 0).add(cyl(0.12, 0.16, 0.32), p.body2, 0.3, 0.62, -1.72, Math.PI / 2, 0, 0);
+    body.add(k.build(litMat, glowMat));
+    wheels.push({ x: -0.78, y: 0.36, z: 1.25, r: 0.36, w: 0.24, front: true }, { x: 0.78, y: 0.36, z: 1.25, r: 0.36, w: 0.24, front: true }, { x: -0.78, y: 0.42, z: -1.2, r: 0.42, w: 0.3, front: false }, { x: 0.78, y: 0.42, z: -1.2, r: 0.42, w: 0.3, front: false });
+    seat.set(0, 0.78, -0.62); wheelObj.position.set(0, 0.95, 0.05); wheelObj.rotation.x = -0.5; pedals = [new THREE.Vector3(-0.17, 0.55, 0.45), new THREE.Vector3(0.17, 0.55, 0.45)]; leanX = 0.16; steerMax = 0.3;
+  } else if (kind === 'monster') {
+    const k = new Kit();
+    k.add(box(1.95, 0.62, 2.9), p.body, 0, 1.25, 0).add(box(1.55, 0.72, 1.2), p.body2, 0, 1.78, 0.55).add(box(1.5, 0.2, 1.9), p.body2, 0, 1.02, 1.0, 0.12, 0, 0)
+      .add(box(2.1, 0.32, 0.35), p.accent, 0, 1.0, 1.95).add(box(0.14, 0.8, 0.14), p.accent, -0.72, 1.85, -0.1).add(box(0.14, 0.8, 0.14), p.accent, 0.72, 1.85, -0.1)
+      .add(box(1.65, 0.14, 0.14), p.accent, 0, 2.25, -0.1).add(cyl(0.15, 0.18, 0.8), p.body2, -0.55, 1.95, -1.35, 0.25, 0, 0).add(cyl(0.15, 0.18, 0.8), p.body2, 0.55, 1.95, -1.35, 0.25, 0, 0)
+      .add(box(1.7, 0.1, 0.14), p.glow, 0, 1.42, -1.48, 0, 0, 0, true).add(box(0.5, 0.1, 0.08), p.glow, -0.55, 1.15, 2.05, 0, 0, 0, true).add(box(0.5, 0.1, 0.08), p.glow, 0.55, 1.15, 2.05, 0, 0, 0, true);
+    body.add(k.build(litMat, glowMat));
+    wheels.push({ x: -1.28, y: 1.0, z: 1.2, r: 1.0, w: 0.82, front: true }, { x: 1.28, y: 1.0, z: 1.2, r: 1.0, w: 0.82, front: true }, { x: -1.28, y: 1.0, z: -1.2, r: 1.0, w: 0.82, front: false }, { x: 1.28, y: 1.0, z: -1.2, r: 1.0, w: 0.82, front: false });
+    seat.set(0, 2.02, 0.55); wheelObj.position.set(0, 2.55, 1.12); wheelObj.rotation.x = 0.4; pedals = [new THREE.Vector3(-0.22, 1.8, 1.05), new THREE.Vector3(0.22, 1.8, 1.05)]; leanX = 0; steerMax = 0.28; wheelObj.scale.setScalar(1.3);
+  } else if (kind === 'bike') {
+    const k = new Kit();
+    k.add(box(0.36, 0.34, 1.8), p.body, 0, 0.9, -0.05).add(box(0.3, 0.42, 0.5), p.body2, 0, 1.05, 0.45, -0.35, 0, 0).add(box(0.46, 0.3, 0.62), p.accent, 0, 1.0, -0.78, 0.15, 0, 0)
+      .add(cyl(0.06, 0.07, 0.72), p.body2, 0, 0.62, 0.95, 0.55, 0, 0).add(cyl(0.05, 0.06, 0.6), p.accent, 0, 1.32, 0.62, 0, 0, Math.PI / 2)
+      .add(box(0.12, 0.1, 0.56), p.body2, 0, 1.96, 0.5, 0, 0, Math.PI / 2).add(box(0.2, 0.16, 0.3), p.glow, 0, 1.05, -1.05, 0, 0, 0, true).add(cone(0.14, 0.5, 6), p.glow, 0, 1.2, -1.28, -Math.PI / 2, 0, 0, true);
+    body.add(k.build(litMat, glowMat));
+    wheels.push({ x: 0, y: 0.56, z: 1.12, r: 0.56, w: 0.28, front: true }, { x: 0, y: 0.62, z: -0.98, r: 0.62, w: 0.36, front: false });
+    seat.set(0, 1.02, -0.42); wheelObj.position.set(0, 1.82, 0.1); wheelObj.rotation.x = 0.7; pedals = [new THREE.Vector3(-0.3, 0.68, -0.15), new THREE.Vector3(0.3, 0.68, -0.15)]; leanX = 0.22; steerMax = 0.35; wheelObj.scale.setScalar(1.25);
+    // Lower the handlebar mount to the frame bar (driver hands reach it through IK).
+    wheelObj.position.set(0, 1.3, 0.62); wheelObj.rotation.x = 0.2;
+  } else if (kind === 'truck') {
+    const k = new Kit();
+    k.add(box(1.95, 1.15, 1.35), p.body, 0, 1.45, 1.05).add(box(1.85, 0.75, 0.1), p.body2, 0, 1.95, 1.72, 0.12, 0, 0).add(box(2.0, 1.55, 2.25), p.body2, 0, 1.72, -0.72)
+      .add(box(2.04, 0.16, 0.16), p.glow, 0, 2.45, -0.72, 0, 0, 0, true).add(box(0.12, 1.1, 0.12), p.accent, -0.98, 2.4, 1.95, 0.1, 0, 0).add(box(0.12, 1.1, 0.12), p.accent, 0.98, 2.4, 1.95, 0.1, 0, 0)
+      .add(cyl(0.13, 0.15, 1.1), p.accent, -0.8, 2.85, 0.35, 0.1, 0, 0).add(cyl(0.13, 0.15, 1.1), p.accent, -0.8, 2.85, 0.35, 0.1, 0, 0).add(cyl(0.13, 0.15, 1.0), p.accent, -0.78, 2.95, 0.95, 0.05, 0, 0)
+      .add(box(1.5, 0.1, 0.1), p.glow, 0, 1.15, 3.0, 0, 0, 0, true).add(box(2.05, 0.16, 0.2), p.body2, 0, 1.1, 2.85).add(box(0.14, 0.55, 0.14), p.accent, -0.9, 2.4, -1.78).add(box(0.14, 0.55, 0.14), p.accent, 0.9, 2.4, -1.78);
+    body.add(k.build(litMat, glowMat));
+    wheels.push({ x: -1.08, y: 0.62, z: 1.75, r: 0.62, w: 0.44, front: true }, { x: 1.08, y: 0.62, z: 1.75, r: 0.62, w: 0.44, front: true }, { x: -1.08, y: 0.62, z: -0.3, r: 0.62, w: 0.44, front: false }, { x: 1.08, y: 0.62, z: -0.3, r: 0.62, w: 0.44, front: false }, { x: -1.08, y: 0.62, z: -1.45, r: 0.62, w: 0.44, front: false }, { x: 1.08, y: 0.62, z: -1.45, r: 0.62, w: 0.44, front: false });
+    seat.set(0, 2.02, 1.0); wheelObj.position.set(0, 2.42, 1.6); wheelObj.rotation.x = 0.35; pedals = [new THREE.Vector3(-0.24, 1.52, 1.85), new THREE.Vector3(0.24, 1.52, 1.85)]; leanX = 0; steerMax = 0.3; wheelObj.scale.setScalar(1.25);
+  } else if (kind === 'hover') {
+    const k = new Kit();
+    // Lifted, rounded hover pod with glowing lift rings and outrigger pods.
+    const hull = new THREE.SphereGeometry(0.82, 14, 10); hull.scale(0.95, 0.52, 1.55);
+    k.add(hull, p.body, 0, 0.95, 0).add(box(0.95, 0.34, 1.3), p.body2, 0, 1.06, -0.45, 0.12, 0, 0).add(cone(0.6, 1.15, 8), p.accent, 0, 0.95, 1.48, Math.PI / 2, 0, 0)
+      .add(new THREE.TorusGeometry(0.62, 0.08, 6, 22), p.glow, 0, 0.58, -0.62, Math.PI / 2, 0, 0, true).add(new THREE.TorusGeometry(0.72, 0.09, 6, 22), p.glow, 0, 0.58, 0.62, Math.PI / 2, 0, 0, true)
+      .add(box(0.36, 0.18, 1.5), p.body2, -0.98, 0.9, -0.1).add(box(0.36, 0.18, 1.5), p.body2, 0.98, 0.9, -0.1).add(cyl(0.13, 0.09, 0.35, 10), p.glow, -0.98, 0.65, -0.1, 0, 0, 0, true).add(cyl(0.13, 0.09, 0.35, 10), p.glow, 0.98, 0.65, -0.1, 0, 0, 0, true)
+      .add(box(1.15, 0.07, 0.5), p.accent, 0, 1.06, -1.36, 0.2, 0, 0);
+    const hullGroup = k.build(litMat, glowMat);
+    body.add(hullGroup);
+    hoverBob = 1;
+    seat.set(0, 1.12, -0.35); wheelObj.position.set(0, 1.4, 0.55); wheelObj.rotation.x = 0.35; pedals = [new THREE.Vector3(-0.22, 0.85, 0.45), new THREE.Vector3(0.22, 0.85, 0.45)]; leanX = 0.08; steerMax = 0.4; wheelObj.scale.setScalar(1.15);
+    // Lift glow under the hull.
+    (body as THREE.Group & { __hoverBaseY?: number }).__hoverBaseY = 0.1;
+    body.position.y = 0.1;
+  } else {
+    // trike: one front wheel, two wide rear wheels, low wedge with a single seat.
+    const k = new Kit();
+    k.add(box(1.25, 0.32, 2.2), p.body, 0, 0.62, -0.1).add(cone(0.55, 1.3, 5), p.accent, 0, 0.62, 1.55, Math.PI / 2, 0, 0).add(box(0.9, 0.3, 0.9), p.body2, 0, 0.86, -0.25)
+      .add(box(0.14, 0.56, 0.14), p.accent, -0.6, 1.1, -0.95).add(box(0.14, 0.56, 0.14), p.accent, 0.6, 1.1, -0.95).add(box(1.4, 0.1, 0.34), p.accent, 0, 1.4, -1.05)
+      .add(box(0.12, 0.14, 0.7), p.glow, -0.66, 0.82, -0.5, 0, 0, 0, true).add(box(0.12, 0.14, 0.7), p.glow, 0.66, 0.82, -0.5, 0, 0, 0, true);
+    body.add(k.build(litMat, glowMat));
+    wheels.push({ x: 0, y: 0.5, z: 1.35, r: 0.5, w: 0.3, front: true }, { x: -0.92, y: 0.58, z: -0.95, r: 0.58, w: 0.5, front: false }, { x: 0.92, y: 0.58, z: -0.95, r: 0.58, w: 0.5, front: false });
+    seat.set(0, 1.0, -0.35); wheelObj.position.set(0, 1.3, 0.62); wheelObj.rotation.x = 0.35; pedals = [new THREE.Vector3(-0.2, 0.72, 0.62), new THREE.Vector3(0.2, 0.72, 0.62)]; leanX = 0.1; steerMax = 0.35; wheelObj.scale.setScalar(1.2);
+  }
+
+  // Steering wheel / handlebar visual.
+  wheelObj.add(new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 16), new THREE.MeshLambertMaterial({ color: 0x16131f })));
+  wheelObj.add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.035, 0.035), new THREE.MeshLambertMaterial({ color: 0x16131f })));
+  body.add(wheelObj);
+  steerGroup = wheelObj;
+
+  // Wheels.
+  for (const w of wheels) {
+    const pivot = new THREE.Group();
+    pivot.position.set(w.x, w.y, w.z);
+    root.add(pivot);
+    const { group, spin } = makeWheel(w.r, w.w, p.body2, p.accent);
+    pivot.add(group);
+    spinner.push({ spin, r: w.r, pivot: w.front ? pivot : undefined });
+  }
+
+  // Driver + crest.
+  const dr = attachDriver(root, body, spec, seat, steerGroup, pedals, leanX, steerMax);
+  driver = dr.driver;
+
+  // Exhaust / thruster glow (additive cone that flickers with speed).
+  const exhaustMat = new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false });
+  const exhaustGeo = kind === 'bike' ? new THREE.ConeGeometry(0.12, 0.5, 6) : new THREE.ConeGeometry(0.2, 0.9, 6);
+  exhaustGeo.rotateX(-Math.PI / 2);
+  const exhaust = new THREE.Mesh(exhaustGeo, exhaustMat);
+  exhaust.position.set(kind === 'truck' ? 0.0 : 0, seat.y * 0.52 + 0.1, kind === 'monster' ? -1.85 : -1.62);
+  body.add(exhaust);
+  const exhausts = [exhaust];
+
+  const tmpRoot = root;
+  return {
+    root,
+    update(state, dt, time, result = 'none') {
+      const speedNorm = Math.min(1, Math.abs(state.forwardSpeed) / 46);
+      for (const w of spinner) {
+        w.spin.rotation.x += (state.forwardSpeed * dt) / w.r;
+        if (w.pivot) w.pivot.rotation.y = -state.steer * steerMax;
+      }
+      if (kind !== 'bike') wheelObj.rotation.z = -state.steer * 0.9;
+      else wheelObj.rotation.y = -state.steer * 0.55;
+      // Body lean + hover/idle bob.
+      body.rotation.z = state.steer * 0.05 + state.bodyRoll * 0.45;
+      body.rotation.x = state.suspensionPitch * 0.4;
+      if (hoverBob) body.position.y = 0.1 + Math.sin(time * 2.3 + spec.stats.topSpeed) * 0.07;
+      for (const ex of exhausts) {
+        ex.visible = speedNorm > 0.05;
+        ex.scale.setScalar(0.5 + speedNorm * 0.9 + Math.sin(time * 22) * 0.08);
+        (ex.material as THREE.MeshBasicMaterial).opacity = 0.15 + speedNorm * 0.35;
+      }
+      driver?.update(driverPoseFromState(state, result), dt, time);
+      tmpRoot.updateMatrixWorld(true);
+    },
+    dispose() {
+      driver?.dispose();
+      root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach((mat) => mat.dispose());
+      });
+      root.removeFromParent();
+    },
+  };
+}
+
+export { driverPoseFromState };
+export type { DriverRig };

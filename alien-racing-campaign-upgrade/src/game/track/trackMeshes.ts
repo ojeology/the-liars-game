@@ -1,0 +1,378 @@
+import * as THREE from 'three';
+import { TrackData } from './trackData';
+import { PALETTE, colorOf } from '../render/palette';
+import { makeCheckerTexture, makeBoostPadTexture, makeCanvasTexture } from '../render/textures';
+import { BOOST_PAD_SAMPLES, CHEVRON_CORNER_SAMPLES } from '../config/raceSettings';
+
+type Vec3 = [number, number, number];
+type PointFn = (i: number) => Vec3;
+type ColorFn = (i: number) => THREE.Color;
+
+/** Ground height used as the bottom of barrier walls. */
+export const GROUND_Y = -0.6;
+
+export interface BoostPadInfo {
+  index: number;
+  position: THREE.Vector3;
+  radius: number;
+}
+
+export interface TrackVisuals {
+  group: THREE.Group;
+  boostPads: BoostPadInfo[];
+  update(time: number): void;
+}
+
+/**
+ * Builds a strip of quads between two lines that run along the centreline.
+ * Each sample i contributes vertices 2i (line A) and 2i+1 (line B).
+ */
+function buildStrip(
+  track: TrackData,
+  lineA: PointFn,
+  lineB: PointFn,
+  colorAt: ColorFn,
+  include: (i: number) => boolean = () => true,
+): THREE.BufferGeometry {
+  const n = track.count;
+  const positions = new Float32Array(n * 2 * 3);
+  const colors = new Float32Array(n * 2 * 3);
+
+  for (let i = 0; i < n; i++) {
+    const a = lineA(i);
+    const b = lineB(i);
+    const c = colorAt(i);
+    const va = i * 6;
+    const vb = va + 3;
+    positions[va] = a[0];
+    positions[va + 1] = a[1];
+    positions[va + 2] = a[2];
+    positions[vb] = b[0];
+    positions[vb + 1] = b[1];
+    positions[vb + 2] = b[2];
+    colors[va] = colors[vb] = c.r;
+    colors[va + 1] = colors[vb + 1] = c.g;
+    colors[va + 2] = colors[vb + 2] = c.b;
+  }
+
+  const indices: number[] = [];
+  for (let i = 0; i < n; i++) {
+    if (!include(i)) continue;
+    const j = (i + 1) % n;
+    const a = 2 * i;
+    const b = 2 * i + 1;
+    const c = 2 * j;
+    const d = 2 * j + 1;
+    indices.push(a, c, b, c, d, b);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Ribbon lying on the track surface between two lateral offsets. */
+function surfaceBand(
+  track: TrackData,
+  fromOffset: number,
+  toOffset: number,
+  lift: number,
+  colorAt: ColorFn,
+  include?: (i: number) => boolean,
+): THREE.BufferGeometry {
+  const at = (off: number): PointFn => (i) => {
+    const p = track.points[i];
+    return [
+      p.x + track.rightX[i] * off,
+      p.y + lift,
+      p.z + track.rightZ[i] * off,
+    ];
+  };
+  return buildStrip(track, at(fromOffset), at(toOffset), colorAt, include);
+}
+
+/**
+ * Sweeps a cross-section along the circuit with proper texture coordinates. Each profile
+ * point is [lateral offset, height above the road (null = ground level), texture V].
+ * 'metres' is the track length covered by one texture repeat.
+ */
+function profileStrip(track: TrackData, profile: Array<[number, number | null, number]>, metres: number, mirror = false): THREE.BufferGeometry {
+  const n = track.count, k = profile.length, repeats = Math.round(track.length / metres);
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  // Adjacent segments do not share vertices, so every fold in the profile stays crisp.
+  for (let s = 0; s < k - 1; s++) {
+    const base = pos.length / 3;
+    for (let i = 0; i <= n; i++) {
+      const j = i % n, p = track.points[j];
+      for (const [off, y, v] of [profile[s], profile[s + 1]]) {
+        pos.push(p.x + track.rightX[j] * off, y === null ? GROUND_Y : p.y + y, p.z + track.rightZ[j] * off);
+        uv.push((mirror ? -1 : 1) * (i / n) * repeats, v);
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      const a = base + i * 2;
+      idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  // Light surfaces from above regardless of winding (they are drawn double-sided).
+  return g;
+}
+
+function repeating(t: THREE.CanvasTexture): THREE.CanvasTexture {
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
+let grain = 1;
+const rand = () => (grain = (grain * 16807) % 2147483647) / 2147483647;
+
+function asphaltTexture(): THREE.CanvasTexture {
+  return repeating(makeCanvasTexture(512, 512, (c, w, h) => {
+    c.fillStyle = '#403a5c';
+    c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 16000; i++) { const v = rand(); c.fillStyle = v < 0.5 ? `rgba(20,16,36,${0.12 + v * 0.3})` : `rgba(170,160,205,${(v - 0.5) * 0.4})`; c.fillRect(rand() * w, rand() * h, 1.7, 1.7); }
+    // Rubbered-in wheel lines (the texture's V axis runs across the road)
+    for (const y of [0.3, 0.4, 0.6, 0.7]) { const g = c.createLinearGradient(0, h * (y - 0.05), 0, h * (y + 0.05)); g.addColorStop(0, 'rgba(18,14,32,0)'); g.addColorStop(0.5, 'rgba(18,14,32,0.42)'); g.addColorStop(1, 'rgba(18,14,32,0)'); c.fillStyle = g; c.fillRect(0, h * (y - 0.05), w, h * 0.1); }
+    c.strokeStyle = 'rgba(16,12,28,0.6)'; c.lineWidth = 2;
+    c.strokeRect(-4, h * 0.12, w * 0.55, h * 0.2);
+    c.beginPath(); c.moveTo(w * 0.8, 0); c.lineTo(w * 0.8, h); c.stroke();
+  }));
+}
+
+function vergeTexture(): THREE.CanvasTexture {
+  return repeating(makeCanvasTexture(256, 256, (c, w, h) => {
+    c.fillStyle = '#36b878'; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(22,120,78,0.5)'; c.fillRect(0, 0, w / 2, h);
+    for (let i = 0; i < 2600; i++) { const x = rand() * w, y = rand() * h; c.strokeStyle = ['rgba(120,240,170,0.5)', 'rgba(18,100,66,0.5)', 'rgba(70,205,140,0.5)'][i % 3]; c.lineWidth = 1.4; c.beginPath(); c.moveTo(x, y); c.lineTo(x + (rand() - 0.5) * 5, y - 3 - rand() * 6); c.stroke(); }
+  }));
+}
+
+function kerbTexture(): THREE.CanvasTexture {
+  return repeating(makeCanvasTexture(128, 64, (c, w, h) => {
+    c.fillStyle = '#f7f1fb'; c.fillRect(0, 0, w, h);
+    c.fillStyle = '#e8297f'; c.fillRect(0, 0, w / 2, h);
+    for (let i = 0; i < 260; i++) { c.fillStyle = 'rgba(40,20,60,0.12)'; c.fillRect(rand() * w, rand() * h, 3, 2); }
+    c.fillStyle = 'rgba(30,14,50,0.35)'; c.fillRect(0, 0, 2, h); c.fillRect(w / 2 - 1, 0, 2, h);
+  }));
+}
+
+/** 12 units of barrier: four panels with seams, bolts, chevrons and scuffed concrete below. */
+function barrierTexture(): THREE.CanvasTexture {
+  return repeating(makeCanvasTexture(1024, 128, (c, w, h) => {
+    const Y = (v: number) => h * (1 - v);
+    c.fillStyle = '#8d90a6'; c.fillRect(0, Y(0.24), w, h * 0.24);
+    for (let i = 0; i < 900; i++) { c.fillStyle = i % 2 ? 'rgba(40,40,60,0.16)' : 'rgba(255,255,255,0.12)'; c.fillRect(rand() * w, Y(0.24) + rand() * h * 0.24, 4, 2); }
+    const top = Y(0.86), ph = Y(0.24) - top;
+    const fills = ['#f3eefb', '#23306b', '#f3eefb', '#c81f6c'];
+    fills.forEach((f, i) => {
+      const x = (i * w) / 4, pw = w / 4;
+      c.fillStyle = f; c.fillRect(x, top, pw, ph);
+      c.save(); c.beginPath(); c.rect(x + 8, top + 8, pw - 16, ph - 16); c.clip();
+      if (i === 0) { c.fillStyle = '#2b1a55'; c.font = 'italic 900 38px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('ALIEN RACING', x + pw / 2, top + ph / 2 + 2, pw - 30); }
+      if (i === 2) { c.fillStyle = '#e8297f'; c.font = 'italic 900 38px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('NEBULA', x + pw / 2, top + ph / 2 + 2, pw - 30); }
+      if (i % 2) { c.fillStyle = i === 1 ? '#2de2e6' : '#ffd23f'; for (let k = -1; k < 7; k++) { const a = x + k * 44; c.beginPath(); c.moveTo(a, top); c.lineTo(a + 18, top); c.lineTo(a + 40, top + ph / 2); c.lineTo(a + 18, top + ph); c.lineTo(a, top + ph); c.lineTo(a + 22, top + ph / 2); c.fill(); } }
+      c.restore();
+      c.fillStyle = 'rgba(20,14,40,0.75)'; c.fillRect(x, top, 3, ph); c.fillRect(x, top + ph - 3, pw, 3);
+      c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(x + 3, top, pw - 3, 3);
+      for (const [bx, by] of [[12, 12], [pw - 12, 12], [12, ph - 12], [pw - 12, ph - 12]]) { c.fillStyle = '#4c5070'; c.beginPath(); c.arc(x + bx, top + by, 4.5, 0, 6.3); c.fill(); c.fillStyle = '#d8dcec'; c.beginPath(); c.arc(x + bx - 1, top + by - 1, 2.4, 0, 6.3); c.fill(); }
+    });
+    const g = c.createLinearGradient(0, 0, 0, top); g.addColorStop(0, '#9aa0bd'); g.addColorStop(0.5, '#eef1fb'); g.addColorStop(1, '#7d83a3');
+    c.fillStyle = g; c.fillRect(0, 0, w, top);
+  }));
+}
+
+function frameAt(track: TrackData, i: number): { right: THREE.Vector3; up: THREE.Vector3; forward: THREE.Vector3; centre: THREE.Vector3 } {
+  const right = new THREE.Vector3(track.rightX[i], 0, track.rightZ[i]);
+  const forward = new THREE.Vector3(track.tangentX[i], 0, track.tangentZ[i]);
+  const up = new THREE.Vector3(0, 1, 0);
+  const centre = track.points[i].clone();
+  return { right, up, forward, centre };
+}
+
+export function buildTrackVisuals(track: TrackData): TrackVisuals {
+  const group = new THREE.Group();
+  group.name = 'track';
+
+  const road = track.roadHalfWidth;
+  const shoulder = track.shoulderHalfWidth;
+
+  // Asphalt: fine grain, patched seams and darker wheel lines
+  group.add(new THREE.Mesh(profileStrip(track, [[-road, 0.02, 0], [road, 0.02, 1]], 18), new THREE.MeshLambertMaterial({ map: asphaltTexture(), side: THREE.DoubleSide })));
+
+  // Grass verges that fall away to the plain
+  const verge = new THREE.MeshLambertMaterial({ map: vergeTexture(), side: THREE.DoubleSide });
+  for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.015, 0], [s * (shoulder + 0.8), 0.01, 1]], 10), verge));
+  const bank = new THREE.MeshLambertMaterial({ color: PALETTE.grassDark, side: THREE.DoubleSide });
+  for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * (track.wallHalfWidth + 0.9), 0.0, 0], [s * (track.wallHalfWidth + 5), null, 1]], 10), bank));
+
+  // Raised kerbs with crisp painted blocks
+  const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTexture(), side: THREE.DoubleSide });
+  for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.03, 0], [s * (road + 0.5), 0.11, 0.4], [s * (road + 1.3), 0.03, 1]], 4), kerbMat));
+
+  // Glowing cyan edge lines inside the road and dashed centre line
+  const cyan = colorOf(PALETTE.cyan);
+  const edgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  group.add(new THREE.Mesh(surfaceBand(track, road - 0.6, road - 0.2, 0.04, () => cyan), edgeMat));
+  group.add(new THREE.Mesh(surfaceBand(track, -road + 0.2, -road + 0.6, 0.04, () => cyan), edgeMat));
+
+  const dashColor = colorOf(PALETTE.sun);
+  group.add(
+    new THREE.Mesh(
+      surfaceBand(track, -0.25, 0.25, 0.045, () => dashColor, (i) => i % 14 < 7),
+      edgeMat,
+    ),
+  );
+
+  // Safety barriers: a sloped concrete base, bolted sponsor panels and a rounded steel cap
+  const wall = track.wallHalfWidth, wh = track.wallHeight;
+  const wallMat = new THREE.MeshLambertMaterial({ map: barrierTexture(), side: THREE.DoubleSide });
+  for (const s of [-1, 1]) {
+    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall - 0.1), 0, 0], [s * (wall + 0.18), 0.34, 0.24], [s * (wall + 0.26), wh * 0.88, 0.86], [s * (wall + 0.36), wh, 0.94], [s * (wall + 0.66), wh, 1]], 12, s > 0), wallMat));
+    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall + 0.66), wh, 0], [s * (wall + 0.9), 0, 1]], 12), new THREE.MeshLambertMaterial({ color: 0x5b5f7d, side: THREE.DoubleSide })));
+  }
+
+  // Start / finish chequered line
+  group.add(buildFinishLine(track));
+
+  // Start gate arch
+  group.add(buildGantry(track, 0, 'START  FINISH', 0xb6ff3b, true));
+
+  // Neon checkpoint arches
+  track.checkpointIndices.forEach((cp, k) => group.add(buildGantry(track, cp, `CHECKPOINT ${k + 1}`, 0x2de2e6, false)));
+
+  // Speed Boost Pads
+  const boostPadTex = makeBoostPadTexture();
+  const boostPadMat = new THREE.MeshBasicMaterial({ map: boostPadTex, side: THREE.DoubleSide });
+  const boostPads: BoostPadInfo[] = [];
+
+  for (const sample of BOOST_PAD_SAMPLES) {
+    const f = frameAt(track, sample);
+    const padGeo = new THREE.PlaneGeometry(track.roadHalfWidth * 1.6, 6);
+    padGeo.rotateX(-Math.PI / 2);
+    const padMesh = new THREE.Mesh(padGeo, boostPadMat);
+    const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.forward.clone().negate());
+    padMesh.quaternion.setFromRotationMatrix(basis);
+    padMesh.position.copy(f.centre).add(new THREE.Vector3(0, 0.065, 0));
+    group.add(padMesh);
+
+    boostPads.push({
+      index: sample,
+      position: f.centre.clone(),
+      radius: 4.2,
+    });
+  }
+
+  // Corner boards: lit arrows on posts, pointing the way round each sharp bend
+  const boardMat = new THREE.MeshBasicMaterial({ map: cornerBoardTexture() });
+  const backMat = new THREE.MeshLambertMaterial({ color: 0x2a2148 });
+  const boardGeo = new THREE.BoxGeometry(5.2, 2.0, 0.16);
+  const postGeo = new THREE.BoxGeometry(0.18, 3.4, 0.18);
+  for (const corner of CHEVRON_CORNER_SAMPLES) {
+    let turn = track.headings[(corner.sample + 14) % track.count] - track.headings[(corner.sample - 14 + track.count) % track.count];
+    while (turn > Math.PI) turn -= Math.PI * 2;
+    while (turn < -Math.PI) turn += Math.PI * 2;
+    // Boards stand on the outside of the bend, facing the oncoming driver.
+    const toRight = turn < 0, outside = toRight ? -1 : 1;
+    for (let c = 0; c < corner.count; c++) {
+      const i = (corner.sample + (c - (corner.count - 1) / 2) * 11 + track.count) | 0;
+      const f = frameAt(track, i % track.count);
+      const board = new THREE.Group();
+      const face = new THREE.Mesh(boardGeo, [backMat, backMat, backMat, backMat, boardMat, backMat]);
+      face.position.y = 3.3;
+      if (!toRight) face.rotation.z = Math.PI;
+      board.add(face);
+      for (const s of [-1.9, 1.9]) { const post = new THREE.Mesh(postGeo, backMat); post.position.set(s, 1.7, -0.14); board.add(post); }
+      board.position.copy(f.centre).addScaledVector(f.right, outside * (track.wallHalfWidth + 2.4));
+      board.position.y = f.centre.y - 0.4;
+      board.rotation.y = track.headings[i % track.count] + Math.PI + outside * -0.35;
+      group.add(board);
+    }
+  }
+
+  return {
+    group,
+    boostPads,
+    update(time: number) {
+      // The corner boards blink softly, like race-control panels.
+      boardMat.color.setScalar(0.86 + Math.sin(time * 5) * 0.14);
+    },
+  };
+}
+
+function buildFinishLine(track: TrackData): THREE.Mesh {
+  const geo = new THREE.PlaneGeometry(track.roadHalfWidth * 2, 4);
+  geo.rotateX(-Math.PI / 2);
+  const tex = makeCheckerTexture();
+  const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geo, mat);
+  const f = frameAt(track, 0);
+  const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.forward.clone().negate());
+  mesh.quaternion.setFromRotationMatrix(basis);
+  mesh.position.copy(f.centre).add(new THREE.Vector3(0, 0.07, 0));
+  mesh.name = 'finish-line';
+  return mesh;
+}
+
+/** Race gantry: two lattice towers and a truss carrying a lit banner. */
+function buildGantry(track: TrackData, index: number, text: string, color: number, lights: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const f = frameAt(track, index);
+  const half = track.wallHalfWidth + 1.8, h = 9.2;
+  const steel = new THREE.MeshLambertMaterial({ color: 0x4a4570 });
+  const glow = new THREE.MeshBasicMaterial({ color });
+  const bars: THREE.Matrix4[] = [];
+  const o = new THREE.Object3D();
+  const bar = (a: THREE.Vector3, b: THREE.Vector3, w: number) => {
+    o.position.copy(a).add(b).multiplyScalar(0.5);
+    o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    o.scale.set(w, a.distanceTo(b), w);
+    o.updateMatrix();
+    bars.push(o.matrix.clone());
+  };
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  for (const s of [-1, 1]) {
+    for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) bar(V(s * half + dx, -1, dz), V(s * half + dx, h, dz), 0.16);
+    for (let k = 0; k < 6; k++) { const y = k * 1.55, z = k % 2 ? 0.5 : -0.5; bar(V(s * half - 0.5, y, z), V(s * half + 0.5, y + 1.55, z), 0.09); bar(V(s * half - 0.5, y, -z), V(s * half - 0.5, y + 1.55, z), 0.09); }
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(0.16, h - 1, 0.16), glow);
+    strip.position.set(s * (half - 0.62), h / 2, -0.6);
+    g.add(strip);
+  }
+  for (const y of [h - 0.1, h + 2.3]) for (const z of [-0.5, 0.5]) bar(V(-half - 0.6, y, z), V(half + 0.6, y, z), 0.15);
+  for (let k = 0; k < 16; k++) { const x = -half + (k / 16) * half * 2, w = (half * 2) / 16; bar(V(x, k % 2 ? h : h + 2.3, 0.5), V(x + w, k % 2 ? h + 2.3 : h, 0.5), 0.08); }
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), steel, bars.length);
+  bars.forEach((m, i) => mesh.setMatrixAt(i, m));
+  g.add(mesh);
+  const tex = makeCanvasTexture(1024, 96, (c, w, hh) => {
+    c.fillStyle = '#1a0d38'; c.fillRect(0, 0, w, hh);
+    c.fillStyle = `#${color.toString(16).padStart(6, '0')}`; c.fillRect(0, 0, w, 7); c.fillRect(0, hh - 7, w, 7);
+    for (const x of [0, w - 96]) for (let a = 0; a < 6; a++) for (let b = 0; b < 5; b++) { c.fillStyle = (a + b) % 2 ? '#ffffff' : '#1a0d38'; c.fillRect(x + a * 16, 8 + b * 16, 16, 16); }
+    c.fillStyle = '#ffffff'; c.font = 'italic 900 60px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, w / 2, hh / 2 + 3, w - 230);
+  });
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(half * 2 - 1, 2.35), new THREE.MeshBasicMaterial({ map: tex }));
+  banner.position.set(0, h + 1.1, -0.68);
+  banner.rotation.y = Math.PI;
+  g.add(banner);
+  if (lights) for (let k = 0; k < 5; k++) { const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), new THREE.MeshBasicMaterial({ color: 0x5cff7a })); lamp.position.set(-2.4 + k * 1.2, h - 0.75, -0.5); g.add(lamp); }
+  g.position.copy(f.centre);
+  g.rotation.y = track.headings[index];
+  return g;
+}
+
+/** Amber arrows on a dark board (drawn pointing right). */
+function cornerBoardTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(256, 96, (c, w, h) => {
+    c.fillStyle = '#1b1238'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.strokeRect(4, 4, w - 8, h - 8);
+    c.fillStyle = '#ffc02e';
+    for (let k = 0; k < 4; k++) { const x = 24 + k * 54; c.beginPath(); c.moveTo(x, 18); c.lineTo(x + 20, 18); c.lineTo(x + 46, h / 2); c.lineTo(x + 20, h - 18); c.lineTo(x, h - 18); c.lineTo(x + 26, h / 2); c.fill(); }
+  });
+}

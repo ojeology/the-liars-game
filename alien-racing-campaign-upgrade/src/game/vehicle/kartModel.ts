@@ -1,0 +1,422 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { KartState } from './kartPhysics';
+import type { DeployFrame } from '../characters/driverRig';
+import { createDriverRig, DriverRig, DriverStyle } from '../characters/driverRig';
+import { makeBannerTexture, makeGlowDotTexture } from '../render/textures';
+
+/** Front-wheel steering angle at full lock (radians). */
+const WHEEL_STEER_MAX = 0.42;
+/** Wheel radius, used to convert forward speed into spin. */
+const WHEEL_RADIUS = 0.5;
+/** Steering wheel rotation at full lock (visual only). */
+const WHEEL_VISUAL_LOCK = 1.4;
+
+export type KartTheme = 'hero' | 'rival';
+export type RaceResult = 'none' | 'win' | 'lose';
+/** 0..1 HEAD BOOST activation amount for the driver pose and kart effects. */
+
+export interface KartOptions {
+  /** 'none' leaves the seat empty (used when the character stands beside the kart). */
+  driver: DriverStyle | 'none';
+  theme: KartTheme;
+  plateNumber: string;
+  /** Optional paint overrides (cosmetics, boss/battle colours). */
+  palette?: Partial<ThemeColors>;
+  /** Optional driver skin/material palette overrides (outfits, robot champion). */
+  driverPalette?: Record<string, number>;
+}
+
+export interface KartModel {
+  /** Root transform: position, heading (yaw), pitch and roll. */
+  root: THREE.Group;
+  /** Front wheel pivots (steer). */
+  frontPivots: THREE.Object3D[];
+  /** Wheel spin objects (all four). */
+  wheelSpins: THREE.Object3D[];
+  steeringWheel: THREE.Object3D;
+  driver: DriverRig | null;
+  /** Local-space exhaust nozzle positions. */
+  exhaustPoints: THREE.Vector3[];
+  /** Local-space rear tire road contact positions (for skidmarks). */
+  rearTireLeft: THREE.Vector3;
+  rearTireRight: THREE.Vector3;
+  /** Flame meshes shown during nitro. */
+  flames: THREE.Mesh[];
+  /** Advance the visual animation for this frame. */
+  update(state: KartState, dt: number, time: number, result: RaceResult, headBoost?: number, deploy?: DeployFrame): void;
+  /** Lets the driver react to a collision (strength ~ impact speed). */
+  reactImpact(strength: number): void;
+  dispose(): void;
+}
+
+export interface ThemeColors {
+  paint: number;
+  paintDark: number;
+  nose: number;
+  pods: number;
+  stripe: number;
+  glow: number;
+  flame: number;
+}
+
+const THEMES: Record<KartTheme, ThemeColors> = {
+  hero: { paint: 0xe2246b, paintDark: 0x9c0f4a, nose: 0x2de2e6, pods: 0xb6ff3b, stripe: 0xffd23f, glow: 0x2de2e6, flame: 0x2de2e6 },
+  rival: { paint: 0x6b2bd6, paintDark: 0x3f1280, nose: 0xb6ff3b, pods: 0xff3ea5, stripe: 0x2de2e6, glow: 0xb6ff3b, flame: 0xff3ea5 },
+};
+
+/** Rounded box helper. */
+function rbox(w: number, h: number, d: number, r: number, mat: THREE.Material): THREE.Mesh {
+  return new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.01, h / 2 - 0.01)), mat);
+}
+
+/** Positions a mesh and returns it. */
+function placed(mesh: THREE.Mesh, x: number, y: number, z: number): THREE.Mesh {
+  mesh.position.set(x, y, z);
+  return mesh;
+}
+
+/**
+ * Merges every plain coloured child mesh into one mesh per shading type, with the colours
+ * baked into the vertices. This turns about 60 draw calls per kart into two.
+ */
+function batch(parent: THREE.Object3D, skip: Set<THREE.Object3D>): void {
+  const groups = { lit: [] as THREE.BufferGeometry[], glow: [] as THREE.BufferGeometry[] };
+  for (const child of [...parent.children]) {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || skip.has(child) || mesh.children.length) continue;
+    const mat = mesh.material as THREE.MeshLambertMaterial;
+    if (mat.map || mat.transparent) continue;
+    mesh.updateMatrix();
+    const g = (mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()).applyMatrix4(mesh.matrix);
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    const n = g.getAttribute('position').count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) mat.color.toArray(col, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    (mat instanceof THREE.MeshBasicMaterial ? groups.glow : groups.lit).push(g);
+    parent.remove(child);
+  }
+  if (groups.lit.length) parent.add(new THREE.Mesh(mergeGeometries(groups.lit), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.12 })));
+  if (groups.glow.length) parent.add(new THREE.Mesh(mergeGeometries(groups.glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
+}
+
+/** Alternating tread blocks around a tyre, merged into one geometry. */
+function buildTread(): THREE.BufferGeometry {
+  const pos: number[] = [], idx: number[] = [];
+  const box = new THREE.BoxGeometry(0.17, 0.035, 0.09).toNonIndexed();
+  const m = new THREE.Matrix4(), r = new THREE.Matrix4(), v = new THREE.Vector3();
+  for (let i = 0; i < 18; i++) for (const side of [-1, 1]) {
+    const a = ((i + (side > 0 ? 0.5 : 0)) / 18) * Math.PI * 2;
+    m.makeRotationX(a).multiply(r.makeTranslation(side * 0.12, WHEEL_RADIUS, 0));
+    const p = box.getAttribute('position');
+    for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k).applyMatrix4(m); idx.push(pos.length / 3); pos.push(v.x, v.y, v.z); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Seat anchor (driver hips) and pedal positions in body space. */
+const SEAT = new THREE.Vector3(0, 0.98, -0.24);
+/** The right foot (-X) works the accelerator, the left foot (+X) the brake. */
+const PEDAL_ACCEL = new THREE.Vector3(-0.2, 0.86, 0.72);
+const PEDAL_BRAKE = new THREE.Vector3(0.2, 0.86, 0.72);
+
+export function createKartModel(options: KartOptions): KartModel {
+  const colors = { ...THEMES[options.theme], ...(options.palette ?? {}) };
+  const root = new THREE.Group();
+  root.rotation.order = 'YXZ';
+  root.name = `kart-${options.theme}`;
+
+  // Wheels and suspension arms attach to 'root' (unsprung); everything else is the sprung 'body'.
+  const body = new THREE.Group();
+  root.add(body);
+
+  // ---- Materials (Lambert: cheap on mobile GPUs) ---------------------------
+  const paint = new THREE.MeshLambertMaterial({ color: colors.paint });
+  const paintDark = new THREE.MeshLambertMaterial({ color: colors.paintDark });
+  const nose = new THREE.MeshLambertMaterial({ color: colors.nose });
+  const pods = new THREE.MeshLambertMaterial({ color: colors.pods });
+  const stripe = new THREE.MeshLambertMaterial({ color: colors.stripe });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x1a0630 });
+  const carbon = new THREE.MeshLambertMaterial({ color: 0x241236 });
+  const tire = new THREE.MeshLambertMaterial({ color: 0x120820 });
+  const chrome = new THREE.MeshLambertMaterial({ color: 0xd9c8ff });
+  const glowMat = new THREE.MeshBasicMaterial({ color: colors.glow });
+  const lights = new THREE.MeshBasicMaterial({ color: 0xfff4e0 });
+  const tailLight = new THREE.MeshBasicMaterial({ color: 0x6b1030 });
+
+  // ---- Chassis -------------------------------------------------------------
+  body.add(placed(rbox(1.9, 0.44, 2.7, 0.2, paint), 0, 0.56, -0.15));
+  body.add(placed(rbox(0.7, 0.06, 1.9, 0.03, stripe), 0, 0.8, -0.35));
+  // Nose: a tapered wedge that starts at the front axle and narrows forward, sitting on the chassis.
+  const noseGeo = new THREE.CylinderGeometry(0.2, 0.52, 0.95, 16, 1, false);
+  noseGeo.rotateX(Math.PI / 2);
+  noseGeo.scale(1, 0.55, 1);
+  const noseMesh = new THREE.Mesh(noseGeo, nose);
+  noseMesh.position.set(0, 0.54, 1.62);
+  body.add(noseMesh);
+  // Front splitter under the nose
+  body.add(placed(rbox(1.2, 0.08, 0.45, 0.03, carbon), 0, 0.36, 1.9));
+  // Centre stripe runs up over the nose
+  body.add(placed(rbox(0.18, 0.04, 0.95, 0.02, stripe), 0, 0.8, 1.6));
+  // Headlights recessed into the nose and small glow sprites just in front of them
+  const headGlow = new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: 0xfff4e0, transparent: true, opacity: 0.7, depthWrite: false });
+  for (const side of [-1, 1]) {
+    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), lights);
+    lens.scale.set(1.3, 0.75, 0.6);
+    lens.position.set(side * 0.24, 0.56, 2.02);
+    body.add(lens);
+    const g = new THREE.Sprite(headGlow);
+    g.position.set(side * 0.24, 0.56, 2.09);
+    g.scale.set(0.4, 0.4, 1);
+    body.add(g);
+    // Front indicator strips on the fenders
+    body.add(placed(rbox(0.3, 0.05, 0.08, 0.02, glowMat), side * 1.0, 0.78, 1.5));
+  }
+  // Side intakes and glowing strips
+  for (const side of [-1, 1]) {
+    body.add(placed(rbox(0.1, 0.05, 1.8, 0.02, glowMat), side * 0.94, 0.74, -0.15));
+  }
+
+  // ---- Cockpit: seat bucket, dashboard and roll cage -----------------------
+  body.add(placed(rbox(0.9, 0.22, 0.95, 0.08, carbon), 0, 0.78, SEAT.z));
+  body.add(placed(rbox(0.72, 0.5, 0.16, 0.08, carbon), 0, 1.04, SEAT.z - 0.36));
+  body.add(placed(rbox(0.8, 0.12, 0.3, 0.05, paintDark), 0, 0.82, 0.3));
+  // Seat bolsters and a headrest hug the driver
+  for (const side of [-1, 1]) {
+    const bolster = placed(rbox(0.13, 0.34, 0.78, 0.06, paintDark), side * 0.46, 0.94, SEAT.z + 0.02);
+    body.add(bolster);
+  }
+  body.add(placed(rbox(0.5, 0.08, 0.17, 0.03, stripe), 0, 1.3, SEAT.z - 0.36));
+  // Front bumper bar
+  const bumper = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 1.5, 4, 10), chrome);
+  bumper.rotation.z = Math.PI / 2;
+  bumper.position.set(0, 0.42, 2.12);
+  body.add(bumper);
+  // Roll hoop behind the driver (arch in the XY plane)
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.045, 8, 18, Math.PI), chrome);
+  hoop.position.set(0, 0.8, -0.74);
+  body.add(hoop);
+  for (const side of [-1, 1]) {
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 6), chrome);
+    strut.position.set(side * 0.44, 0.62, -0.7);
+    body.add(strut);
+  }
+  // Steering column and wheel
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.45, 8), chrome);
+  column.position.set(0, 1.2, 0.52);
+  column.rotation.x = -0.85;
+  body.add(column);
+  // Pedals
+  for (const pedal of [PEDAL_ACCEL, PEDAL_BRAKE]) {
+    const plate = placed(rbox(0.17, 0.2, 0.05, 0.02, chrome), pedal.x, pedal.y + 0.05, pedal.z + 0.16);
+    plate.rotation.x = -0.55;
+    body.add(plate);
+  }
+
+  // ---- Side pods, fenders and rear section ---------------------------------
+  for (const side of [-1, 1]) {
+    body.add(placed(rbox(0.4, 0.36, 1.5, 0.14, pods), side * 0.98, 0.5, -0.2));
+    body.add(placed(rbox(0.1, 0.1, 1.3, 0.04, glowMat), side * 1.19, 0.56, -0.2));
+  }
+  const fenderPositions: Array<[number, number]> = [
+    [-1.08, 1.05], [1.08, 1.05], [-1.08, -1.05], [1.08, -1.05],
+  ];
+  for (const [x, z] of fenderPositions) {
+    body.add(placed(rbox(0.5, 0.2, 1.0, 0.09, paint), x, 0.72, z));
+  }
+  body.add(placed(rbox(1.2, 0.5, 0.9, 0.16, carbon), 0, 0.8, -1.45));
+  const reactorShell = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.07, 8, 20), pods);
+  reactorShell.position.set(0, 0.92, -1.92);
+  body.add(reactorShell);
+  const reactorCore = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), glowMat);
+  reactorCore.position.set(0, 0.92, -1.92);
+  body.add(reactorCore);
+
+  // Exhausts and flames
+  const exhaustPoints: THREE.Vector3[] = [new THREE.Vector3(-0.4, 0.7, -1.82), new THREE.Vector3(0.4, 0.7, -1.82)];
+  const flames: THREE.Mesh[] = [];
+  const pipeMat = new THREE.MeshLambertMaterial({ color: 0x6b5a8c });
+  for (const p of exhaustPoints) {
+    // Short, dark exhaust tips set into the rear panel, ending flush with the bumper.
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.26, 12), pipeMat);
+    pipe.rotation.x = Math.PI / 2;
+    pipe.position.copy(p).add(new THREE.Vector3(0, 0.02, 0.08));
+    body.add(pipe);
+    const inner = new THREE.Mesh(new THREE.CircleGeometry(0.09, 12), dark);
+    inner.position.copy(p).add(new THREE.Vector3(0, 0.02, -0.06));
+    inner.rotation.y = Math.PI;
+    body.add(inner);
+    const flame = new THREE.Mesh(
+      new THREE.ConeGeometry(0.26, 1.6, 10),
+      new THREE.MeshBasicMaterial({ color: colors.flame, transparent: true, opacity: 0.9, depthWrite: false }),
+    );
+    flame.rotation.x = -Math.PI / 2;
+    flame.position.copy(p).add(new THREE.Vector3(0, 0, -1.05));
+    flame.visible = false;
+    body.add(flame);
+    flames.push(flame);
+  }
+
+  // Tail lights
+  for (const side of [-1, 1]) {
+    body.add(placed(rbox(0.3, 0.1, 0.06, 0.02, tailLight), side * 0.55, 0.62, -1.82));
+  }
+
+  // Rear wing: wide, with endplates and posts
+  body.add(placed(rbox(1.9, 0.08, 0.42, 0.03, stripe), 0, 1.08, -1.62));
+  for (const side of [-1, 1]) {
+    body.add(placed(rbox(0.08, 0.4, 0.56, 0.03, paintDark), side * 0.95, 0.95, -1.6));
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.55, 8), dark);
+    post.position.set(side * 0.6, 0.82, -1.6);
+    body.add(post);
+  }
+  // Racing number plate on the rear wing (canvas texture)
+  const plateTex = makeBannerTexture(options.plateNumber, options.theme === 'hero' ? '#120524' : '#1a0630', options.theme === 'hero' ? '#ffd23f' : '#b6ff3b');
+  const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.36), new THREE.MeshBasicMaterial({ map: plateTex }));
+  plate.position.set(0, 1.08, -1.84);
+  plate.rotation.y = Math.PI;
+  body.add(plate);
+
+  // ---- Wheels: tyres, rims and spokes; front pivots steer ------------------
+  const tyreGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.46, 20);
+  tyreGeo.rotateZ(Math.PI / 2);
+  // Tread blocks make the rotation readable at speed (one merged mesh per wheel).
+  const treadGeo = buildTread();
+  const treadMat = new THREE.MeshLambertMaterial({ color: 0x35304a });
+  const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.48, 14);
+  rimGeo.rotateZ(Math.PI / 2);
+  const spokeGeo = new THREE.BoxGeometry(0.1, 0.62, 0.07);
+  const frontPivots: THREE.Object3D[] = [];
+  const wheelSpins: THREE.Object3D[] = [];
+  const wheelPositions: Array<[number, number, boolean]> = [
+    [-1.0, 1.0, true], [1.0, 1.0, true], [-1.0, -1.0, false], [1.0, -1.0, false],
+  ];
+  for (const [x, z, isFront] of wheelPositions) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, WHEEL_RADIUS, z);
+    root.add(pivot);
+    // Suspension arm from the chassis to the wheel hub (visible pushrod)
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.34, 6), chrome);
+    arm.rotation.z = Math.PI / 2;
+    arm.position.set(x * 0.78, WHEEL_RADIUS + 0.12, z);
+    body.add(arm);
+    const spring = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.22, 8), glowMat);
+    spring.position.set(x * 0.72, WHEEL_RADIUS + 0.28, z);
+    body.add(spring);
+    const spin = new THREE.Group();
+    pivot.add(spin);
+    spin.add(new THREE.Mesh(tyreGeo, tire));
+    spin.add(new THREE.Mesh(treadGeo, treadMat));
+    spin.add(new THREE.Mesh(rimGeo, chrome));
+    const spokeA = new THREE.Mesh(spokeGeo, paintDark);
+    const spokeB = new THREE.Mesh(spokeGeo, paintDark);
+    spokeA.rotation.x = Math.PI / 4;
+    spokeB.rotation.x = -Math.PI / 4;
+    spin.add(spokeA);
+    spin.add(spokeB);
+    batch(spin, new Set());
+    wheelSpins.push(spin);
+    if (isFront) frontPivots.push(pivot);
+  }
+
+  // ---- Steering wheel (driver hands attach to it) --------------------------
+  const steeringWheel = new THREE.Group();
+  steeringWheel.position.set(0, 1.36, 0.36);
+  steeringWheel.rotation.x = 0.45;
+  body.add(steeringWheel);
+  steeringWheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.036, 8, 26), dark));
+  steeringWheel.add(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.04), dark));
+  steeringWheel.add(new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 6), glowMat));
+
+  const tails = new Set<THREE.Object3D>(body.children.filter((c) => (c as THREE.Mesh).material === tailLight));
+  batch(steeringWheel, new Set());
+  batch(body, new Set<THREE.Object3D>([reactorCore, ...flames, ...tails]));
+
+  // ---- Driver (human hero or alien rival) ----------------------------------
+  const driver = options.driver === 'none' ? null : createDriverRig(options.driver, {
+    frame: body,
+    kartRoot: root,
+    wheel: steeringWheel,
+    seat: SEAT.clone(),
+    pedalAccel: PEDAL_ACCEL.clone(),
+    pedalBrake: PEDAL_BRAKE.clone(),
+  }, options.driverPalette);
+
+  return {
+    root,
+    frontPivots,
+    wheelSpins,
+    steeringWheel,
+    driver,
+    exhaustPoints,
+    rearTireLeft: new THREE.Vector3(-1.0, 0.02, -1.0),
+    rearTireRight: new THREE.Vector3(1.0, 0.02, -1.0),
+    flames,
+    update(state, dt, time, result, headBoost, deploy) {
+      // Front wheels steer visually
+      const steerAngle = -state.steer * WHEEL_STEER_MAX;
+      for (const p of frontPivots) p.rotation.y = steerAngle;
+
+      // Wheels spin with road speed
+      const spinDelta = (state.forwardSpeed * dt) / WHEEL_RADIUS;
+      for (const s of wheelSpins) s.rotation.x += spinDelta;
+
+      steeringWheel.rotation.z = -state.steer * WHEEL_VISUAL_LOCK;
+
+      // Sprung body: bounces on the suspension over kerbs and bumps, pitches under
+      // acceleration/braking and rolls in corners. Wheels stay planted on the road.
+      body.position.y = state.suspensionY;
+      body.rotation.set(state.suspensionPitch, 0, state.suspensionRoll + state.bodyRoll * 0.4, 'YXZ');
+      // Brake lights brighten while braking; headlights pulse during a boost.
+      tailLight.color.setHex(state.braking ? 0xff2d55 : 0x6b1030);
+      const glowPulse = state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 0.8 + Math.sin(time * 30) * 0.2 : 0.7;
+      headGlow.opacity = glowPulse;
+
+      const speedNorm = Math.min(1, Math.max(0, state.forwardSpeed) / 58);
+      driver?.update(
+        {
+          steer: state.steer,
+          drifting: state.drifting,
+          braking: state.braking ? 1 : 0,
+          boosting: state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 1 : 0,
+          speedNorm,
+          victory: result === 'win' ? 1 : 0,
+          defeat: result === 'lose' ? 1 : 0,
+          headBoost: headBoost ?? 0,
+        },
+        dt,
+        time,
+        deploy,
+      );
+
+      // Reactor pulse and nitro flames
+      const pulse = 0.85 + Math.sin(time * 12) * 0.18;
+      reactorCore.scale.set(pulse, pulse, pulse);
+      const showFlame = state.nitroActive || state.padBoostActive || state.voltSurgeActive;
+      const tierColor = state.activeNitroTier === 3 ? 0xffd23f : state.activeNitroTier === 2 ? 0xff3ea5 : colors.flame;
+      for (const f of flames) {
+        f.visible = showFlame;
+        if (showFlame) {
+          (f.material as THREE.MeshBasicMaterial).color.setHex(tierColor);
+          const flicker = 0.9 + Math.sin(time * 42) * 0.2;
+          const lengthMult = state.activeNitroTier === 3 ? 1.5 : state.activeNitroTier === 2 ? 1.25 : 1.0;
+          f.scale.set(flicker, (1 + Math.sin(time * 36) * 0.25) * lengthMult, flicker);
+        }
+      }
+    },
+    reactImpact(strength: number) {
+      driver?.reactImpact(strength);
+    },
+    dispose() {
+      root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+      });
+    },
+  };
+}

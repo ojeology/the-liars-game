@@ -1,0 +1,1520 @@
+import * as THREE from 'three';
+import { VEHICLE_SETTINGS as V } from './config/vehicleSettings';
+import { CameraMode, RACE_SETTINGS, RECOVERY_SETTINGS } from './config/raceSettings';
+import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/trackData';
+import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
+import { buildObstacles, ObstacleSet } from './track/obstacles';
+import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds } from './environment/environment';
+import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
+import { KartPhysics, KartState } from './vehicle/kartPhysics';
+import { ButtonName, InputController } from './input/inputController';
+import { ChaseCamera } from './camera/chaseCamera';
+import { LapTracker } from './racing/lapTracker';
+import { RivalRacer } from './racing/rivalRacer';
+import { PowerGateSystem } from './powerups/powerGate';
+import { PlayerPowerUps } from './powerups/playerPowerUps';
+import { PulseMineField } from './powerups/pulseMine';
+import { POWERUP, PlayerPowerUp } from './powerups/powerupTypes';
+import { MineDirector } from './racing/mineDirector';
+import { unlockPulseMine, isPulseMineUnlocked } from './racing/progression';
+import {
+  createGateVisual, GateVisual, createMineVisual, MineVisual,
+  createShieldVisual, ShieldVisual, createVoltVisual, VoltVisual,
+  ShockwavePool, buildHandMineProp,
+} from './powerups/powerupVisuals';
+import { createWildlife, WildlifeSystem } from './environment/wildlife';
+import { RaceEvent, RacePhase, RaceSession, RACE_INTRO_SECONDS } from './racing/raceSession';
+import { AudioEngine } from './audio/audioEngine';
+import { ParticleSystem } from './effects/particleSystem';
+import { SkidmarkSystem } from './effects/skidmarkSystem';
+import { makeGlowDotTexture } from './render/textures';
+import { PALETTE } from './render/palette';
+import { formatTime } from './racing/formatTime';
+import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from './config/playerSettings';
+import { BOSS_SPEC, CampaignSave, CHARACTER_DEFS, defaultSave, equippedLook, EquippedLook, RACE_BY_ID, RaceDef, RaceId, RaceKind, upgradeEffects, UpgradeEffects } from './campaign/campaign';
+import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from './racing/opponentField';
+import { createAlienVehicle, VehicleModel } from './vehicle/alienVehicles';
+
+/** Physics runs at a fixed 60 Hz regardless of device frame rate. */
+const FIXED_DT = 1 / 60;
+/** Caps the real frame time so a stall (tab switch, GC) cannot teleport the kart. */
+const MAX_FRAME_DT = 0.1;
+const MAX_SUBSTEPS = 6;
+/** Number of recovery points kept. */
+const HISTORY_CAPACITY = 24;
+/** Samples the rival starts behind the player on the grid. */
+const RIVAL_GRID_OFFSET = 3;
+/** Grid slots either side of the centre line. */
+const HERO_GRID_LATERAL = -2.8;
+const RIVAL_GRID_LATERAL = 2.8;
+/** Karts closer than this touch. */
+const KART_CONTACT = 2.3;
+
+export const HERO_NAME = 'MARCUS VALE';
+export const RIVAL_NAME = 'ZARNOK';
+
+export type NitroState = 'idle' | 'charging' | 'ready' | 'active';
+
+/** Everything the React HUD needs, produced a few times per second. */
+export interface HudSnapshot {
+  phase: RacePhase;
+  countdown: number;
+  introProgress: number;
+  lap: number;
+  totalLaps: number;
+  lapsCompleted: number;
+  currentLapMs: number;
+  lastLapMs: number | null;
+  bestLapMs: number | null;
+  totalMs: number;
+  speedKph: number;
+  nitroMeter: number;
+  nitroState: NitroState;
+  driftTier: 0 | 1 | 2 | 3;
+  drifting: boolean;
+  fade: number;
+  recovering: boolean;
+  recoveryCount: number;
+  message: string | null;
+  newBest: boolean;
+  steer: number;
+  lapTimes: number[];
+  finishTotalMs: number | null;
+  cameraMode: CameraMode;
+  paused: boolean;
+  /** World positions of both karts for the race map. */
+  heroPos: { x: number; z: number; heading: number };
+  rivalPos: { x: number; z: number };
+  /** Live Pulse Mines on the track (for the race map). */
+  mines: Array<[number, number]>;
+  /** Green PowerGate locations for the race map. */
+  greenGates: Array<[number, number]>;
+  /** Distance between the karts in metres (positive = hero ahead). */
+  gap: number;
+  /** Current 1-based place among all racers. */
+  position: number;
+  totalRacers: number;
+  /** Campaign race identity and rules. */
+  raceId: RaceId;
+  raceTitle: string;
+  raceSubtitle: string;
+  raceKind: RaceKind;
+  raceLaps: number;
+  bossActive: boolean;
+  heroCharacter: 'hero' | 'robot';
+  overtakes: number;
+  powerUpsUsed: number;
+  hitsTaken: number;
+  tutorialCue: string | null;
+  racers: Array<{ x: number; z: number; heading: number; color: string; isPlayer: boolean; isBoss: boolean; name: string }>;
+  outcome: 'win' | 'lose' | null;
+  heroName: string;
+  rivalName: string;
+  steeringSensitivity: number;
+  /** Stored green-gate power-up in the single inventory slot. */
+  heldPowerUp: PlayerPowerUp | null;
+  shieldActive: boolean;
+  shieldRemaining: number;
+  shieldDuration: number;
+  voltSurgeActive: boolean;
+  voltSurgeRemaining: number;
+  voltSurgeDuration: number;
+  mineDisruptRemaining: number;
+  /** Short non-blocking screen tint after a mine impact. */
+  impactFlash: number;
+  /** Whether a green gate near the kart is currently recharging. */
+  nearbyCoolingGate: number;
+  /** Brief hint when the player enters a ready gate while holding a power-up. */
+  slotFullHint: boolean;
+  pulseMineUnlocked: boolean;
+  pulseMineJustUnlocked: boolean;
+}
+
+/** Static circuit data for the race map. */
+export interface TrackMap {
+  path: Array<[number, number]>;
+  start: { x: number; z: number; heading: number };
+  hazards: Array<[number, number]>;
+  boosts: Array<[number, number]>;
+}
+
+export class GameWorld {
+  private readonly container: HTMLElement;
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly track: TrackData;
+  private readonly trackVisuals: TrackVisuals;
+  private readonly obstacles: ObstacleSet;
+  private readonly kart: KartModel;
+  private readonly raceDef: RaceDef;
+  private readonly effects: UpgradeEffects;
+  private readonly look: EquippedLook;
+  private readonly heroCharacter: 'hero' | 'robot';
+  private readonly heroName: string;
+  private readonly opponentField: OpponentField;
+  private opponentModels: VehicleModel[] = [];
+  private opponentShadows: THREE.Mesh[] = [];
+  private bossActive = false;
+  private totalRacers = 1;
+  private currentPlace = 1;
+  private lastPlaceForOvertakes = 1;
+  private finalPosition = 1;
+  private rivalFinished = false;
+  private overtakes = 0;
+  private tutorialSteered = false;
+  private tutorialDrifted = false;
+  private readonly rivalKart: KartModel;
+  private readonly rival: RivalRacer;
+  private rivalLap: LapTracker | null = null;
+  private rivalLaps = 0;
+  private readonly physics = new KartPhysics();
+  private readonly input = new InputController();
+  private readonly chase: ChaseCamera;
+  private readonly audio = new AudioEngine();
+  private readonly particles: ParticleSystem;
+  private readonly skidmarks: SkidmarkSystem;
+  private readonly wildlife: WildlifeSystem;
+  private readonly powerGates: PowerGateSystem;
+  private readonly playerPowerUps = new PlayerPowerUps();
+  private readonly mines = new PulseMineField();
+  private readonly mineDirector = new MineDirector();
+  private readonly gateVisuals: GateVisual[];
+  private readonly mineVisualPool: MineVisual[] = [];
+  private readonly shockwaves: ShockwavePool;
+  private readonly shieldVisual: ShieldVisual;
+  private readonly voltVisual: VoltVisual;
+  private readonly rivalVoltVisual: VoltVisual;
+  private readonly handMineProp: THREE.Group;
+  private deploySide = 1;
+  private mineSpawnPending = false;
+  private impactFlashTimer = 0;
+  private slotFullHintTimer = 0;
+  private pulseMineJustUnlocked = false;
+  /** Instrumentation counters used by automated tests. */
+  readonly stats = { gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0, minesAbsorbed: 0, cheated: false };
+  private readonly session = new RaceSession();
+  private readonly shadow: THREE.Mesh;
+  private readonly rivalShadow: THREE.Mesh;
+  private lapTracker: LapTracker | null = null;
+  private steerSensitivity = 1;
+
+  private rafId = 0;
+  private lastTime = 0;
+  private accumulator = 0;
+  private clock = 0;
+  private simTime = 0;
+  private kartIndex = 0;
+  private stuckTime = 0;
+  private overturnTime = 0;
+  private historyTimer = 0;
+  private history: Array<{ index: number; time: number }> = [];
+  private recovering = false;
+  private recoveryStage: 'out' | 'in' = 'out';
+  private recoveryT = 0;
+  private recoveryTarget = 0;
+  private recoveryCount = 0;
+  private pendingSparks = 0;
+  private rivalSparks = 0;
+  private contactTimer = 0;
+  private qualityFrom = 0;
+  private qualityFrames = 0;
+  private qualityStep = 0;
+  private finishTime = 0;
+  private readonly finishLook = new THREE.Vector3();
+  private message: string | null = null;
+  private messageTimer = 0;
+  private newBest = false;
+  private paused = false;
+  private disposed = false;
+  private readonly upVector = new THREE.Vector3();
+  private readonly onResize = () => this.resize();
+  private readonly onPowerKey = (e: KeyboardEvent) => {
+    if (e.code === 'KeyE' || e.code === 'KeyQ') {
+      e.preventDefault();
+      if (!e.repeat) this.activatePowerUp();
+    }
+  };
+
+  constructor(container: HTMLElement, settings: PlayerSettings, raceDef: RaceDef = RACE_BY_ID.race1, save: CampaignSave = defaultSave()) {
+    this.container = container;
+    this.raceDef = raceDef;
+    this.effects = upgradeEffects(save);
+    this.look = equippedLook(save);
+    this.heroCharacter = this.look.characterId;
+    this.heroName = CHARACTER_DEFS[this.heroCharacter].name;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setClearColor(PALETTE.skyTop);
+    // Shadows are on with a small map: one 1024px shadow map, tight area around the kart.
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
+    container.appendChild(this.renderer.domElement);
+
+    this.track = buildTrackData();
+    this.opponentField = new OpponentField(this.track);
+    this.physics.setUpgrades(this.effects.topSpeedMul, this.effects.accelMul);
+    this.trackVisuals = buildTrackVisuals(this.track);
+    this.scene.add(this.trackVisuals.group);
+    // The road receives shadows; karts, obstacles and scenery cast them.
+    this.trackVisuals.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.receiveShadow = true;
+    });
+    addSkyAndLighting(this.scene);
+    addEnvironmentDecor(this.track, this.scene);
+
+    this.kart = createKartModel({
+      driver: this.heroCharacter === 'robot' ? 'alien' : 'human', theme: 'hero',
+      plateNumber: this.heroCharacter === 'robot' ? '00' : '1',
+      palette: {
+        paint: this.look.paint.paint, paintDark: this.look.paint.paintDark, nose: this.look.paint.nose,
+        pods: this.look.paint.pods, stripe: this.look.paint.stripe, glow: this.look.paint.glow, flame: this.look.trail,
+      },
+      driverPalette: this.look.driverPalette,
+    });
+    this.rivalKart = createKartModel({
+      driver: 'alien', theme: 'rival', plateNumber: '00',
+      palette: { paint: BOSS_SPEC.palette.body, paintDark: BOSS_SPEC.palette.body2, nose: BOSS_SPEC.palette.accent, pods: BOSS_SPEC.palette.body2, stripe: BOSS_SPEC.palette.glow, glow: BOSS_SPEC.palette.glow, flame: BOSS_SPEC.palette.glow },
+      driverPalette: BOSS_SPEC.driverPalette,
+    });
+    this.rivalKart.root.scale.setScalar(1.12);
+    this.rivalKart.root.visible = false;
+    for (const k of [this.kart, this.rivalKart]) {
+      // Only the solid parts cast shadows: glass, flames and glows are skipped.
+      k.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && !((m.material as THREE.Material).transparent)) m.castShadow = true;
+      });
+      this.scene.add(k.root);
+    }
+    this.obstacles = buildObstacles(this.track);
+    this.obstacles.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.castShadow = true;
+    });
+    this.scene.add(this.obstacles.group);
+    this.rival = new RivalRacer(this.track, {
+      startIndex: this.gridIndex() - RIVAL_GRID_OFFSET,
+      racingLine: RIVAL_GRID_LATERAL,
+    });
+
+    this.shadow = this.makeShadow(1.9);
+    this.rivalShadow = this.makeShadow(1.9);
+
+    this.particles = new ParticleSystem(this.scene, makeGlowDotTexture());
+    this.skidmarks = new SkidmarkSystem(this.scene);
+    this.wildlife = createWildlife(this.scene, this.track);
+    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.effects.gateCooldown);
+    this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
+    this.gateVisuals = this.powerGates.gates.map((g) => {
+      const v = createGateVisual(g);
+      this.scene.add(v.group);
+      return v;
+    });
+    for (let i = 0; i < POWERUP.mine_max_live; i++) {
+      const mv = createMineVisual();
+      this.scene.add(mv.group);
+      this.mineVisualPool.push(mv);
+    }
+    this.shockwaves = new ShockwavePool(this.scene);
+    this.shieldVisual = createShieldVisual(this.scene);
+    this.voltVisual = createVoltVisual(this.scene, this.look.trail);
+    this.rivalVoltVisual = createVoltVisual(this.scene, 0xb6ff3b);
+    this.handMineProp = buildHandMineProp();
+    this.handMineProp.position.set(0, 0.12, 0.05);
+    this.handMineProp.visible = false;
+    this.rivalKart.driver?.bone('Hand.R').add(this.handMineProp);
+    window.addEventListener('keydown', this.onPowerKey);
+
+    this.chase = new ChaseCamera(this.aspect());
+    this.chase.setMode(settings.cameraMode);
+    this.setSteeringSensitivity(settings.steeringSensitivity);
+    this.audio.setMuted(settings.sfxMuted);
+    this.audio.setMusicMuted(settings.musicMuted);
+
+    this.input.attach();
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onResize);
+    this.resize();
+
+    this.placeKartAt(this.gridIndex(), HERO_GRID_LATERAL);
+    this.rival.reset(this.rival.index);
+    this.lastTime = performance.now();
+    this.rafId = requestAnimationFrame(this.frame);
+  }
+
+  private makeShadow(radius: number): THREE.Mesh {
+    const geo = new THREE.CircleGeometry(radius, 16);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshBasicMaterial({ color: 0x0a0014, transparent: true, opacity: 0.45, depthWrite: false }),
+    );
+    this.scene.add(mesh);
+    return mesh;
+  }
+
+  // ---------------------------------------------------------------- public API
+
+  /** Circuit outline, start line, hazards and boost pads for the on-screen map. */
+  getMap(): TrackMap {
+    const t = this.track;
+    const path: Array<[number, number]> = [];
+    for (let i = 0; i < t.count; i += 6) path.push([t.points[i].x, t.points[i].z]);
+    return {
+      path,
+      start: { x: t.points[0].x, z: t.points[0].z, heading: t.headings[0] },
+      hazards: this.obstacles.instances.map((o) => [o.x, o.z]),
+      boosts: this.trackVisuals.boostPads.map((b) => [b.position.x, b.position.z]),
+    };
+  }
+
+  /** Signed distance along the track from the rival to the hero (positive = hero ahead). */
+  private gapToRival(): number {
+    if (!this.lapTracker || !this.rivalLap) return 0;
+    return (this.lapTracker.getProgress() - this.rivalLap.getProgress()) * this.track.spacing;
+  }
+
+  /** Starts the race: grid introduction, countdown, then GO. Call from a user gesture. */
+  start(): void {
+    this.audio.unlock();
+    this.paused = false;
+    this.resetRace();
+  }
+
+  restart(): void {
+    this.audio.unlock();
+    this.paused = false;
+    this.resetRace();
+  }
+
+  manualRecover(): void {
+    if (this.session.phase !== 'racing' && this.session.phase !== 'countdown') return;
+    this.beginRecovery('manual');
+  }
+
+  setButton(name: ButtonName, pressed: boolean): void {
+    this.input.setButton(name, pressed);
+  }
+
+  playUiClick(): void {
+    this.audio.unlock();
+    this.audio.playUiClick();
+  }
+
+  setMuted(muted: boolean): void {
+    this.audio.setMuted(muted);
+  }
+
+  isMuted(): boolean {
+    return this.audio.isMuted();
+  }
+
+  setMusicMuted(muted: boolean): void {
+    this.audio.setMusicMuted(muted);
+  }
+
+  isMusicMuted(): boolean {
+    return this.audio.isMusicMuted();
+  }
+
+  setSteeringSensitivity(value: number): void {
+    const v = Math.min(STEERING_SENSITIVITY_RANGE.max, Math.max(STEERING_SENSITIVITY_RANGE.min, value));
+    this.steerSensitivity = v;
+  }
+
+  setCameraMode(mode: CameraMode): void {
+    this.chase.setMode(mode);
+  }
+
+  cycleCameraMode(): CameraMode {
+    return this.chase.cycleMode();
+  }
+
+  togglePause(): boolean {
+    this.paused = !this.paused;
+    if (this.paused) this.input.releaseAll();
+    return this.paused;
+  }
+
+  isPaused(): boolean {
+    return this.paused;
+  }
+
+  private triggerHaptic(pattern: number[] = [20]): void {
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate(pattern);
+    } catch {
+      // Haptics are optional.
+    }
+  }
+
+  private bossName(): string {
+    return this.raceDef.boss?.name ?? RIVAL_NAME;
+  }
+
+  private buildRacerMarkers(): HudSnapshot['racers'] {
+    const st = this.physics.state;
+    const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
+    const list: HudSnapshot['racers'] = [{ x: st.x, z: st.z, heading: st.heading, color: '#ff8a1f', isPlayer: true, isBoss: false, name: this.heroName }];
+    for (const e of this.opponentField.entries) list.push({ x: e.racer.state.x, z: e.racer.state.z, heading: e.racer.state.heading, color: hex(e.spec.palette.body), isPlayer: false, isBoss: false, name: e.spec.name });
+    if (this.bossActive) list.push({ x: this.rival.state.x, z: this.rival.state.z, heading: this.rival.state.heading, color: '#ff4058', isPlayer: false, isBoss: true, name: this.bossName() });
+    return list;
+  }
+
+  getHud(): HudSnapshot {
+    const st = this.physics.state;
+    const phase = this.session.phase;
+    const nitroMeter = st.nitroActive
+      ? st.nitroDuration > 0
+        ? st.nitroRemaining / st.nitroDuration
+        : 0
+      : st.driftCharge;
+
+    let nitroState: NitroState = 'idle';
+    if (st.nitroActive) nitroState = 'active';
+    else if (st.driftCharge >= V.drift_boost_threshold) nitroState = 'ready';
+    else if (st.driftCharge > 0) nitroState = 'charging';
+
+    const gap = this.nearestGap();
+    const place = this.session.phase === 'finished' ? this.finalPosition : this.currentPlace;
+
+    return {
+      phase,
+      countdown: Math.max(0, Math.ceil(this.session.countdownRemaining)),
+      introProgress: phase === 'intro' ? 1 - this.session.introRemaining / RACE_INTRO_SECONDS : 0,
+      lap: this.session.displayLap(),
+      totalLaps: this.session.totalLaps,
+      lapsCompleted: this.session.lapsCompleted,
+      currentLapMs: phase === 'racing' ? this.session.currentLapMs() : 0,
+      lastLapMs: this.session.lastLapMs,
+      bestLapMs: this.session.bestLapMs,
+      totalMs: phase === 'racing' ? this.session.raceTime * 1000 : this.session.finishTotalMs ?? 0,
+      speedKph: Math.round(Math.max(0, st.forwardSpeed) * 3.6),
+      nitroMeter: Math.min(1, Math.max(0, nitroMeter)),
+      nitroState,
+      driftTier: st.driftTier,
+      drifting: st.drifting,
+      fade: this.fadeAmount(),
+      recovering: this.recovering,
+      recoveryCount: this.recoveryCount,
+      message: this.message,
+      newBest: this.newBest,
+      steer: st.steer,
+      lapTimes: this.session.lapTimes.slice(),
+      finishTotalMs: this.session.finishTotalMs,
+      cameraMode: this.chase.getMode(),
+      paused: this.paused,
+      heroPos: { x: st.x, z: st.z, heading: st.heading },
+      rivalPos: { x: this.rival.state.x, z: this.rival.state.z },
+      mines: this.mines.mines.filter((m) => m.active).map((m) => [m.x, m.z] as [number, number]),
+      greenGates: this.greenGatePoints,
+      gap,
+      position: place,
+      totalRacers: this.totalRacers,
+      raceId: this.raceDef.id,
+      raceTitle: this.raceDef.name,
+      raceSubtitle: this.raceDef.subtitle,
+      raceKind: this.raceDef.kind,
+      raceLaps: this.raceDef.laps,
+      bossActive: this.bossActive,
+      heroCharacter: this.heroCharacter,
+      overtakes: this.overtakes,
+      powerUpsUsed: this.stats.shieldActivations + this.stats.voltActivations,
+      hitsTaken: this.stats.mineHitsTaken,
+      tutorialCue: this.tutorialCueText(),
+      racers: this.buildRacerMarkers(),
+      outcome: this.session.outcome,
+      heroName: this.heroName,
+      rivalName: this.raceDef.boss?.name ?? this.raceDef.opponents[0]?.name ?? '',
+      steeringSensitivity: this.steerSensitivity,
+      heldPowerUp: this.playerPowerUps.held,
+      shieldActive: this.playerPowerUps.shieldActive,
+      shieldRemaining: this.playerPowerUps.shieldRemaining,
+      shieldDuration: this.playerPowerUps.shieldDuration,
+      voltSurgeActive: this.physics.state.voltSurgeActive,
+      voltSurgeRemaining: this.physics.state.voltSurgeRemaining,
+      voltSurgeDuration: this.physics.state.voltSurgeDuration || POWERUP.volt_duration,
+      mineDisruptRemaining: this.physics.state.mineDisruptRemaining,
+      impactFlash: this.impactFlashTimer > 0 ? Math.min(0.24, this.impactFlashTimer * 0.7) : 0,
+      nearbyCoolingGate: this.nearbyCoolingSeconds(),
+      slotFullHint: this.slotFullHintTimer > 0,
+      pulseMineUnlocked: isPulseMineUnlocked(),
+      pulseMineJustUnlocked: this.pulseMineJustUnlocked,
+    };
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    this.input.detach();
+    this.audio.dispose();
+    this.particles.dispose();
+    this.skidmarks.dispose();
+    this.wildlife.dispose();
+    this.clearOpponentModels();
+    this.opponentField.clear();
+    window.removeEventListener('keydown', this.onPowerKey);
+    this.gateVisuals.forEach((v) => v.dispose());
+    this.kart.dispose();
+    this.rivalKart.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+
+  /** Green PowerGate positions (for the race map). */
+  get greenGatePoints(): Array<[number, number]> {
+    return this.powerGates.gates.filter((g) => g.spec.category === 'green').map((g) => [g.x, g.z] as [number, number]);
+  }
+
+  /**
+   * Manual activation of the player's stored green-gate power-up.
+   * Only runs on an explicit call (button press or E/Q key). Never auto-fires.
+   */
+  activatePowerUp(): boolean {
+    if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
+    const ev = this.playerPowerUps.activate();
+    if (!ev || ev.type !== 'activated') return false;
+    const st = this.physics.state;
+    if (ev.powerUp === 'plasmaShield') {
+      this.stats.shieldActivations += 1;
+      this.audio.playShieldActivate();
+      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x3be8ff, 6.5, 0.45);
+      this.showMessage('PLASMA SHIELD ON!', 1.2);
+      this.triggerHaptic([25, 20, 25]);
+    } else {
+      this.stats.voltActivations += 1;
+      this.physics.triggerVoltSurge(this.effects.voltDuration, POWERUP.volt_surge_speed);
+      this.audio.playVoltSurge();
+      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x59f3ff, 8, 0.45);
+      this.showMessage('VOLT SURGE!', 1.2);
+      this.triggerHaptic([25, 15, 25]);
+    }
+    return true;
+  }
+
+  /** Seconds left on a green gate the kart is touching right now (0 if none). */
+  private nearbyCoolingSeconds(): number {
+    const st = this.physics.state;
+    for (const g of this.powerGates.gates) {
+      if (g.spec.category !== 'green' || g.cooldownRemaining <= 0) continue;
+      if (this.powerGates.inGateZone(g, st.x, st.z)) return g.cooldownRemaining;
+    }
+    return 0;
+  }
+
+  // ---------------------------------------------------------------- race flow
+
+  private gridIndex(): number {
+    return wrapIndex(this.track.count - RACE_SETTINGS.grid_offset_samples, this.track.count);
+  }
+
+  private resetRace(): void {
+    const kind = this.raceDef.kind;
+    const heroOffset = kind === 'qualifier' ? QUALIFIER_HERO_GRID_OFFSET : RACE_SETTINGS.grid_offset_samples;
+    const grid = wrapIndex(this.track.count - heroOffset, this.track.count);
+    this.session.beginIntro(this.raceDef.laps, kind === 'boss');
+    this.lapTracker = new LapTracker(this.track, grid, heroOffset);
+    this.bossActive = kind === 'boss';
+    this.rivalKart.root.visible = this.bossActive;
+    this.rivalLap = null;
+    this.rivalLaps = 0;
+    this.rivalFinished = false;
+    if (this.bossActive) {
+      const rivalStart = wrapIndex(grid - RIVAL_GRID_OFFSET, this.track.count);
+      this.rival.reset(rivalStart);
+      this.rival.lateral = RIVAL_GRID_LATERAL;
+      this.rivalLap = new LapTracker(this.track, rivalStart, this.track.count - rivalStart);
+    } else {
+      this.rival.reset(grid);
+    }
+    // Qualifying races: rivals start ahead in a staggered grid, so overtaking is required.
+    this.opponentField.build(kind === 'qualifier' ? this.raceDef.opponents : [], grid, 20260 + this.raceDef.order * 97);
+    this.buildOpponentModels();
+    this.totalRacers = 1 + this.opponentField.count + (this.bossActive ? 1 : 0);
+    this.currentPlace = kind === 'qualifier' ? this.totalRacers : 1;
+    this.lastPlaceForOvertakes = this.currentPlace;
+    this.finalPosition = this.currentPlace;
+    this.overtakes = 0;
+
+    this.recovering = false;
+    this.history = [];
+    this.stuckTime = 0;
+    this.overturnTime = 0;
+    this.historyTimer = 0;
+    this.newBest = false;
+    this.message = null;
+    this.messageTimer = 0;
+    this.pendingSparks = 0;
+    this.rivalSparks = 0;
+    this.contactTimer = 0;
+    this.placeKartAt(grid, HERO_GRID_LATERAL);
+    this.input.releaseAll();
+    this.particles.clear();
+    this.skidmarks.clear();
+    this.powerGates.reset();
+    this.playerPowerUps.reset();
+    this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
+    // Robot Champion character ability: start every race with one free Plasma Shield.
+    if (this.effects.startShield) this.playerPowerUps.held = 'plasmaShield';
+    this.mines.reset();
+    this.mineDirector.reset();
+    this.shockwaves.clear();
+    this.mineSpawnPending = false;
+    this.impactFlashTimer = 0;
+    this.slotFullHintTimer = 0;
+    this.pulseMineJustUnlocked = false;
+    this.handMineProp.visible = false;
+    this.tutorialSteered = false;
+    this.tutorialDrifted = false;
+    this.rivalVoltVisual.update(false, 0, 0, 0, 0);
+    this.voltVisual.update(false, 0, 0, 0, 0);
+    Object.assign(this.stats, { gateCollections: 0, voltActivations: 0, shieldActivations: 0, minesPlanted: 0, mineHitsTaken: 0, minesAbsorbed: 0, cheated: false });
+    if (this.bossActive) this.audio.playBossAlarm();
+  }
+
+  private clearOpponentModels(): void {
+    for (const m of this.opponentModels) m.dispose();
+    this.opponentModels = [];
+    for (const sh of this.opponentShadows) {
+      this.scene.remove(sh);
+      sh.geometry.dispose();
+      (sh.material as THREE.Material).dispose();
+    }
+    this.opponentShadows = [];
+  }
+
+  private buildOpponentModels(): void {
+    this.clearOpponentModels();
+    for (const e of this.opponentField.entries) {
+      const vm = createAlienVehicle(e.spec);
+      vm.root.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.material && !(m.material as THREE.Material).transparent) m.castShadow = true;
+      });
+      this.scene.add(vm.root);
+      this.opponentModels.push(vm);
+      this.opponentShadows.push(this.makeShadow(1.75));
+    }
+  }
+
+  /** Positions of all racers (hero first) for the traffic-awareness lists. */
+  private racerSnapshot(): Array<{ x: number; z: number; speed: number }> {
+    const st = this.physics.state;
+    const arr = [{ x: st.x, z: st.z, speed: st.forwardSpeed }];
+    for (const e of this.opponentField.entries) arr.push({ x: e.racer.state.x, z: e.racer.state.z, speed: e.racer.state.forwardSpeed });
+    if (this.bossActive) arr.push({ x: this.rival.state.x, z: this.rival.state.z, speed: this.rival.state.forwardSpeed });
+    return arr;
+  }
+
+  /** Live standings: counts every racer whose progress is ahead of the hero. */
+  private updateStandings(): void {
+    if (this.session.phase === 'finished') return;
+    const score = this.lapTracker ? this.lapTracker.getProgress() : 0;
+    let ahead = 0;
+    for (const e of this.opponentField.entries) if (this.opponentField.progressOf(e) > score + 0.5) ahead++;
+    if (this.bossActive && this.rivalLap) { if (this.rivalFinished || this.rivalLap.getProgress() > score + 0.5) ahead++; }
+    const place = Math.max(1, Math.min(this.totalRacers, 1 + ahead));
+    if (this.session.phase === 'racing') {
+      if (place < this.lastPlaceForOvertakes) this.overtakes += this.lastPlaceForOvertakes - place;
+      this.lastPlaceForOvertakes = place;
+    }
+    this.currentPlace = place;
+  }
+
+  /** Signed gap in metres to the nearest racer in the standings order. */
+  private nearestGap(): number {
+    if (this.raceDef.kind === 'tutorial' || this.session.phase === 'finished') return 0;
+    const me = this.lapTracker ? this.lapTracker.getProgress() : 0;
+    const others: number[] = [];
+    for (const e of this.opponentField.entries) others.push(e.finished ? this.raceDef.laps * this.track.count + 1e5 - e.finishOrder : e.lap.getProgress());
+    if (this.bossActive && this.rivalLap) others.push(this.rivalFinished ? this.raceDef.laps * this.track.count + 1e5 : this.rivalLap.getProgress());
+    if (!others.length) return 0;
+    if (this.currentPlace === 1) {
+      const behind = Math.max(...others.filter((x) => x <= me + 0.5));
+      return Number.isFinite(behind) ? Math.max(0, (me - behind) * this.track.spacing) : 0;
+    }
+    const above = others.filter((x) => x > me + 0.5);
+    return above.length ? -Math.max(0, (Math.min(...above) - me) * this.track.spacing) : 0;
+  }
+
+  private updateTutorial(state: KartState, input: { steer: number; drift: boolean }): void {
+    if (Math.abs(input.steer) > 0.35) this.tutorialSteered = true;
+    if (state.drifting || input.drift) this.tutorialDrifted = true;
+  }
+
+  private tutorialCueText(): string | null {
+    if (this.raceDef.kind !== 'tutorial' || this.session.phase !== 'racing') return null;
+    if (!this.tutorialSteered) return 'STEER: hold ◀ or ▶ to follow the track';
+    if (!this.tutorialDrifted) return 'DRIFT: hold DRIFT + steer, release to boost';
+    if (this.stats.gateCollections === 0) return 'GREEN GATE: drive through for a power-up';
+    if (this.playerPowerUps.held) return 'TAP the power-up slot on the left to use it';
+    return 'Follow the track through the START/FINISH gate';
+  }
+
+  private handleEvent(e: RaceEvent): void {
+    switch (e.type) {
+      case 'countdown':
+        this.audio.playCountdown(e.value);
+        this.triggerHaptic([15]);
+        break;
+      case 'cheat':
+        if (!this.bossActive) break;
+        this.stats.cheated = true;
+        this.rival.startCheatSurge();
+        this.audio.playVoltSurge();
+        this.showMessage(`${this.bossName()} CHEATS! VOLT SURGE!`, 2.0);
+        this.triggerHaptic([30, 20, 40]);
+        break;
+      case 'go':
+        this.audio.playGo();
+        this.showMessage('GO!', 1.0);
+        this.triggerHaptic([40]);
+        break;
+      case 'lap':
+        this.audio.playLap(e.isBest);
+        if (e.isBest) this.newBest = true;
+        this.showMessage(`LAP ${e.lapNumber}  ${formatTime(e.lapMs)}${e.isBest ? '  NEW BEST!' : ''}`, 2.5);
+        this.triggerHaptic([30, 40, 50]);
+        break;
+      case 'finish': {
+        const aheadFinished = this.opponentField.entries.filter((x) => x.finished).length + (this.bossActive && this.rivalFinished ? 1 : 0);
+        const finalPosition = this.raceDef.kind === 'tutorial' ? 1 : 1 + aheadFinished;
+        this.currentPlace = finalPosition;
+        this.finalPosition = finalPosition;
+        const won = finalPosition === 1;
+        if (this.bossActive && won) {
+          this.pulseMineJustUnlocked = unlockPulseMine();
+          this.audio.playFinish();
+          this.showMessage(`${this.bossName()} DEFEATED!`, 5);
+          this.triggerHaptic([50, 60, 80]);
+        } else if (this.bossActive) {
+          this.audio.playDefeat();
+          this.showMessage(`${this.bossName()} WINS THIS ONE`, 4);
+          this.triggerHaptic([120]);
+        } else if (won) {
+          this.audio.playFinish();
+          this.showMessage(this.raceDef.kind === 'tutorial' ? 'FIRST CONTACT COMPLETE!' : 'WINNER!', 4);
+          this.triggerHaptic([50, 60, 80]);
+        } else {
+          this.audio.playFinish();
+          this.showMessage(`FINISHED ${ordinal(finalPosition)}`, 3.5);
+          this.triggerHaptic([40, 40, 60]);
+        }
+        this.session.outcome = won ? 'win' : 'lose';
+        break;
+      }
+    }
+  }
+
+  private showMessage(text: string, seconds: number): void {
+    this.message = text;
+    this.messageTimer = seconds;
+  }
+
+  // ---------------------------------------------------------------- recovery
+
+  private beginRecovery(reason: 'stuck' | 'overturned' | 'manual'): void {
+    if (this.recovering) return;
+    this.recovering = true;
+    this.recoveryStage = 'out';
+    this.recoveryT = 0;
+    this.recoveryTarget = this.pickRecoveryIndex();
+    this.recoveryCount += 1;
+    this.stuckTime = 0;
+    this.overturnTime = 0;
+    const label = reason === 'stuck' ? 'STUCK - RECOVERING' : reason === 'overturned' ? 'FLIPPED - RECOVERING' : 'RESET';
+    this.showMessage(label, 1.2);
+    this.triggerHaptic([30]);
+  }
+
+  private pickRecoveryIndex(): number {
+    for (let i = this.history.length - 1; i >= 0; i--) {
+      if (this.simTime - this.history[i].time >= RECOVERY_SETTINGS.recovery_history_delay) {
+        return this.history[i].index;
+      }
+    }
+    if (this.history.length > 0) return this.history[0].index;
+    return wrapIndex(this.kartIndex - 40, this.track.count);
+  }
+
+  private updateRecovery(dt: number): void {
+    if (!this.recovering) return;
+    this.recoveryT += dt;
+    const dur = RECOVERY_SETTINGS.fade_duration;
+    if (this.recoveryStage === 'out' && this.recoveryT >= dur) {
+      this.placeKartAt(this.recoveryTarget);
+      this.recoveryStage = 'in';
+      this.recoveryT = 0;
+    } else if (this.recoveryStage === 'in' && this.recoveryT >= dur) {
+      this.recovering = false;
+      this.recoveryT = 0;
+    }
+  }
+
+  private fadeAmount(): number {
+    if (!this.recovering) return 0;
+    const dur = RECOVERY_SETTINGS.fade_duration;
+    return this.recoveryStage === 'out' ? Math.min(1, this.recoveryT / dur) : Math.max(0, 1 - this.recoveryT / dur);
+  }
+
+  private placeKartAt(index: number, lateral = 0): void {
+    const t = this.track;
+    const i = wrapIndex(index, t.count);
+    this.physics.reset(t.points[i].x + t.rightX[i] * lateral, t.points[i].z + t.rightZ[i] * lateral, t.headings[i], t.points[i].y + V.ride_height);
+    this.kartIndex = i;
+    this.lapTracker?.resync(i);
+    this.history = [];
+    this.historyTimer = 0;
+    this.chase.snap(this.physics.state);
+  }
+
+  // ---------------------------------------------------------------- loop
+
+  private readonly frame = (now: number): void => {
+    if (this.disposed) return;
+    const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+
+    if (!this.paused) {
+      this.clock += dt;
+      this.accumulator += dt;
+      let steps = 0;
+      while (this.accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
+        this.simulate(FIXED_DT);
+        this.accumulator -= FIXED_DT;
+        steps++;
+      }
+      if (steps >= MAX_SUBSTEPS) this.accumulator = 0;
+    }
+
+    this.adaptQuality(now);
+    this.render(dt);
+    this.rafId = requestAnimationFrame(this.frame);
+  };
+
+  /**
+   * Keeps slower phones playable: if a two-second window averages under 33 FPS, drop one
+   * quality step (sharper pixels first, then shadows). Quality never changes back mid-race.
+   */
+  private adaptQuality(now: number): void {
+    if (document.hidden || this.paused) { this.qualityFrom = 0; return; }
+    if (!this.qualityFrom) { this.qualityFrom = now; this.qualityFrames = 0; return; }
+    this.qualityFrames += 1;
+    const span = now - this.qualityFrom;
+    if (span < 2000) return;
+    const fps = (this.qualityFrames * 1000) / span;
+    this.qualityFrom = 0;
+    if (fps >= 33 || this.qualityStep >= 3) return;
+    this.qualityStep += 1;
+    if (this.qualityStep === 1) this.renderer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1));
+    if (this.qualityStep === 2) this.scene.traverse((o) => { if (o instanceof THREE.DirectionalLight) o.castShadow = false; });
+    if (this.qualityStep === 3) this.renderer.setPixelRatio(0.75);
+    this.resize();
+  }
+
+  /** Fixed-step gameplay update: race state, physics, rival, lap detection, recovery. */
+  private simulate(dt: number): void {
+    this.simTime += dt;
+
+    for (const e of this.session.update(dt)) this.handleEvent(e);
+
+    const st = this.physics.state;
+    const driving = this.session.phase === 'racing' && !this.recovering;
+
+    this.playerPowerUps.update(dt);
+    this.powerGates.update(dt);
+
+    // --- Race opponents -------------------------------------------------------
+    const phase = this.session.phase;
+    if (this.bossActive) {
+      // Robot Champion (boss race only): countdown cheat surge, Pulse Mine deployment and laps.
+      this.rival.update(dt, phase === 'racing', 1, -this.gapToRival());
+      if (this.rival.justCrashed && phase === 'racing') {
+        this.rivalKart.reactImpact(9);
+        this.rivalSparks = 16;
+        this.showMessage(`${this.bossName()} CRASHED!`, 1.6);
+        const away = Math.hypot(this.rival.state.x - st.x, this.rival.state.z - st.z);
+        if (away < 70) this.audio.playCollision(12 * (1 - away / 90));
+      }
+      if (this.rivalLap && (phase === 'racing' || phase === 'countdown')) {
+        if (this.rivalLap.update(this.rival.index).lapCompleted && phase === 'racing') {
+          this.rivalLaps += 1;
+          if (this.rivalLaps >= this.raceDef.laps) {
+            this.rivalFinished = true;
+            for (const e of this.session.finish('lose')) this.handleEvent(e);
+          }
+        }
+      }
+      if (this.mineDirector.step(dt, {
+        racing: phase === 'racing',
+        raceTime: this.session.raceTime,
+        playerLap: this.session.displayLap(),
+        rivalLead: -this.gapToRival(),
+        deploying: this.rival.isDeployingMine,
+      })) {
+        this.startRivalMineDeploy();
+      }
+      if (this.rival.justPlantedMine) this.mineSpawnPending = true;
+    } else if (this.opponentField.count > 0) {
+      // Qualifying races: a field of distinct alien racers (the tutorial has none).
+      const snapshot = this.racerSnapshot();
+      this.opponentField.update(dt, phase === 'racing', this.raceDef.laps, this.session.raceTime, this.lapTracker?.getProgress() ?? 0,
+        (exclude) => snapshot.filter((_, i) => i === 0 || i - 1 !== exclude));
+      for (const e of this.opponentField.entries) {
+        if (e.racer.justCrashed && phase === 'racing') {
+          const away = Math.hypot(e.racer.state.x - st.x, e.racer.state.z - st.z);
+          if (away < 42) this.audio.playCollision(8 * (1 - away / 55));
+        }
+      }
+    }
+    if (phase === 'racing' || phase === 'countdown') this.updateStandings();
+
+    if (!this.recovering) {
+      const raw = this.input.read();
+      // Steering sensitivity is applied here so the physics tuning stays in one place.
+      const input = { ...raw, steer: Math.max(-1, Math.min(1, raw.steer * this.steerSensitivity)) };
+      if (this.raceDef.kind === 'tutorial' && this.session.phase === 'racing') this.updateTutorial(st, input);
+      const before = projectToTrack(this.track, st.x, st.z, this.kartIndex);
+      const surfaceIdx = before.index;
+      this.physics.step(
+        dt,
+        input,
+        {
+          lateral: before.lateral,
+          rightX: this.track.rightX[surfaceIdx],
+          rightZ: this.track.rightZ[surfaceIdx],
+          onShoulder: Math.abs(before.lateral) > this.track.roadHalfWidth,
+        },
+        driving,
+      );
+      if (this.session.phase === 'countdown') {
+        // Human hero stays on the starting grid until the official start.
+        st.forwardSpeed = 0;
+        st.vx = 0;
+        st.vz = 0;
+      }
+      // Past the flag the kart rolls to a stop instead of coasting on.
+      if (this.session.phase === 'finished') st.forwardSpeed *= Math.exp(-1.5 * dt);
+
+      // Barrier collision constraint
+      const after = projectToTrack(this.track, st.x, st.z, surfaceIdx);
+      const limit = this.track.wallHalfWidth - V.collision_half_width;
+      this.physics.constrainToBarrier(after.lateral, this.track.rightX[after.index], this.track.rightZ[after.index], limit);
+
+      // Solid obstacles: rocks and crystal pillars push the kart back and cost speed.
+      for (const ob of this.obstacles.instances) {
+        if (this.physics.resolveObstacle(ob.x, ob.z, ob.radius)) {
+          this.pendingSparks = Math.min(14, this.pendingSparks + 4);
+          this.chase.shake(0.2);
+          this.kart.reactImpact(4);
+        }
+      }
+
+      // Kart-to-kart contact: hero vs every opponent on track (boss or qualifying field).
+      if (this.session.phase === 'racing') {
+        const rivals: Array<{ state: KartState; nudge: (v: number) => void; react?: (n: number) => void }> = [];
+        if (this.bossActive) rivals.push({ state: this.rival.state, nudge: (v) => this.rival.nudge(v), react: (n) => this.rivalKart.reactImpact(n) });
+        for (const e of this.opponentField.entries) rivals.push({ state: e.racer.state, nudge: (v) => e.racer.nudge(v) });
+        for (const o of rivals) {
+          const rs = o.state;
+          const dx = st.x - rs.x, dz = st.z - rs.z, dist = Math.hypot(dx, dz);
+          if (dist < KART_CONTACT && dist > 1e-3) {
+            const i = after.index, push = KART_CONTACT - dist;
+            const sideways = (dx * this.track.rightX[i] + dz * this.track.rightZ[i]) >= 0 ? 1 : -1;
+            st.x += this.track.rightX[i] * sideways * push * 0.6;
+            st.z += this.track.rightZ[i] * sideways * push * 0.6;
+            o.nudge(-sideways * push * 0.6);
+            if (this.contactTimer <= 0) {
+              this.contactTimer = 0.5;
+              this.audio.playCollision(5);
+              this.kart.reactImpact(4);
+              o.react?.(4);
+              this.pendingSparks = Math.min(14, this.pendingSparks + 5);
+              this.triggerHaptic([18]);
+            }
+          }
+        }
+        this.contactTimer = Math.max(0, this.contactTimer - dt);
+      }
+
+      this.kartIndex = after.index;
+      st.y = after.y + V.ride_height;
+
+      // Track boost pads
+      for (const pad of this.trackVisuals.boostPads) {
+        const dx = st.x - pad.position.x;
+        const dz = st.z - pad.position.z;
+        if (dx * dx + dz * dz < pad.radius * pad.radius && !st.padBoostActive) {
+          this.physics.triggerBoostPad();
+          this.audio.playBoostPad();
+          this.chase.shake(0.42);
+          this.showMessage('BOOST PAD!', 1.1);
+          this.triggerHaptic([30, 20, 40]);
+        }
+      }
+
+      // Barrier impact feedback (sound, shake, sparks, driver jolt)
+      if (st.impactSpeed > V.collision_sound_speed) {
+        this.audio.playCollision(st.impactSpeed);
+        this.chase.shake(Math.min(0.55, st.impactSpeed * 0.035));
+        this.pendingSparks = Math.min(14, this.pendingSparks + 7);
+        this.kart.reactImpact(st.impactSpeed);
+        this.triggerHaptic([25]);
+      }
+
+      if (st.driftTierUp) {
+        this.audio.playDriftTierUp(st.driftTier);
+        this.triggerHaptic([15]);
+      }
+
+      if (st.nitroJustStarted) {
+        this.audio.playNitro();
+        this.chase.shake(0.48);
+        const msg = st.activeNitroTier === 3 ? 'HYPER NITRO!' : st.activeNitroTier === 2 ? 'SUPER NITRO!' : 'NITRO BOOST!';
+        this.showMessage(msg, 1.2);
+        this.triggerHaptic([35, 30, 35]);
+      }
+
+      // Skidmarks
+      if (st.drifting || (input.brake && Math.abs(st.forwardSpeed) > 12)) {
+        const leftWorld = this.kart.root.localToWorld(this.kart.rearTireLeft.clone());
+        const rightWorld = this.kart.root.localToWorld(this.kart.rearTireRight.clone());
+        this.skidmarks.addSegment(leftWorld, rightWorld, st.y - V.ride_height);
+      } else {
+        this.skidmarks.endStroke();
+      }
+
+      // Checkpoints and laps (player)
+      if (this.lapTracker) {
+        const lapRes = this.lapTracker.update(this.kartIndex);
+        if (lapRes.checkpointPassed && !lapRes.lapCompleted) {
+          this.audio.playCheckpoint();
+          this.triggerHaptic([12]);
+        }
+        if (lapRes.lapCompleted) {
+          for (const e of this.session.completeLap()) this.handleEvent(e);
+        }
+      }
+
+      this.updateHealth(dt, input.brake, after.lateral);
+
+      // Wildlife: a crossing creature can be hit; it scurries away unharmed and the kart loses speed.
+      const hit = this.wildlife.update(dt, this.clock, st.x, st.z, this.kartIndex, driving);
+      if (hit) {
+        this.physics.applyWildlifeBump(hit.severity);
+        this.audio.playCollision(9);
+        this.chase.shake(0.3);
+        this.kart.reactImpact(5);
+        this.showMessage('WILDLIFE ON THE TRACK!', 1.4);
+      }
+    }
+
+    // Green PowerGates: award Plasma Shield or Volt Surge for the player (never Pulse Mine).
+    if (this.session.phase === 'racing' && !this.recovering) {
+      const results = this.powerGates.evaluateRacer('player', st.x, st.z, this.playerPowerUps.held !== null);
+      for (const r of results) {
+        if (r.outcome === 'awarded') {
+          const ev = this.playerPowerUps.store(r.powerUp);
+          if (ev.type === 'collected') {
+            this.stats.gateCollections += 1;
+            this.audio.playGateCollect();
+            const label = r.powerUp === 'plasmaShield' ? 'GOT PLASMA SHIELD!' : 'GOT VOLT SURGE!';
+            this.showMessage(label, 1.6);
+            this.triggerHaptic([20]);
+            for (const g of this.powerGates.gates) {
+              if (g.spec.id === r.gateId) {
+                for (let k = 0; k < 22; k++) {
+                  this.particles.emit(g.x + (Math.random() - 0.5) * 6, g.y + 0.6 + Math.random() * 3, g.z + (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 4, 2 + Math.random() * 4, (Math.random() - 0.5) * 4, 0.8, 0.3, 1.0, 0.45);
+                }
+              }
+            }
+          }
+        } else if (r.outcome === 'full') {
+          this.slotFullHintTimer = 0.8;
+        }
+      }
+
+      // Pulse Mines on the road: lifetime, expiry, shield absorb or impact.
+      const mineEvents = this.mines.update(dt, [{
+        id: 'player',
+        x: st.x,
+        y: st.y - V.ride_height,
+        z: st.z,
+        shielded: this.playerPowerUps.shieldActive,
+        immune: st.mineDisruptRemaining > 0,
+      }]);
+      for (const me of mineEvents) {
+        if (me.type === 'absorbed') {
+          this.playerPowerUps.tryAbsorb();
+          this.stats.minesAbsorbed += 1;
+          this.audio.playShieldAbsorb();
+          this.shockwaves.spawn(me.x, me.y, me.z, 0x3be8ff, 11, 0.55);
+          for (let k = 0; k < 28; k++) {
+            this.particles.emit(me.x, me.y + 0.8, me.z, (Math.random() - 0.5) * 20, Math.random() * 9, (Math.random() - 0.5) * 20, 0.6, 0.35, 0.95, 1.0);
+          }
+          this.showMessage('SHIELD BLOCKED IT!', 1.6);
+          this.triggerHaptic([25, 30, 25]);
+        } else if (me.type === 'hit' && me.racerId === 'player') {
+          this.physics.applyMineDisruption(this.effects.mineDisrupt, this.effects.mineSpeedKeep);
+          this.stats.mineHitsTaken += 1;
+          this.impactFlashTimer = 0.35;
+          this.audio.playMineHit();
+          this.shockwaves.spawn(me.x, me.y, me.z, 0xff4054, 14, 0.7);
+          this.shockwaves.spawn(me.x, me.y, me.z, 0xffb52e, 9, 0.45);
+          for (let k = 0; k < 40; k++) {
+            const warm = k % 3;
+            this.particles.emit(
+              me.x, me.y + 0.6, me.z,
+              (Math.random() - 0.5) * 28, 3 + Math.random() * 11, (Math.random() - 0.5) * 28,
+              0.7 + Math.random() * 0.4,
+              warm === 0 ? 1 : 1, warm === 0 ? 0.85 : 0.25, warm === 2 ? 0.9 : 0.25,
+            );
+          }
+          this.chase.shake(0.42);
+          this.kart.reactImpact(5);
+          this.showMessage('PULSE MINE HIT!', 1.4);
+          this.triggerHaptic([50, 30, 50]);
+        }
+      }
+    }
+
+    if (this.impactFlashTimer > 0) this.impactFlashTimer = Math.max(0, this.impactFlashTimer - dt);
+    if (this.slotFullHintTimer > 0) this.slotFullHintTimer = Math.max(0, this.slotFullHintTimer - dt);
+    this.updateRecovery(dt);
+  }
+
+  /** Starts Zarnok's 1-second jump-out deployment, choosing the side nearer the middle of the road. */
+  startRivalMineDeploy(): boolean {
+    if (!this.rival.startMineDeploy()) return false;
+    // Kart local +X points towards track-left (decreasing lateral), so pick side that moves toward centre.
+    this.deploySide = this.rival.lateral >= 0 ? 1 : -1;
+    return true;
+  }
+
+  /** Places the mine on the asphalt exactly where Zarnok's planting hand touched down. */
+  private placeMineAtHand(): void {
+    const rs = this.rival.state;
+    const handWorld = this.rivalKart.driver ? this.rivalKart.driver.bone('Hand.R').getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(rs.x, rs.y, rs.z);
+    let proj = projectToTrack(this.track, handWorld.x, handWorld.z, this.rival.index);
+    const lat = Math.max(-6.2, Math.min(6.2, proj.lateral));
+    const i = proj.index;
+    let mx = this.track.points[i].x + this.track.rightX[i] * lat;
+    let mz = this.track.points[i].z + this.track.rightZ[i] * lat;
+    const st = this.physics.state;
+    // Never drop a mine on top of the player.
+    if (Math.hypot(st.x - mx, st.z - mz) < 10) {
+      proj = projectToTrack(this.track, rs.x, rs.z, this.rival.index);
+      mx = this.track.points[proj.index].x + this.track.rightX[proj.index] * Math.max(-5, Math.min(5, this.rival.lateral));
+      mz = this.track.points[proj.index].z + this.track.rightZ[proj.index] * Math.max(-5, Math.min(5, this.rival.lateral));
+      if (Math.hypot(st.x - mx, st.z - mz) < 8) return;
+    }
+    this.mines.plant(mx, this.track.points[i].y, mz, this.track.headings[i]);
+    this.stats.minesPlanted += 1;
+    this.audio.playMineDeploy();
+    this.shockwaves.spawn(mx, this.track.points[i].y, mz, 0xff4054, 5.5, 0.4);
+  }
+
+  private updateHealth(dt: number, braking: boolean, lateral: number): void {
+    const st = this.physics.state;
+    this.upVector.set(0, 1, 0).applyQuaternion(this.kart.root.quaternion);
+    const upY = this.upVector.y;
+
+    if (this.session.phase !== 'racing') {
+      this.stuckTime = 0;
+      this.overturnTime = 0;
+      return;
+    }
+
+    const stuckNow = Math.abs(st.forwardSpeed) < RECOVERY_SETTINGS.stuck_speed && !braking;
+    this.stuckTime = stuckNow ? this.stuckTime + dt : 0;
+    if (this.stuckTime >= RECOVERY_SETTINGS.stuck_time) {
+      this.beginRecovery('stuck');
+      return;
+    }
+
+    this.overturnTime = upY < 0.3 ? this.overturnTime + dt : 0;
+    if (this.overturnTime >= RECOVERY_SETTINGS.overturned_time) {
+      this.beginRecovery('overturned');
+      return;
+    }
+
+    this.historyTimer += dt;
+    if (this.historyTimer >= RECOVERY_SETTINGS.recovery_sample_interval) {
+      this.historyTimer = 0;
+      if (Math.abs(lateral) < this.track.roadHalfWidth && st.forwardSpeed > 4 && upY > 0.9) {
+        this.history.push({ index: this.kartIndex, time: this.simTime });
+        if (this.history.length > HISTORY_CAPACITY) this.history.shift();
+      }
+    }
+  }
+
+  /** Per-frame presentation: transforms, effects, audio, camera and track visuals. */
+  private render(dt: number): void {
+    const st: KartState = this.physics.state;
+    const t = this.track;
+    const result: RaceResult = this.session.outcome ?? 'none';
+
+    // Hero kart
+    const i0 = wrapIndex(this.kartIndex - 1, t.count);
+    const i1 = wrapIndex(this.kartIndex + 1, t.count);
+    const slope = (t.points[i1].y - t.points[i0].y) / (2 * t.spacing);
+    const speedFactor = Math.min(1, Math.abs(st.forwardSpeed) / V.maximum_speed);
+    // The wheels stay on the road; the sprung body does the leaning (see kartModel).
+    const lean = st.steer * 0.025 * speedFactor;
+    this.kart.root.position.set(st.x, st.y + st.hopOffset + st.launchOffset, st.z);
+    this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch, st.heading, lean + st.launchSpin, 'YXZ');
+    this.kart.update(st, dt, this.clock, result);
+    this.shadow.position.set(st.x, st.y - V.ride_height + 0.05, st.z);
+
+    // Robot Champion (boss race only).
+    if (this.bossActive) {
+      const rs = this.rival.state;
+      this.rivalKart.root.position.set(rs.x, rs.y, rs.z);
+      this.rivalKart.root.rotation.set(0, rs.heading, rs.steer * -0.06, 'YXZ');
+      const deployingNow = this.rival.isDeployingMine;
+      this.rivalKart.update(rs, dt, this.clock, result === 'lose' ? 'win' : result === 'win' ? 'lose' : 'none', 0, deployingNow ? {
+        p: this.rival.deployProgress,
+        side: this.deploySide,
+        roadWorldY: rs.y - V.ride_height,
+        plantAt: POWERUP.mine_plant_point,
+      } : undefined);
+      this.handMineProp.visible = deployingNow && this.rival.deployProgress < POWERUP.mine_plant_point;
+      if (this.mineSpawnPending) {
+        this.mineSpawnPending = false;
+        this.placeMineAtHand();
+      }
+      this.rivalShadow.position.set(rs.x, rs.y - V.ride_height + 0.05, rs.z);
+    }
+
+    // Qualifying opponents: distinct alien vehicles and drivers.
+    for (let oi = 0; oi < this.opponentField.entries.length; oi++) {
+      const e = this.opponentField.entries[oi];
+      const os = e.racer.state;
+      const vm = this.opponentModels[oi];
+      if (!vm) continue;
+      vm.root.position.set(os.x, os.y, os.z);
+      vm.root.rotation.set(0, os.heading, 0, 'YXZ');
+      vm.update(os, dt, this.clock, 'none');
+      const sh = this.opponentShadows[oi];
+      if (sh) sh.position.set(os.x, os.y - V.ride_height + 0.05, os.z);
+      if (e.racer.justCrashed) {
+        this.spawnCrashSparks(os.x, os.y + 0.4, os.z);
+      }
+    }
+
+    // PowerGates, mines, shields and Volt Surge visuals.
+    this.powerGates.gates.forEach((g, idx) => {
+      this.gateVisuals[idx].update(g, this.clock, this.powerGates.countdownNumber(g), g.cooldownRemaining / this.powerGates.cooldownSeconds);
+    });
+    const liveMines = this.mines.mines.filter((m) => m.active);
+    for (let i = 0; i < this.mineVisualPool.length; i++) {
+      this.mineVisualPool[i].update(liveMines[i], this.clock);
+    }
+    this.shockwaves.update(dt);
+    this.shieldVisual.update(this.playerPowerUps.shieldActive, this.playerPowerUps.shieldRemaining, st.x, st.y, st.z, this.clock);
+    this.voltVisual.update(st.voltSurgeActive, st.x, st.y, st.z, this.clock);
+    if (this.bossActive) { const rs = this.rival.state; this.rivalVoltVisual.update(this.rival.voltActive, rs.x, rs.y, rs.z, this.clock); }
+
+    // Electric trails for active Volt Surges.
+    if (st.voltSurgeActive) this.emitVoltTrail(st);
+    if (this.bossActive && this.rival.voltActive) this.emitVoltTrail(this.rival.state);
+
+    this.trackVisuals.update(this.clock);
+    followSun(this.scene, st.x, st.z);
+    updateClouds(this.scene, dt);
+    this.skidmarks.update(dt);
+    this.emitEffects(st);
+    this.particles.update(dt);
+
+    this.audio.update({
+      speed: st.forwardSpeed,
+      maxSpeed: V.maximum_speed,
+      drifting: st.drifting,
+      nitroActive: st.nitroActive || st.padBoostActive,
+    });
+
+    if (this.messageTimer > 0) {
+      this.messageTimer -= dt;
+      if (this.messageTimer <= 0) this.message = null;
+    }
+
+    if (this.session.phase === 'intro') {
+      this.updateIntroCamera();
+    } else if (this.session.phase === 'finished') {
+      this.updateFinishCamera(dt);
+    } else {
+      this.finishTime = 0;
+      this.chase.update(dt, st, this.track, this.kartIndex);
+    }
+    this.renderer.render(this.scene, this.chase.camera);
+  }
+
+  /** Grid introduction: the camera orbits the hero and the nearest rival (or the hero alone in solo races). */
+  private updateIntroCamera(): void {
+    const p = 1 - this.session.introRemaining / RACE_INTRO_SECONDS;
+    const ease = p * p * (3 - 2 * p);
+    const hero = this.physics.state;
+    let fx = hero.x, fz = hero.z, hasFocus = false;
+    if (this.bossActive) {
+      fx = this.rival.state.x; fz = this.rival.state.z; hasFocus = true;
+    } else if (this.opponentField.entries.length) {
+      let best = Infinity;
+      for (const e of this.opponentField.entries) {
+        const d = Math.hypot(e.racer.state.x - hero.x, e.racer.state.z - hero.z);
+        if (d < best) { best = d; fx = e.racer.state.x; fz = e.racer.state.z; hasFocus = true; }
+      }
+    }
+    const mid = new THREE.Vector3(hasFocus ? (hero.x + fx) / 2 : hero.x, hero.y + 1.1, hasFocus ? (hero.z + fz) / 2 : hero.z);
+    const angle = (this.track.headings[this.kartIndex] || 0) + 1.0 - ease * 1.55;
+    const radius = (hasFocus ? 8.6 : 6.4) - ease * 2.4;
+    const cam = this.chase.camera;
+    cam.position.set(mid.x + Math.sin(angle) * radius, mid.y + 1.5 - ease * 0.6, mid.z + Math.cos(angle) * radius);
+    cam.lookAt(mid);
+    cam.fov = 50;
+    cam.updateProjectionMatrix();
+  }
+
+  private spawnCrashSparks(x: number, y: number, z: number): void {
+    for (let k = 0; k < 6; k++) {
+      const a = Math.random() * Math.PI * 2;
+      this.particles.emit(x, y, z, Math.cos(a) * 6, 2 + Math.random() * 4, Math.sin(a) * 6, 0.45, 1.0, 0.8, 0.3);
+    }
+  }
+
+  /** After the flag the camera swings round to the hero's face, leaving room for the results. */
+  private updateFinishCamera(dt: number): void {
+    this.finishTime += dt;
+    const st = this.physics.state;
+    const k = 1 - Math.exp(-3 * dt);
+    const a = st.heading + 0.5 + Math.sin(this.finishTime * 0.35) * 0.22;
+    const cam = this.chase.camera;
+    const want = new THREE.Vector3(st.x + Math.sin(a) * 4.6, st.y + 1.55, st.z + Math.cos(a) * 4.6);
+    // Look past the hero's shoulder so he sits in the left third of the picture.
+    const look = new THREE.Vector3(st.x + Math.cos(a) * 1.35, st.y + 1.0, st.z - Math.sin(a) * 1.35);
+    if (this.finishTime < 0.05) this.finishLook.set(st.x, st.y + 1, st.z);
+    cam.position.lerp(want, k);
+    this.finishLook.lerp(look, k * 1.3);
+    cam.lookAt(this.finishLook);
+    cam.fov += (44 - cam.fov) * k;
+    cam.updateProjectionMatrix();
+  }
+
+  private emitVoltTrail(st: KartState): void {
+    const back = 1.9;
+    const fx = Math.sin(st.heading), fz = Math.cos(st.heading);
+    for (let k = 0; k < 3; k++) {
+      const side = (Math.random() - 0.5) * 1.6;
+      this.particles.emit(
+        st.x - fx * back - fz * side,
+        st.y + 0.25 + Math.random() * 0.9,
+        st.z - fz * back + fx * side,
+        -fx * 12 + (Math.random() - 0.5) * 4,
+        0.8 + Math.random() * 2,
+        -fz * 12 + (Math.random() - 0.5) * 4,
+        0.42,
+        0.35, 0.95, 1.0,
+      );
+    }
+  }
+
+  private emitEffects(st: KartState): void {
+    const root = this.kart.root;
+    const fx = Math.sin(st.heading);
+    const fz = Math.cos(st.heading);
+    const rnd = (r: number) => (Math.random() - 0.5) * r;
+
+    if (st.nitroActive || st.padBoostActive) {
+      for (let k = 0; k < this.kart.exhaustPoints.length; k++) {
+        const p = root.localToWorld(this.kart.exhaustPoints[k].clone());
+        for (let j = 0; j < 2; j++) {
+          let cr = 0.2;
+          let cg = 0.9;
+          let cb = 1.0;
+          if (st.activeNitroTier === 3) {
+            cr = 1.0;
+            cg = 0.85;
+            cb = 0.2;
+          } else if (st.activeNitroTier === 2) {
+            cr = 1.0;
+            cg = 0.25;
+            cb = 0.7;
+          }
+          this.particles.emit(
+            p.x + rnd(0.2),
+            p.y + rnd(0.2),
+            p.z + rnd(0.2),
+            -fx * 15 + rnd(2.5),
+            rnd(1.8),
+            -fz * 15 + rnd(2.5),
+            0.35,
+            cr,
+            cg,
+            cb,
+          );
+        }
+      }
+    }
+
+    if (st.drifting) {
+      const wheels: THREE.Vector3[] = [new THREE.Vector3(-1.12, 0.4, -1.0), new THREE.Vector3(1.12, 0.4, -1.0)];
+      for (const w of wheels) {
+        const p = root.localToWorld(w.clone());
+        let sr = 0.45;
+        let sg = 0.32;
+        let sb = 0.75;
+        if (st.driftTier === 3) {
+          sr = 1.0;
+          sg = 0.88;
+          sb = 0.15;
+        } else if (st.driftTier === 2) {
+          sr = 1.0;
+          sg = 0.24;
+          sb = 0.68;
+        } else if (st.driftTier === 1) {
+          sr = 0.18;
+          sg = 0.88;
+          sb = 0.95;
+        }
+        this.particles.emit(p.x, p.y, p.z, rnd(2.0), 1.4 + Math.random() * 1.5, rnd(2.0), 0.65, sr, sg, sb);
+      }
+    }
+
+    for (let k = 0; k < 3 && this.rivalSparks > 0; k++, this.rivalSparks--) {
+      const p = this.rivalKart.root.position;
+      this.particles.emit(p.x, p.y + 0.6, p.z, rnd(12), 4 + Math.random() * 4, rnd(12), 0.5, 1.0, 0.8, 0.3);
+    }
+
+    if (this.pendingSparks > 0) {
+      const p = root.position;
+      for (let k = 0; k < 2 && this.pendingSparks > 0; k++, this.pendingSparks--) {
+        this.particles.emit(p.x, p.y + 0.6, p.z, rnd(12), 4 + Math.random() * 4, rnd(12), 0.42, 1.0, 0.85, 0.25);
+      }
+    }
+  }
+
+  private aspect(): number {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    return w / Math.max(1, h);
+  }
+
+  private resize(): void {
+    const w = this.container.clientWidth || window.innerWidth;
+    const h = this.container.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.chase.setAspect(w / Math.max(1, h));
+  }
+}
+
+/** 1 -> 1st, 2 -> 2nd, 3 -> 3rd, 4 -> 4th ... */
+export function ordinal(n: number): string {
+  const rem = n % 100;
+  if (rem >= 11 && rem <= 13) return `${n}th`;
+  return `${n}${n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th'}`;
+}

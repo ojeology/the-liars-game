@@ -1,0 +1,336 @@
+import { TrackData, wrapIndex } from '../track/trackData';
+import { OBSTACLE_SPECS } from '../track/obstacleSpecs';
+import { createKartState, KartState } from '../vehicle/kartPhysics';
+import { RIVAL_SETTINGS as R } from '../config/raceSettings';
+import { VEHICLE_SETTINGS as V } from '../config/vehicleSettings';
+import { POWERUP } from '../powerups/powerupTypes';
+
+/**
+ * The alien rival (ZARNOK).
+ *  - He wanders between racing lines and brakes for corners.
+ *  - He notices most rocks and crates and steers round them, but he misses some.
+ *    Collisions are real: they use the same positions and sizes as the player's.
+ *  - He accelerates on the player's own curve and never exceeds his top speed.
+ *  - He eases off when he is far ahead, so a mistake never ends the race for the player.
+ *
+ * He rides on the track rather than running full kart physics, which keeps him cheap on mobile.
+ */
+export interface RivalConfig {
+  startIndex: number;
+  /** Starting lateral position (positive = track-right). */
+  racingLine: number;
+  random?: () => number;
+  /** Per-racer stats. Unset values fall back to RIVAL_SETTINGS (Zarnok's boss tuning). */
+  topSpeed?: number;
+  cornerGrip?: number;
+  obstacleAwareness?: number;
+  maxClean?: number;
+  easeOffFrom?: number;
+  easeOffFull?: number;
+  easeOffStrength?: number;
+  /** Forward acceleration in u/s^2 (defaults to the player's own curve). */
+  accel?: number;
+}
+
+/** Another racer on the road; used so the AI can steer around traffic and overtake. */
+export interface OtherRacer {
+  x: number;
+  z: number;
+  speed: number;
+}
+
+
+const CURVE_WINDOW = 8;
+const BRAKE = 40;
+const RIDE_HEIGHT = 0.4;
+/** Half-width of the rival's kart for collisions. */
+const HALF_WIDTH = 1.0;
+const SIDE_SPEED = 5.5;
+
+export class RivalRacer {
+  readonly state: KartState = createKartState();
+  /** Lateral offset from the centreline (positive = track-right). */
+  lateral = 0;
+  /** Crashes in this race, and whether one started on the last update. */
+  crashes = 0;
+  justCrashed = false;
+  /** Scripted race-opening Volt Surge timers. */
+  cheatRemaining = 0;
+  cheatDuration = 0;
+  /** Volt Surge energy trail duration on the rival (used for visuals). */
+  voltVisualRemaining = 0;
+  /** Mine deployment progress: -1 when seated normally, 0..1 during the 1s sequence. */
+  mineDeployT = -1;
+  /** One-frame flag: Zarnok's hand touched the road and the mine should be placed now. */
+  justPlantedMine = false;
+  /** True during the mining sequence's normal-driving limit check. */
+  deployingMine = false;
+  deploysStarted = 0;
+  deploysCompleted = 0;
+  private minePlantedInRun = false;
+  private readonly corner: Float32Array;
+  private readonly random: () => number;
+  private s = 0;
+  private speed = 0;
+  private side = 0;
+  private line = 0;
+  private lineTimer = 0;
+  private spin = 0;
+  private readonly seen = new Map<number, boolean>();
+  private clean = 0;
+
+  private readonly topSpeed: number;
+  private readonly cornerGrip: number;
+  private readonly awareness: number;
+  private readonly maxClean: number;
+  private readonly easeFrom: number;
+  private readonly easeFull: number;
+  private readonly easeStrength: number;
+  private readonly accel: number;
+
+  constructor(private readonly track: TrackData, private readonly cfg: RivalConfig) {
+    this.random = cfg.random ?? Math.random;
+    this.topSpeed = cfg.topSpeed ?? R.top_speed;
+    this.cornerGrip = cfg.cornerGrip ?? R.corner_grip;
+    this.awareness = cfg.obstacleAwareness ?? R.obstacle_awareness;
+    this.maxClean = cfg.maxClean ?? R.max_clean_obstacles;
+    this.easeFrom = cfg.easeOffFrom ?? R.ease_off_from;
+    this.easeFull = cfg.easeOffFull ?? R.ease_off_full;
+    this.easeStrength = cfg.easeOffStrength ?? R.ease_off_strength;
+    this.accel = cfg.accel ?? V.acceleration;
+    this.corner = this.buildCornerSpeeds();
+    this.reset(cfg.startIndex);
+  }
+
+  reset(startIndex: number): void {
+    this.s = wrapIndex(startIndex, this.track.count);
+    this.speed = 0;
+    this.side = 0;
+    this.lateral = this.line = this.cfg.racingLine;
+    this.lineTimer = 3;
+    this.spin = 0;
+    this.crashes = 0;
+    this.justCrashed = false;
+    this.cheatRemaining = 0;
+    this.cheatDuration = 0;
+    this.voltVisualRemaining = 0;
+    this.mineDeployT = -1;
+    this.deployingMine = false;
+    this.justPlantedMine = false;
+    this.deploysStarted = 0;
+    this.deploysCompleted = 0;
+    this.minePlantedInRun = false;
+    this.seen.clear();
+    this.clean = 0;
+    this.applyState();
+  }
+
+  get index(): number {
+    return Math.floor(this.s) % this.track.count;
+  }
+
+  get isSpinning(): boolean {
+    return this.spin > 0;
+  }
+
+  /** Starts Zarnok's scripted race-opening Volt Surge (ignores his normal top speed briefly). */
+  startCheatSurge(): void {
+    this.cheatDuration = R.cheat_seconds;
+    this.cheatRemaining = R.cheat_seconds;
+    this.voltVisualRemaining = R.cheat_seconds + 0.6;
+  }
+
+  /** Starts the 1-second jump-out, plant, jump-back animation. Returns false if busy. */
+  startMineDeploy(): boolean {
+    if (this.mineDeployT >= 0) return false;
+    this.mineDeployT = 0;
+    this.deployingMine = true;
+    this.minePlantedInRun = false;
+    this.deploysStarted += 1;
+    return true;
+  }
+
+  get isDeployingMine(): boolean {
+    return this.mineDeployT >= 0;
+  }
+
+  /** 0..1 sequence progress, or 1 when idle. */
+  get deployProgress(): number {
+    return this.mineDeployT >= 0 ? this.mineDeployT : 1;
+  }
+
+  /** True when his Volt Surge is visually active (start cheat). */
+  get voltActive(): boolean {
+    return this.voltVisualRemaining > 0;
+  }
+
+  /** Shoves the rival sideways (kart-to-kart contact). */
+  nudge(amount: number): void {
+    this.lateral = Math.max(-8, Math.min(8, this.lateral + amount));
+  }
+
+  /**
+   * @param active false before the GO signal
+   * @param speedMultiplier below 1 while the HEAD BOOST trap slows him
+   * @param lead how far he is ahead of the player, in world units (negative = behind)
+   */
+  update(dt: number, active: boolean, speedMultiplier = 1, lead = 0, others: OtherRacer[] = []): void {
+    const n = this.track.count, i = this.index, step = this.track.spacing;
+    this.justCrashed = false;
+    this.justPlantedMine = false;
+
+    // Advance the 1-second mine deployment state machine.
+    if (this.mineDeployT >= 0) {
+      const prev = this.mineDeployT;
+      this.mineDeployT = Math.min(1, this.mineDeployT + dt / POWERUP.mine_deploy_seconds);
+      if (!this.minePlantedInRun && prev < POWERUP.mine_plant_point && this.mineDeployT >= POWERUP.mine_plant_point) {
+        this.minePlantedInRun = true;
+        this.justPlantedMine = true;
+      }
+      if (this.mineDeployT >= 1) {
+        this.mineDeployT = -1;
+        this.deployingMine = false;
+        this.deploysCompleted += 1;
+      }
+    }
+    if (this.cheatRemaining > 0) this.cheatRemaining = Math.max(0, this.cheatRemaining - dt);
+    if (this.voltVisualRemaining > 0) this.voltVisualRemaining = Math.max(0, this.voltVisualRemaining - dt);
+
+    // Pick a new racing line now and then, like a driver hunting for the best route.
+    this.lineTimer -= dt;
+    if (this.lineTimer <= 0) {
+      this.lineTimer = 2.5 + this.random() * 3;
+      this.line = -5 + this.random() * 10;
+    }
+
+    let want = this.cheatRemaining > 0 ? -1.5 : this.line;
+    const upcoming: Array<{ lateral: number; radius: number }> = [];
+    for (const ob of OBSTACLE_SPECS) {
+      const ahead = wrapIndex(ob.sample - i, n) * step;
+      if (ahead > 58 || ahead <= 0) { this.seen.delete(ob.sample); continue; }
+      if (!this.seen.has(ob.sample)) {
+        const lapse = this.cheatRemaining > 0 ? false : ++this.clean > this.maxClean;
+        this.seen.set(ob.sample, !lapse && this.random() < this.awareness);
+        if (lapse) { this.clean = 0; }
+      }
+      // A lapse (or deliberately overlooked obstacle) means he simply misses it.
+      if (this.seen.get(ob.sample)) upcoming.push(ob);
+    }
+    if (upcoming.length) {
+      // Pick the safest lane among a few realistic road lanes, preferring his current line.
+      const lanes = [-5.8, -3.0, 0, 3.0, 5.8];
+      let best = want, bestScore = Infinity;
+      for (const lane of lanes) {
+        let score = Math.abs(lane - want) * 0.35 + Math.abs(lane - this.lateral) * 0.12;
+        for (const ob of upcoming) {
+          const clear = ob.radius + HALF_WIDTH + 0.8;
+          if (Math.abs(ob.lateral - lane) < clear) score += 100;
+        }
+        if (score < bestScore) { bestScore = score; best = lane; }
+      }
+      want = best;
+    }
+    // Traffic awareness: if another racer is right ahead in our lane, swing out to pass.
+    let blocked = 0;
+    if (others.length) {
+      const tx = this.track.tangentX[i], tz = this.track.tangentZ[i], rx = this.track.rightX[i], rz = this.track.rightZ[i];
+      for (const o of others) {
+        const dx = o.x - this.state.x, dz = o.z - this.state.z;
+        const along = dx * tx + dz * tz, across = dx * rx + dz * rz;
+        if (along > 0.6 && along < 7.5 && Math.abs(across) < 2.5 && o.speed < this.speed + 2) blocked += across >= 0 ? -1 : 1;
+      }
+    }
+    if (blocked !== 0) want = Math.max(-6, Math.min(6, this.lateral + Math.sign(blocked) * 2.6));
+    if (this.spin > 0) this.spin = Math.max(0, this.spin - dt);
+    const ease = this.cheatRemaining > 0 ? 0 : Math.max(0, Math.min(1, (lead - this.easeFrom) / (this.easeFull - this.easeFrom)));
+    let limit = active ? this.corner[i] * speedMultiplier * (1 - ease * (1 - this.easeStrength)) : 0;
+    // Keep believable forward movement while he is planting a mine behind him.
+    if (this.isDeployingMine && active) limit = Math.min(this.corner[i], 26);
+    if (this.cheatRemaining > 0) {
+      limit = R.cheat_speed; // Volt Surge during the countdown!
+    }
+    if (this.cheatRemaining > 0) {
+      this.speed = Math.min(limit, this.speed + 44 * dt);
+    } else if (this.speed > limit) this.speed = Math.max(limit, this.speed - BRAKE * dt);
+    else if (this.spin <= 0) this.speed = Math.min(limit, this.speed + (this.accel * (1 - this.speed / V.maximum_speed) - V.rolling_drag * this.speed) * dt);
+
+    this.s = (this.s + (this.speed * dt) / step) % n;
+    // Sideways movement needs forward speed and eases in and out.
+    const maxSide = SIDE_SPEED * Math.min(1, this.speed / 20);
+    const target = Math.max(-maxSide, Math.min(maxSide, (want - this.lateral) * 2.2));
+    this.side += (target - this.side) * Math.min(1, dt * 5);
+    this.lateral = Math.max(-8, Math.min(8, this.lateral + this.side * dt));
+
+    this.collide();
+    this.applyState();
+  }
+
+  /** Real contact with rocks and crates. */
+  private collide(): void {
+    const n = this.track.count;
+    for (const ob of OBSTACLE_SPECS) {
+      let along = (ob.sample - this.s) * this.track.spacing;
+      if (along < (-n * this.track.spacing) / 2) along += n * this.track.spacing;
+      const across = ob.lateral - this.lateral;
+      const r = ob.radius + HALF_WIDTH * 0.9;
+      if (along < -0.5 || Math.hypot(along, across) >= r) continue;
+      if (this.spin <= 0) {
+        this.crashes += 1;
+        this.clean = 0;
+        this.justCrashed = true;
+        this.spin = R.crash_seconds;
+        this.speed *= R.crash_speed_kept;
+      }
+      // Thrown to the roomier side of the obstacle: a quick sideways shove, not a teleport.
+      const dir = across > 0 ? -1 : 1;
+      this.lateral = Math.max(-8, Math.min(8, this.lateral + dir * 0.25));
+      this.side = dir * 5.2;
+      this.line = Math.max(-6, Math.min(6, ob.lateral + dir * r));
+      this.lineTimer = 1.6;
+    }
+  }
+
+  private applyState(): void {
+    const st = this.state, t = this.track, i0 = this.index, i1 = (i0 + 1) % t.count;
+    const k = this.s - Math.floor(this.s), a = t.points[i0], b = t.points[i1];
+    st.x = a.x + (b.x - a.x) * k + t.rightX[i0] * this.lateral;
+    st.z = a.z + (b.z - a.z) * k + t.rightZ[i0] * this.lateral;
+    st.y = a.y + (b.y - a.y) * k + RIDE_HEIGHT;
+    let turn = t.headings[wrapIndex(i0 + 6, t.count)] - t.headings[i0];
+    while (turn > Math.PI) turn -= Math.PI * 2;
+    while (turn < -Math.PI) turn += Math.PI * 2;
+    let dh = t.headings[i1] - t.headings[i0];
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    // Track-right is a decreasing heading, so moving right turns the nose that way.
+    const crab = this.speed > 1 ? Math.atan2(this.side, Math.max(12, this.speed)) : 0;
+    const spun = this.spin > 0 ? Math.PI * 2 * (this.spin / R.crash_seconds) ** 2 : 0;
+    st.heading = t.headings[i0] + dh * k - crab + spun;
+    st.steer = Math.max(-1, Math.min(1, -turn * 2.2 + this.side * 0.12));
+    st.forwardSpeed = this.speed;
+    st.vx = Math.sin(st.heading) * this.speed;
+    st.vz = Math.cos(st.heading) * this.speed;
+    st.bodyRoll = st.steer * 0.05;
+    st.drifting = Math.abs(turn) > 0.24 && this.speed > 22;
+    st.braking = this.speed > this.corner[i0] + 1;
+  }
+
+  /** Highest speed at every sample that still allows braking in time for the corners ahead. */
+  private buildCornerSpeeds(): Float32Array {
+    const { count, headings, spacing } = this.track;
+    const out = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      let dh = headings[wrapIndex(i + CURVE_WINDOW, count)] - headings[wrapIndex(i - CURVE_WINDOW, count)];
+      while (dh > Math.PI) dh -= Math.PI * 2;
+      while (dh < -Math.PI) dh += Math.PI * 2;
+      const curvature = Math.abs(dh) / (2 * CURVE_WINDOW * spacing);
+      out[i] = Math.min(this.topSpeed, Math.sqrt(this.cornerGrip / Math.max(curvature, 0.004)));
+    }
+    // Sweep backwards twice around the loop so braking zones wrap across the finish line.
+    for (let j = count * 2 - 1; j >= 0; j--) {
+      const i = j % count, next = out[(i + 1) % count];
+      out[i] = Math.min(out[i], Math.sqrt(next * next + 2 * BRAKE * 0.7 * spacing));
+    }
+    return out;
+  }
+}
