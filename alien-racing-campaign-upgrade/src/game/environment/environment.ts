@@ -19,17 +19,37 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** Per-race visual themes (Beach-Buggy-style: every race looks like a different world). */
+export type WorldTheme = 'beach' | 'alien' | 'dusk' | 'night' | 'robot';
+
+export interface WorldThemeSpec {
+  skyTop: number; skyMid: number; skyHorizon: number;
+  fog: number; fogNear: number; fogFar: number;
+  hemiSky: number; hemiGround: number; hemiInt: number;
+  sunColor: number; sunInt: number;
+  groundTint: number; lake: number; lamp: number;
+}
+
+export const WORLD_THEMES: Record<WorldTheme, WorldThemeSpec> = {
+  beach: { skyTop: 0x1e6fd9, skyMid: 0x5ec8f2, skyHorizon: 0xffd9a0, fog: 0xffe0b3, fogNear: 200, fogFar: 760, hemiSky: 0xbfe8ff, hemiGround: 0xe8c98a, hemiInt: 1.35, sunColor: 0xfff2d8, sunInt: 2.0, groundTint: 0xffe6bd, lake: 0x2fd4e8, lamp: 0xfff4d6 },
+  alien: { skyTop: 0x2a0f5c, skyMid: 0x7b2cbf, skyHorizon: 0xff8fb1, fog: 0xf3a0c4, fogNear: 220, fogFar: 780, hemiSky: 0xffd6f0, hemiGround: 0x2aa86e, hemiInt: 1.25, sunColor: 0xfff0d0, sunInt: 1.85, groundTint: 0xffffff, lake: 0x2de2e6, lamp: 0xffe9a8 },
+  dusk: { skyTop: 0x3a1654, skyMid: 0xb23a7d, skyHorizon: 0xff9a4a, fog: 0xf0a06a, fogNear: 190, fogFar: 700, hemiSky: 0xffc4a3, hemiGround: 0x6b4a5e, hemiInt: 1.15, sunColor: 0xffb066, sunInt: 1.9, groundTint: 0xffd9c0, lake: 0xff8fb1, lamp: 0xffc46b },
+  night: { skyTop: 0x070418, skyMid: 0x1c0f3d, skyHorizon: 0x4a2a7a, fog: 0x2a1a52, fogNear: 150, fogFar: 620, hemiSky: 0x8a7ad8, hemiGround: 0x1c3a34, hemiInt: 0.95, sunColor: 0xbcd8ff, sunInt: 1.25, groundTint: 0xbfa8e8, lake: 0x2de2e6, lamp: 0x9df3ff },
+  robot: { skyTop: 0x1a0508, skyMid: 0x5c1420, skyHorizon: 0xb23a2e, fog: 0x7a2a30, fogNear: 130, fogFar: 560, hemiSky: 0xff9a8a, hemiGround: 0x3a2020, hemiInt: 1.0, sunColor: 0xff8a5e, sunInt: 1.6, groundTint: 0xd8a08a, lake: 0xff5a3c, lamp: 0xff7a4a },
+};
+
 /** Adds sky, fog, lights, celestial ringed planet, and ground to the scene. */
-export function addSkyAndLighting(scene: THREE.Scene): void {
-  scene.fog = new THREE.Fog(PALETTE.fog, 220, 780);
+export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien'): void {
+  const spec = WORLD_THEMES[theme];
+  scene.fog = new THREE.Fog(spec.fog, spec.fogNear, spec.fogFar);
 
   // Gradient sky dome drawn with vertex colours (no texture needed).
   const skyGeo = new THREE.SphereGeometry(900, 24, 16);
   const pos = skyGeo.attributes.position;
   const colors = new Float32Array(pos.count * 3);
-  const top = colorOf(PALETTE.skyTop);
-  const mid = colorOf(PALETTE.skyMid);
-  const horizon = colorOf(PALETTE.skyHorizon);
+  const top = colorOf(spec.skyTop);
+  const mid = colorOf(spec.skyMid);
+  const horizon = colorOf(spec.skyHorizon);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const h = THREE.MathUtils.clamp(pos.getY(i) / 900, 0, 1);
@@ -49,7 +69,7 @@ export function addSkyAndLighting(scene: THREE.Scene): void {
 
   // Two alien suns / moons as soft glowing sprites.
   const glow = makeGlowDotTexture();
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: PALETTE.sun, fog: false, depthWrite: false }));
+  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: spec.sunColor, fog: false, depthWrite: false }));
   sun.position.set(-420, 230, -560);
   sun.scale.set(260, 260, 1);
   scene.add(sun);
@@ -99,12 +119,12 @@ export function addSkyAndLighting(scene: THREE.Scene): void {
   scene.add(stars);
 
   // Lighting: one hemisphere light and one directional light with no shadows.
-  const hemi = new THREE.HemisphereLight(0xffd6f0, 0x2aa86e, 1.25);
+  const hemi = new THREE.HemisphereLight(spec.hemiSky, spec.hemiGround, spec.hemiInt);
   scene.add(hemi);
 
   // Key light: a warm sun that casts shadows. The shadow camera is small and follows
   // the kart (see followSun), so only the nearby track and karts cost shadow-map time.
-  const sunLight = new THREE.DirectionalLight(0xfff0d0, 1.85);
+  const sunLight = new THREE.DirectionalLight(spec.sunColor, spec.sunInt);
   sunLight.position.set(-38, 62, 26);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
@@ -157,7 +177,7 @@ export function addSkyAndLighting(scene: THREE.Scene): void {
   groundTex.repeat.set(240, 240);
   const groundGeo = new THREE.PlaneGeometry(2400, 2400);
   groundGeo.rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: groundTex }));
+  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: groundTex, color: spec.groundTint }));
   ground.position.y = GROUND_Y;
   ground.name = 'ground';
   scene.add(ground);
@@ -183,7 +203,7 @@ export function updateClouds(scene: THREE.Scene, dt: number): void {
 }
 
 /** Places trees, rocks, crystals and landmarks outside the barriers. */
-export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene): void {
+export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme: WorldTheme = 'alien'): void {
   const rnd = mulberry32(2026);
 
   type Spot = { x: number; z: number; rotY: number };
@@ -388,17 +408,72 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene): void 
     });
   }
 
-  addLandmarks(scene);
+  // Trackside lamp posts whipping past the barriers: cheap parallax that sells
+  // speed by day and turns night/robot races into neon corridors.
+  {
+    const lampMat = new THREE.MeshBasicMaterial({ color: WORLD_THEMES[theme].lamp });
+    const poleGeo = new THREE.CylinderGeometry(0.07, 0.1, 4.4, 6);
+    poleGeo.translate(0, 2.2, 0);
+    const headGeo = new THREE.SphereGeometry(0.26, 10, 8);
+    const nLamps = Math.floor(track.count / 45);
+    const poles = new THREE.InstancedMesh(poleGeo, new THREE.MeshLambertMaterial({ color: 0x2e2748 }), nLamps);
+    const heads = new THREE.InstancedMesh(headGeo, lampMat, nLamps);
+    for (let k = 0; k < nLamps; k++) {
+      const i = (k * 45) % track.count;
+      const side = k % 2 === 0 ? 1 : -1;
+      const off = side * (track.wallHalfWidth + 1.8);
+      v3.set(track.points[i].x + track.rightX[i] * off, track.points[i].y - 0.3, track.points[i].z + track.rightZ[i] * off);
+      const identity = new THREE.Quaternion();
+      const one = new THREE.Vector3(1, 1, 1);
+      m4.compose(v3, identity, one);
+      poles.setMatrixAt(k, m4);
+      v3.y += 4.5;
+      m4.compose(v3, identity, one);
+      heads.setMatrixAt(k, m4);
+    }
+    poles.instanceMatrix.needsUpdate = true;
+    heads.instanceMatrix.needsUpdate = true;
+    scene.add(poles, heads);
+  }
+
+  // Beach props for the tutorial's sunny shoreline theme.
+  if (theme === 'beach') {
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0xf0ead8 });
+    const canopyMats = [0xff5a6e, 0x2fb9e8, 0xffb52e].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+    const umbGeo = new THREE.ConeGeometry(1.7, 0.55, 10);
+    const poleGeo = new THREE.CylinderGeometry(0.05, 0.05, 2.4, 6);
+    poleGeo.translate(0, 1.2, 0);
+    findSpot(12, 19, 30).forEach((sp, k) => {
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.set(sp.x, GROUND_Y, sp.z);
+      pole.rotation.z = (rnd() - 0.5) * 0.24;
+      scene.add(pole);
+      const canopy = new THREE.Mesh(umbGeo, canopyMats[k % canopyMats.length]);
+      canopy.position.set(sp.x, GROUND_Y + 2.35, sp.z);
+      canopy.rotation.copy(pole.rotation);
+      canopy.rotation.y = sp.rotY;
+      scene.add(canopy);
+    });
+    const ballGeo = new THREE.SphereGeometry(0.45, 12, 10);
+    const ballMats = [0xff5a6e, 0xffffff, 0x2fb9e8].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+    findSpot(9, 18, 27).forEach((sp, k) => {
+      const ball = new THREE.Mesh(ballGeo, ballMats[k % ballMats.length]);
+      ball.position.set(sp.x, GROUND_Y + 0.45, sp.z);
+      scene.add(ball);
+    });
+  }
+
+  addLandmarks(scene, theme);
 }
 
 /** Hand-placed landmarks that give each part of the lap a memorable identity. */
-function addLandmarks(scene: THREE.Scene): void {
+function addLandmarks(scene: THREE.Scene, theme: WorldTheme = 'alien'): void {
   // Alien lake in the infield.
   const lakeGeo = new THREE.CircleGeometry(24, 32);
   lakeGeo.rotateX(-Math.PI / 2);
   const lake = new THREE.Mesh(
     lakeGeo,
-    new THREE.MeshBasicMaterial({ color: PALETTE.cyan, transparent: true, opacity: 0.55, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: WORLD_THEMES[theme].lake, transparent: true, opacity: 0.55, depthWrite: false }),
   );
   lake.position.set(-20, GROUND_Y + 0.08, 20);
   scene.add(lake);

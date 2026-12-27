@@ -81,7 +81,7 @@ button {
 .hud-tl { top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
 .hud-tr { top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: flex; gap: 8px; align-items: flex-start; }
 .hud-bottom { bottom: max(8px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); }
-.standing { display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 12px; }
+.standing { position: relative; display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 12px; }
 .standing .place { font-size: clamp(34px, 12vh, 60px); font-weight: 900; font-style: italic; line-height: 1; color: #d9b8ff; min-width: 1.35em; }
 .standing .place.is-first { color: #ffd23f; }
 .standing sup { font-size: 0.4em; margin-left: 1px; }
@@ -143,7 +143,12 @@ button {
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .result .tip { margin: 8px 0 0; font-size: clamp(12px, 3.5vh, 15px); line-height: 1.35; color: #c9ffb0; font-weight: 600; }
 .result .row { margin-top: 12px; }
-@media (prefers-reduced-motion: reduce) { .toast, .count, .versus, .result { animation-duration: 0.01s; animation-delay: 0s; } }
+@media (prefers-reduced-motion: reduce) { .toast, .count, .versus, .result, .speed-lines, .pos-pop { animation-duration: 0.01s; animation-delay: 0s; } }
+
+.pos-pop { position: absolute; left: 76px; top: -10px; font-size: 20px; font-weight: 900; text-shadow: 0 2px 0 rgba(10,2,26,0.85); pointer-events: none; animation: pos-pop 0.9s ease-out both; }
+@keyframes pos-pop { 0% { transform: scale(0.6) translateY(6px); opacity: 0; } 18% { opacity: 1; } 100% { transform: scale(1.15) translateY(-10px); opacity: 0; } }
+.speed-lines { position: absolute; inset: 0; pointer-events: none; background: repeating-conic-gradient(from 0deg at 50% 50%, transparent 0deg 5deg, rgba(255,255,255,0.55) 5deg 6deg, transparent 6deg 11deg); -webkit-mask-image: radial-gradient(ellipse at center, transparent 52%, #000 78%); mask-image: radial-gradient(ellipse at center, transparent 52%, #000 78%); transition: opacity 0.25s ease-out; animation: speedlines-pulse 0.5s ease-in-out infinite alternate; }
+@keyframes speedlines-pulse { from { transform: scale(1); } to { transform: scale(1.03); } }
 
 /* ---------- Landing page ---------- */
 .landing { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: clamp(8px, 3vh, 20px); padding: 12px max(24px, env(safe-area-inset-left)); width: min(420px, 48vw); color: #fff; }

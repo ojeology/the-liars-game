@@ -283,6 +283,15 @@ export function createKartModel(options: KartOptions): KartModel {
     flames.push({ group: rig, outer, mid, core, glow });
   }
 
+  // Boost plume: one wide tapered energy cone trailing the whole kart (the
+  // Beach-Buggy-style volume trail). Tier 3 cycles rainbow like the classics.
+  const plumeGeo = new THREE.ConeGeometry(0.55, 3.4, 14);
+  plumeGeo.rotateX(-Math.PI / 2);
+  const plume = new THREE.Mesh(plumeGeo, new THREE.MeshBasicMaterial({ color: colors.flame, transparent: true, opacity: 0.2, depthWrite: false }));
+  plume.position.set(0, 0.72, -3.6);
+  plume.visible = false;
+  body.add(plume);
+
   // Tail lights
   for (const side of [-1, 1]) {
     body.add(placed(rbox(0.3, 0.1, 0.06, 0.02, tailLight), side * 0.55, 0.62, -1.82));
@@ -437,7 +446,7 @@ export function createKartModel(options: KartOptions): KartModel {
       // Sprung body: bounces on the suspension over kerbs and bumps, pitches under
       // acceleration/braking and rolls in corners. Wheels stay planted on the road.
       body.position.y = state.suspensionY;
-      body.rotation.set(state.suspensionPitch, 0, state.suspensionRoll + state.bodyRoll * 0.4, 'YXZ');
+      body.rotation.set(state.suspensionPitch - (state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 0.04 : 0), 0, state.suspensionRoll + state.bodyRoll * 0.7, 'YXZ');
       // Brake lights brighten while braking; headlights pulse during a boost.
       tailLight.color.setHex(state.braking ? 0xff2d55 : 0x6b1030);
       const glowPulse = state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 0.8 + Math.sin(time * 30) * 0.2 : 0.7;
@@ -482,6 +491,15 @@ export function createKartModel(options: KartOptions): KartModel {
           const gs = (0.38 + Math.sin(time * 31) * 0.12) * lengthMult;
           f.glow.scale.set(gs, gs, 1);
         }
+      }
+      plume.visible = showFlame;
+      if (showFlame) {
+        const pm = plume.material as THREE.MeshBasicMaterial;
+        if (state.activeNitroTier === 3) pm.color.setHSL((time * 0.6) % 1, 0.9, 0.6);
+        else pm.color.setHex(tierColor);
+        const plength = (state.activeNitroTier === 3 ? 1.5 : state.activeNitroTier === 2 ? 1.25 : 1.0) * (0.92 + Math.sin(time * 30) * 0.1);
+        plume.scale.set(1, 1, plength);
+        plume.position.z = -1.9 - 1.7 * plength;
       }
     },
     reactImpact(strength: number) {

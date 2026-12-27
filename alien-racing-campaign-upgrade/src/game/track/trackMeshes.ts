@@ -436,6 +436,7 @@ export function buildTrackVisuals(track: TrackData): TrackVisuals {
       // The corner boards blink softly, like race-control panels.
       boardMat.color.setScalar(0.86 + Math.sin(time * 5) * 0.14);
       lipMat.color.setHex(0xff9a2e).multiplyScalar(0.85 + Math.sin(time * 6) * 0.15);
+      boostPadMat.color.setScalar(0.85 + Math.sin(time * 6) * 0.2);
       // Drift strips pulse and flow energy towards the corner.
       stripMat.opacity = 0.82 + Math.sin(time * 3.4) * 0.14;
       stripEdgeMat.opacity = 0.75 + Math.sin(time * 3.4 + 0.7) * 0.2;

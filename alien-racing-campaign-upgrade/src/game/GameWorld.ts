@@ -4,7 +4,7 @@ import { CameraMode, RACE_SETTINGS, RECOVERY_SETTINGS } from './config/raceSetti
 import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/trackData';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
-import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds } from './environment/environment';
+import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
 import { KartPhysics, KartState } from './vehicle/kartPhysics';
 import { ButtonName, InputController } from './input/inputController';
@@ -369,8 +369,14 @@ export class GameWorld {
     this.trackVisuals.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.receiveShadow = true;
     });
-    addSkyAndLighting(this.scene);
-    addEnvironmentDecor(this.track, this.scene);
+    // Per-race world theme: each race reads as a different place (beach tutorial,
+    // alien day, sunset dusk, neon night, Robot Territory forge).
+    const worldTheme: WorldTheme = this.raceDef.kind === 'tutorial' ? 'beach'
+      : this.raceDef.kind === 'boss' ? 'robot'
+      : this.raceDef.id === 'race3' ? 'dusk'
+      : this.raceDef.id === 'race4' ? 'night' : 'alien';
+    addSkyAndLighting(this.scene, worldTheme);
+    addEnvironmentDecor(this.track, this.scene, worldTheme);
 
     this.kart = createKartModel({
       driver: this.heroCharacter === 'robot' ? 'alien' : 'human', theme: 'hero',
@@ -1960,7 +1966,7 @@ export class GameWorld {
           this.particles.emit(
             st.x - Math.sin(st.heading) * 1.7 + rx * sideOff, st.y + 0.25, st.z - Math.cos(st.heading) * 1.7 + rz * sideOff,
             (Math.random() - 0.5) * 2, 1 + Math.random() * 1.5, (Math.random() - 0.5) * 2,
-            0.5, 0.62, 0.6, 0.68,
+            0.65, 0.72, 0.6, 0.47,
           );
         }
       }

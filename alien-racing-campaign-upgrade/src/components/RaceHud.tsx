@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { ordinal, type GameWorld, type HudSnapshot } from '../game/GameWorld';
 import { formatTime } from '../game/racing/formatTime';
 import { RaceMap } from './RaceMap';
@@ -19,12 +20,25 @@ const suffix = (n: number) => ordinal(n).replace(String(n), '');
 function Standing({ hud }: { hud: HudSnapshot }) {
   const solo = hud.totalRacers === 1;
   const metres = Math.round(Math.abs(hud.gap));
+  // Animated position-change pop (+1 / -1) whenever places are gained or lost.
+  const prevPos = useRef(hud.position);
+  const [pop, setPop] = useState<{ text: string; gain: boolean; key: number } | null>(null);
+  useEffect(() => {
+    if (hud.position !== prevPos.current) {
+      const delta = prevPos.current - hud.position;
+      setPop({ text: delta > 0 ? `+${delta}` : `${delta}`, gain: delta > 0, key: Date.now() });
+      prevPos.current = hud.position;
+      const t = setTimeout(() => setPop(null), 950);
+      return () => clearTimeout(t);
+    }
+  }, [hud.position]);
   return (
     <div className="hud-panel standing">
       <div className={`place ${hud.position === 1 ? 'is-first' : ''}`}>
         {hud.position}
         <sup>{suffix(hud.position)}</sup>
       </div>
+      {pop && <span key={pop.key} className="pos-pop" style={{ color: pop.gain ? '#b6ff3b' : '#ff6b7a' }}>{pop.text}</span>}
       <dl>
         <div><dt>{solo ? 'Mode' : 'Pos'}</dt><dd>{solo ? 'Solo' : `of ${hud.totalRacers}`}</dd></div>
         <div><dt>Lap</dt><dd>{hud.lap}/{hud.totalLaps}</dd></div>
@@ -131,6 +145,7 @@ export function RaceHud(props: RaceHudProps) {
           </div>
           <div className="hud-bottom"><SpeedNitro hud={hud} /></div>
           <div className="hud-powerup"><PowerUpSlot hud={hud} world={world} /></div>
+          <div className="speed-lines" aria-hidden="true" style={{ opacity: hud.nitroState === 'active' ? 0.55 : hud.speedKph >= 135 ? 0.28 : 0, boxShadow: hud.nitroState === 'active' ? 'inset 0 0 150px rgba(255,190,60,0.35)' : undefined }} />
         </>
       )}
       {intro && <IntroCard hud={hud} />}

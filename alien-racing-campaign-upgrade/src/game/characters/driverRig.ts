@@ -281,10 +281,10 @@ export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, pale
       sm.defeat += (pose.defeat - sm.defeat) * k(2.5);
       sm.headBoost += (pose.headBoost - sm.headBoost) * k(9);
       sm.impact *= Math.exp(-2.6 * dt);
-      sm.lean += (steer * (pose.drifting ? 0.26 : 0.13) - sm.lean) * k(6);
+      sm.lean += (steer * (pose.drifting ? 0.34 : 0.16) - sm.lean) * k(6);
       sm.yaw += (-steer * 0.14 - sm.yaw) * k(6);
       sm.pitch += (sm.brake * 0.2 - sm.boost * 0.13 + sm.impact * 0.24 + sm.defeat * 0.26 - sm.headBoost * 0.16 - sm.victory * 0.08 - sm.pitch) * k(8);
-      sm.headYaw += (-steer * (pose.drifting ? 0.55 : 0.36) + Math.sin(time * 0.9) * 0.05 * (1 - pose.speedNorm) - sm.headYaw) * k(5);
+      sm.headYaw += (-steer * (pose.drifting ? 0.68 : 0.4) + Math.sin(time * 0.9) * 0.05 * (1 - pose.speedNorm) - sm.headYaw) * k(5);
       sm.headPitch += (-sm.victory * 0.2 + sm.impact * 0.2 + sm.defeat * 0.42 - sm.headBoost * 0.45 - sm.headPitch) * k(6);
 
       const breath = Math.sin(time * 2.1) * 0.014;

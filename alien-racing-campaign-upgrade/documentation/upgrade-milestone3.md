@@ -186,3 +186,6 @@ Verified in Chromium (new captures m4-bridge.png, m4-nitro.png,
 m4-robot-kart.png): bridge approach, tuned nitro plume, robot kart/helmet.
 Suites: tsc clean; node all pass; milestone3 browser 25/25, upgrade 11/11,
 campaign 24/24. Build 2,634.48 kB class (play build refreshed).
+
+### M5 — Beach Buggy/Nitro Kart feel pass (2026-12-27)
+Per-race WORLD THEMES (beach tutorial, alien day, dusk race3, neon night race4, robot forge boss): sky gradient + fog + hemisphere/sun colours, ground tint, lake colour all switch per race; instanced trackside glowing lamp posts; beach umbrellas + beach balls in the tutorial. Boost plume: wide UV-tapered cone trailing the kart, tier-scaled length/width, rainbow-cycling at tier 3. Exaggerated kart body squat (nitro), roll, driver lean and head-yaw; pulsing boost pads; warmer drift dust; speed-lines vignette + gold inset glow on nitro; animated +n/−n position-change pops in the HUD. Physics/track layout untouched. Verified: tsc clean, build OK, node suites + all 3 browser suites pass (25/11/24), screenshots m5-beach/dusk/night/robot-forge.
