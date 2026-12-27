@@ -87,7 +87,7 @@ export const CAMERA_SETTINGS = {
   /** Extra FOV at top speed. */
   speed_fov: 6,
   /** Extra FOV while nitro is active. */
-  nitro_fov: 8,
+  nitro_fov: 11,
   /** Minimum distance the camera keeps from the barrier line. */
   barrier_margin: 0.6,
 } as const;

@@ -145,7 +145,7 @@ export class ChaseCamera {
     this.position.y = Math.max(this.position.y, state.y + 1.0);
 
     const nitroActive = state.nitroActive || state.padBoostActive;
-    const targetFov = modeConfig.fov + C.speed_fov * speedFactor + (nitroActive ? C.nitro_fov : 0) + (state.airborne ? 5 : 0) + (state.voltSurgeActive ? 3 : 0);
+    const targetFov = modeConfig.fov + C.speed_fov * speedFactor + (nitroActive ? C.nitro_fov : 0) + (state.airborne ? 5 : 0) + (state.voltSurgeActive ? 6 : 0);
     this.fov += (targetFov - this.fov) * (1 - Math.exp(-3.5 * dt));
 
     this.camera.position.copy(this.position);

@@ -307,9 +307,9 @@ export function createKartModel(options: KartOptions): KartModel {
       rig.add(mesh);
       return mesh;
     };
-    const outer = mkCone(0.27, 1.5, colors.flame, 0.35);
-    const mid = mkCone(0.16, 1.05, colors.flame, 0.7);
-    const core = mkCone(0.07, 0.6, 0xffffff, 0.9);
+    const outer = mkCone(0.38, 2.3, colors.flame, 0.35);
+    const mid = mkCone(0.23, 1.7, colors.flame, 0.7);
+    const core = mkCone(0.1, 0.95, 0xffffff, 0.9);
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowDotTexture(), color: colors.flame, transparent: true, opacity: 0.15, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.set(0.5, 0.5, 1);
     glow.position.z = -0.25;
@@ -321,10 +321,10 @@ export function createKartModel(options: KartOptions): KartModel {
 
   // Boost plume: one wide tapered energy cone trailing the whole kart (the
   // Beach-Buggy-style volume trail). Tier 3 cycles rainbow like the classics.
-  const plumeGeo = new THREE.ConeGeometry(0.72, 3.6, 16);
+  const plumeGeo = new THREE.ConeGeometry(0.95, 5.4, 16);
   plumeGeo.rotateX(-Math.PI / 2);
-  const plume = new THREE.Mesh(plumeGeo, new THREE.MeshBasicMaterial({ color: colors.flame, transparent: true, opacity: 0.2, depthWrite: false }));
-  plume.position.set(0, 0.8, -3.9);
+  const plume = new THREE.Mesh(plumeGeo, new THREE.MeshBasicMaterial({ color: colors.flame, transparent: true, opacity: 0.26, depthWrite: false }));
+  plume.position.set(0, 0.8, -4.6);
   plume.visible = false;
   body.add(plume);
 
@@ -555,7 +555,7 @@ export function createKartModel(options: KartOptions): KartModel {
           f.outer.scale.set(flicker, flicker, (1 + Math.sin(time * 36) * 0.25) * lengthMult);
           f.mid.scale.set(flicker * 0.95, flicker * 0.95, (1 + Math.sin(time * 47 + 1.3) * 0.35) * lengthMult);
           f.core.scale.set(1, 1, (0.85 + Math.sin(time * 55 + 2.1) * 0.3) * lengthMult);
-          const gs = (0.38 + Math.sin(time * 31) * 0.12) * lengthMult;
+          const gs = (0.55 + Math.sin(time * 31) * 0.16) * lengthMult;
           f.glow.scale.set(gs, gs, 1);
         }
       }
@@ -566,7 +566,7 @@ export function createKartModel(options: KartOptions): KartModel {
         else pm.color.setHex(tierColor);
         const plength = (state.activeNitroTier === 3 ? 1.5 : state.activeNitroTier === 2 ? 1.25 : 1.0) * (0.92 + Math.sin(time * 30) * 0.1);
         plume.scale.set(1, 1, plength);
-        plume.position.z = -2.05 - 1.8 * plength;
+        plume.position.z = -2.1 - 2.7 * plength;
       }
     },
     reactImpact(strength: number) {

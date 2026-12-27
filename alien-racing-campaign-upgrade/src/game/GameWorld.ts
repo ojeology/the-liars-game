@@ -2938,21 +2938,20 @@ export class GameWorld {
           this.fireRocket(`opp-${oi}`, e.racer.state, e.racer.strikeTargetId, e.racer.justFiredShot);
         }
       });
-      // Training Grounds: the first rival is a standing target, always parked just
-      // in front of (and beside) the hero so every power has something to aim at;
-      // the rest of the field cruises gently and never fights back.
+      // Training Grounds: rivals race at FULL pace (they never use powers, so it
+      // stays gentle) and can genuinely be ahead of, alongside or BEHIND the hero.
+      // The first rival is a pace partner with gentle rubber-banding only: if it
+      // drifts more than ~30 m away either way it adjusts pace, but it is never
+      // teleported — so a boost can really catch and overtake it.
       if (this.training && phase === 'racing' && this.opponentField.entries.length > 0) {
-        const target = this.opponentField.entries[0].racer;
-        const proj = projectToTrack(this.track, st.x, st.z, this.kartIndex);
-        const latOff = proj.lateral >= 0 ? -3.5 : 3.5;
-        const anchorLat = Math.max(-6, Math.min(6, proj.lateral + latOff));
-        target.teleportTo(this.kartIndex + 11, anchorLat);
-        target.setCruiseSpeed(Math.max(6, st.forwardSpeed * 0.5));
-        target.shieldRemaining = 0;
-        for (let i = 1; i < this.opponentField.entries.length; i++) {
-          const r = this.opponentField.entries[i].racer;
-          if (r.state.forwardSpeed > 26) r.setCruiseSpeed(26);
-        }
+        const pace = this.opponentField.entries[0].racer;
+        const nSmp = this.track.count;
+        let dSmp = ((pace.progressFloat - this.kartIndex) % nSmp + nSmp) % nSmp;
+        if (dSmp > nSmp / 2) dSmp -= nSmp;
+        const gap = dSmp * this.track.spacing; // + ahead of the hero, - behind
+        if (gap > 30) pace.setCruiseSpeed(Math.max(8, st.forwardSpeed * 0.55));
+        else if (gap < -30) pace.setCruiseSpeed(64);
+        else if (gap < -12) pace.setCruiseSpeed(Math.max(pace.state.forwardSpeed, 50));
       }
     }
     if (phase === 'racing' || phase === 'countdown') this.updateStandings();
@@ -3698,7 +3697,7 @@ export class GameWorld {
   private emitVoltTrail(st: KartState): void {
     const back = 1.9;
     const fx = Math.sin(st.heading), fz = Math.cos(st.heading);
-    for (let k = 0; k < 3; k++) {
+    for (let k = 0; k < 5; k++) {
       const side = (Math.random() - 0.5) * 1.6;
       this.particles.emit(
         st.x - fx * back - fz * side,
@@ -3707,7 +3706,7 @@ export class GameWorld {
         -fx * 12 + (Math.random() - 0.5) * 4,
         0.8 + Math.random() * 2,
         -fz * 12 + (Math.random() - 0.5) * 4,
-        0.42,
+        0.65,
         0.35, 0.95, 1.0,
       );
     }
@@ -3739,10 +3738,10 @@ export class GameWorld {
             p.x + rnd(0.2),
             p.y + rnd(0.2),
             p.z + rnd(0.2),
-            -fx * 11 + rnd(2.5),
+            -fx * 16 + rnd(2.5),
             rnd(1.8),
-            -fz * 11 + rnd(2.5),
-            0.25,
+            -fz * 16 + rnd(2.5),
+            0.45,
             cr * 0.7,
             cg * 0.7,
             cb * 0.7,

@@ -73,7 +73,7 @@ export const POWERUP = {
   /** Plasma Shield active duration in seconds. */
   shield_duration: 4,
   /** Volt Surge active duration in seconds. */
-  volt_duration: 2,
+  volt_duration: 3,
   /**
    * Volt Surge top speed in world units / second. Normal cruising tops out around 48-50 u/s,
    * so this is a noticeable ~25 % boost that keeps steering predictable.

@@ -79,7 +79,7 @@ export const VEHICLE_SETTINGS = {
   /** Track boost pad forward speed kick (world units / s). Moderate to keep steering controllable. */
   boost_pad_speed: 62,
   /** Duration of track boost pad acceleration in seconds. */
-  boost_pad_duration: 1.35,
+  boost_pad_duration: 1.7,
 
   /** Suspension tilt and roll coefficients. */
   body_pitch_accel: 0.0035,
