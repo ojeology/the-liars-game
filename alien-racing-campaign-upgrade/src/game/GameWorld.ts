@@ -483,7 +483,7 @@ export class GameWorld {
     this.particles = new ParticleSystem(this.scene, makeGlowDotTexture());
     this.skidmarks = new SkidmarkSystem(this.scene);
     this.wildlife = createWildlife(this.scene, this.track);
-    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.effects.gateCooldown, this.beginnerUnlocked ? powerPoolForRace(this.raceDef.id) : STARTER_POWER_UPS);
+    this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.training ? 1.5 : this.effects.gateCooldown, (this.beginnerUnlocked || this.training) ? powerPoolForRace(this.raceDef.id) : STARTER_POWER_UPS);
     this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
     this.gateVisuals = this.powerGates.gates.map((g) => {
       const v = createGateVisual(g);
@@ -2340,6 +2340,7 @@ export class GameWorld {
    */
   private updateAiPowerUps(): void {
     if (this.session.phase !== 'racing') return;
+    if (this.training) return; // Training Grounds: rivals never use powers against the learner.
     const st = this.physics.state;
     const racers = this.allAiRacers();
     // All world positions for situation reads (player first).
@@ -2937,6 +2938,22 @@ export class GameWorld {
           this.fireRocket(`opp-${oi}`, e.racer.state, e.racer.strikeTargetId, e.racer.justFiredShot);
         }
       });
+      // Training Grounds: the first rival is a standing target, always parked just
+      // in front of (and beside) the hero so every power has something to aim at;
+      // the rest of the field cruises gently and never fights back.
+      if (this.training && phase === 'racing' && this.opponentField.entries.length > 0) {
+        const target = this.opponentField.entries[0].racer;
+        const proj = projectToTrack(this.track, st.x, st.z, this.kartIndex);
+        const latOff = proj.lateral >= 0 ? -3.5 : 3.5;
+        const anchorLat = Math.max(-6, Math.min(6, proj.lateral + latOff));
+        target.teleportTo(this.kartIndex + 11, anchorLat);
+        target.setCruiseSpeed(Math.max(6, st.forwardSpeed * 0.5));
+        target.shieldRemaining = 0;
+        for (let i = 1; i < this.opponentField.entries.length; i++) {
+          const r = this.opponentField.entries[i].racer;
+          if (r.state.forwardSpeed > 26) r.setCruiseSpeed(26);
+        }
+      }
     }
     if (phase === 'racing' || phase === 'countdown') this.updateStandings();
 

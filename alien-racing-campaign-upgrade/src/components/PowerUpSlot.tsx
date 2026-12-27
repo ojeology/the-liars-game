@@ -255,12 +255,12 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
           aria-label={hud.shockwaveUsed ? 'Earth Shockwave used this race' : 'Activate Earth Shockwave (once per race)'}
           aria-disabled={!shockReady}
           data-state={hud.shockwaveUsed ? 'used' : 'ready'}
-          onPointerDown={(e) => { e.preventDefault(); if (shockReady) world.activateShockwave(); }}
+          onPointerDown={(e) => { e.preventDefault(); if (shockReady) world.activateShockwave(); else if (hud.training) world.resetTrainingSpecial(); }}
         >
           <ShockwaveIcon size={30} />
           <span className="slot-text">
             <b>Earth Shockwave</b>
-            <small>{hud.shockwaveUsed ? 'USED THIS RACE' : 'ONCE PER RACE · TAP'}</small>
+            <small>{hud.shockwaveUsed ? (hud.training ? 'TAP TO RE-ARM' : 'USED THIS RACE') : 'ONCE PER RACE · TAP'}</small>
           </span>
         </button>
       )}
@@ -271,12 +271,12 @@ export function PowerUpSlot({ hud, world }: { hud: HudSnapshot; world: GameWorld
           aria-label={hud.empNovaUsed ? 'EMP Nova used this race' : 'Activate EMP Nova (once per race)'}
           aria-disabled={!empReady}
           data-state={hud.empNovaUsed ? 'used' : 'ready'}
-          onPointerDown={(e) => { e.preventDefault(); if (empReady) world.activateEmpNova(); }}
+          onPointerDown={(e) => { e.preventDefault(); if (empReady) world.activateEmpNova(); else if (hud.training) world.resetTrainingSpecial(); }}
         >
           <EmpNovaIcon size={30} />
           <span className="slot-text">
             <b>EMP Nova</b>
-            <small>{hud.empNovaUsed ? 'USED THIS RACE' : 'ONCE PER RACE · TAP'}</small>
+            <small>{hud.empNovaUsed ? (hud.training ? 'TAP TO RE-ARM' : 'USED THIS RACE') : 'ONCE PER RACE · TAP'}</small>
           </span>
         </button>
       )}

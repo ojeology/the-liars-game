@@ -145,40 +145,53 @@ const TRAINING_POWERS: Array<{ kind: PlayerPowerUp; label: string }> = [
   { kind: 'ufoAbduction', label: 'UFO Abduction' },
 ];
 
-/** Training Grounds bar: tap any power to load it into the slot for free, then fire it with the power button. */
+/** Training Grounds picker: a small pill at the top; the icon grid only opens on tap so nothing blocks the road. Powers also come from green gates the normal way. */
 function TrainingPicker({ hud, world }: { hud: HudSnapshot; world: GameWorld }) {
+  const [open, setOpen] = useState(false);
   const btn: React.CSSProperties = {
-    width: 44, height: 44, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
+    width: 44, height: 44, display: 'flex', alignItems: 'center', justifyContent: 'center',
     borderRadius: 10, background: 'rgba(255,255,255,0.08)', border: '1px solid rgba(255,255,255,0.35)', cursor: 'pointer',
   };
   return (
-    <div
-      style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', bottom: 104, display: 'flex', gap: 6, padding: '6px 8px', background: 'rgba(18,6,38,0.78)', border: '1px solid rgba(255,255,255,0.28)', borderRadius: 14, maxWidth: '94vw', overflowX: 'auto', zIndex: 5 }}
-      role="toolbar" aria-label="Training power picker"
-    >
-      <span style={{ alignSelf: 'center', color: '#ffd23f', fontWeight: 800, fontSize: 11, whiteSpace: 'nowrap' }}>TRAINING</span>
-      {TRAINING_POWERS.map((p) => (
-        <button
-          key={p.kind}
-          type="button"
-          style={btn}
-          title={p.label}
-          aria-label={`Load ${p.label} into power slot`}
-          onClick={() => { world.playUiClick(); world.grantTrainingPower(p.kind); }}
-        >
-          <PowerUpIcon kind={p.kind} size={26} />
-        </button>
-      ))}
+    <>
       <button
         type="button"
-        style={btn}
-        title={hud.empNovaAvailable ? 'Re-arm EMP Nova' : 'Re-arm Earth Shockwave'}
-        aria-label="Re-arm once-per-race special"
-        onClick={() => { world.playUiClick(); world.resetTrainingSpecial(); }}
+        aria-label="Toggle training power picker"
+        aria-expanded={open}
+        onClick={() => { world.playUiClick(); setOpen(!open); }}
+        style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', padding: '6px 14px', borderRadius: 999, background: 'rgba(18,6,38,0.78)', border: '1px solid rgba(255,210,63,0.55)', color: '#ffd23f', fontWeight: 800, fontSize: 12, letterSpacing: 1, cursor: 'pointer', zIndex: 6 }}
       >
-        {hud.empNovaAvailable ? <EmpNovaIcon size={26} /> : <ShockwaveIcon size={26} />}
+        ⚡ POWERS {open ? '▴' : '▸'}
       </button>
-    </div>
+      {open && (
+        <div
+          style={{ position: 'absolute', top: 46, left: '50%', transform: 'translateX(-50%)', display: 'grid', gridTemplateColumns: 'repeat(7, 44px)', gap: 6, padding: 8, background: 'rgba(18,6,38,0.85)', border: '1px solid rgba(255,255,255,0.28)', borderRadius: 14, maxWidth: '94vw', zIndex: 6 }}
+          role="toolbar" aria-label="Training power picker"
+        >
+          {TRAINING_POWERS.map((p) => (
+            <button
+              key={p.kind}
+              type="button"
+              style={btn}
+              title={p.label}
+              aria-label={`Load ${p.label} into power slot`}
+              onClick={() => { world.playUiClick(); world.grantTrainingPower(p.kind); setOpen(false); }}
+            >
+              <PowerUpIcon kind={p.kind} size={26} />
+            </button>
+          ))}
+          <button
+            type="button"
+            style={btn}
+            title={hud.empNovaAvailable ? 'Re-arm EMP Nova' : 'Re-arm Earth Shockwave'}
+            aria-label="Re-arm once-per-race special"
+            onClick={() => { world.playUiClick(); world.resetTrainingSpecial(); setOpen(false); }}
+          >
+            {hud.empNovaAvailable ? <EmpNovaIcon size={26} /> : <ShockwaveIcon size={26} />}
+          </button>
+        </div>
+      )}
+    </>
   );
 }
 
