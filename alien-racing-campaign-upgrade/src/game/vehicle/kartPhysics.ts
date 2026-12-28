@@ -101,6 +101,8 @@ export interface KartState {
   /** Seconds of Pulse Mine steering interference remaining (0 = normal driving). */
   mineDisruptRemaining: number;
   mineDisruptDuration: number;
+  /** Brief immunity after a speed-cutting disruption lands, so hits cannot chain-stun the kart. */
+  disruptGraceRemaining: number;
   /** Pulse Mine launch: vertical offset, time left, spin angle and spin/vertical speed. */
   launchOffset: number;
   launchTime: number;
@@ -174,6 +176,7 @@ export function createKartState(): KartState {
     voltSurgeSpeed: POWERUP.volt_surge_speed,
     mineDisruptRemaining: 0,
     mineDisruptDuration: 0,
+    disruptGraceRemaining: 0,
     launchOffset: 0,
     launchTime: 0,
     launchSpin: 0,
@@ -272,6 +275,7 @@ export class KartPhysics {
     s.voltSurgeDuration = 0;
     s.mineDisruptRemaining = 0;
     s.mineDisruptDuration = 0;
+    s.disruptGraceRemaining = 0;
     s.launchOffset = 0;
     s.launchTime = 0;
     s.launchSpin = 0;
@@ -358,6 +362,8 @@ export class KartPhysics {
    */
   applyMineDisruption(seconds: number = POWERUP.mine_disrupt_seconds, speedKeep: number = POWERUP.mine_speed_keep): void {
     const s = this.state;
+    if (s.disruptGraceRemaining > 0) return; // chain-hit protection: one stun at a time
+    s.disruptGraceRemaining = 1.4;
     s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
     this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
     s.mineDisruptRemaining = seconds;
@@ -379,6 +385,8 @@ export class KartPhysics {
    */
   applyBlastDisruption(seconds: number = POWERUP.blast_disrupt_seconds, speedKeep: number = POWERUP.blast_speed_keep): void {
     const s = this.state;
+    if (s.disruptGraceRemaining > 0) return; // chain-hit protection: one stun at a time
+    s.disruptGraceRemaining = 1.4;
     s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
     this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
     s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, seconds);
@@ -409,8 +417,10 @@ export class KartPhysics {
    * a strong launch into the air with one barrel roll. Brief and recoverable -
    * never permanently immobilises the kart.
    */
-  applyRocketDisruption(seconds: number = POWERUP.double_strike_disrupt_seconds, speedKeep: number = POWERUP.double_strike_speed_keep): void {
+  applyRocketDisruption(seconds: number = POWERUP.double_strike_disrupt_seconds, speedKeep: number = POWERUP.double_strike_speed_keep, force = false): void {
     const s = this.state;
+    if (!force && s.disruptGraceRemaining > 0) return; // chain-hit protection: one stun at a time
+    s.disruptGraceRemaining = 1.4;
     s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
     this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
     s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, seconds);
@@ -712,6 +722,7 @@ export class KartPhysics {
       s.voltSurgeRemaining = Math.max(0, s.voltSurgeRemaining - dt);
       if (s.voltSurgeRemaining === 0) s.voltSurgeActive = false;
     }
+    if (s.disruptGraceRemaining > 0) s.disruptGraceRemaining = Math.max(0, s.disruptGraceRemaining - dt);
     if (s.mineDisruptRemaining > 0) {
       s.mineDisruptRemaining = Math.max(0, s.mineDisruptRemaining - dt);
     }
@@ -738,7 +749,7 @@ export class KartPhysics {
       else nitroTopFraction = S.nitro_tier_1_strength;
     }
     if (s.padBoostActive) {
-      nitroTopFraction = Math.max(nitroTopFraction, 0.42);
+      nitroTopFraction = Math.max(nitroTopFraction, S.boost_pad_strength);
     }
     if (s.headBoostActive) {
       nitroTopFraction = Math.max(nitroTopFraction, s.headBoostTarget / S.maximum_speed - 1);

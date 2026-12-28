@@ -146,6 +146,7 @@ function placePlayer(sample: number, lateral = 0, speed = 0): void {
   w.physics.reset(p.x + w.track.rightX[i] * lateral, p.z + w.track.rightZ[i] * lateral, w.track.headings[i], p.y + 0.4);
   w.physics.state.forwardSpeed = speed;
   w.kartIndex = i;
+  (w as unknown as { recovering?: boolean }).recovering = false;
   w.lapTracker?.resync(i);
   w.chase.snap(w.physics.state);
   step(1);

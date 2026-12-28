@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {
   CHECKPOINT_FRACTIONS,
-  RAMP_SPECS,
   ROAD_HALF_WIDTH,
   SHOULDER_HALF_WIDTH,
   TRACK_LAYOUTS,
@@ -76,7 +75,7 @@ export function buildTrackData(layoutId: TrackLayoutId = 'ridge'): TrackData {
   // Carve jump ramps into the elevation profile: the road climbs steeply to a lip and
   // then falls straight back to the base curve, so a fast kart launches off the crest.
   const ramps: RampInfo[] = [];
-  for (const spec of RAMP_SPECS) {
+  for (const spec of TRACK_LAYOUTS[layoutId].ramps) {
     const start = wrapIndex(spec.startSample, count);
     for (let k = 0; k < spec.length; k++) {
       const t = spec.length <= 1 ? 1 : k / (spec.length - 1);

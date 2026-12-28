@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TrackData } from './trackData';
-import { OBSTACLE_SPECS } from './obstacleSpecs';
+import { OBSTACLE_SPECS, type ObstacleSpec } from './obstacleSpecs';
 import { instanced, ModelName, Palette, Placement } from '../assets/models';
 import { makeCanvasTexture } from '../render/textures';
 
@@ -34,7 +34,7 @@ export function stoneMaterial(): THREE.MeshLambertMaterial {
 }
 
 /** Builds rock clusters and stacked supply crates, each on a painted hazard marking. */
-export function buildObstacles(track: TrackData): ObstacleSet {
+export function buildObstacles(track: TrackData, specs: readonly ObstacleSpec[] = OBSTACLE_SPECS): ObstacleSet {
   const group = new THREE.Group();
   group.name = 'obstacles';
   const instances: ObstacleInstance[] = [];
@@ -42,7 +42,7 @@ export function buildObstacles(track: TrackData): ObstacleSet {
   const crates: Placement[] = [];
   const marks: THREE.Matrix4[] = [];
 
-  OBSTACLE_SPECS.forEach((spec, n) => {
+  specs.forEach((spec, n) => {
     const i = spec.sample % track.count;
     const x = track.points[i].x + track.rightX[i] * spec.lateral;
     const z = track.points[i].z + track.rightZ[i] * spec.lateral;

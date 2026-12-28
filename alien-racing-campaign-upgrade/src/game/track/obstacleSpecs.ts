@@ -1,3 +1,5 @@
+import { TRACK_LAYOUTS } from './trackLayout';
+
 /** Solid track obstacles. Pure data, shared by the renderer, the physics, the rival and the map. */
 export interface ObstacleSpec {
   /** Centreline sample index where the obstacle sits. */
@@ -10,20 +12,9 @@ export interface ObstacleSpec {
 }
 
 /**
- * Fair placement: every obstacle hugs one side of the road and leaves at least 10 units of
- * clear road on the other side, none sits in a ramp landing zone (ramps at samples
- * 148/452/690) or within 80 units after a boost pad (220, 530, 760), so there is always a
- * visible avoidance route and time to react. The challenge remains - the placement is fair.
+ * Per-layout placement lives in trackLayout.ts (each circuit's obstacles are
+ * tuned to its own corners: straights and corner entries, clear of boost pads,
+ * drift strips, apex cuts and ramp landings). This export keeps the original
+ * ridge-layout list for callers that do not know the layout.
  */
-export const OBSTACLE_SPECS: readonly ObstacleSpec[] = [
-  { sample: 95, lateral: -5.8, kind: 'rocks', radius: 1.6 },
-  { sample: 202, lateral: 5.6, kind: 'crates', radius: 1.3 },
-  { sample: 305, lateral: -5.8, kind: 'rocks', radius: 1.7 },
-  { sample: 372, lateral: 5.8, kind: 'crates', radius: 1.3 },
-  { sample: 432, lateral: -5.8, kind: 'rocks', radius: 1.6 },
-  { sample: 508, lateral: -5.4, kind: 'crates', radius: 1.3 },
-  { sample: 606, lateral: 5.4, kind: 'rocks', radius: 1.7 },
-  { sample: 668, lateral: -5.6, kind: 'crates', radius: 1.3 },
-  { sample: 738, lateral: 5.8, kind: 'rocks', radius: 1.6 },
-  { sample: 838, lateral: -5.4, kind: 'crates', radius: 1.3 },
-];
+export const OBSTACLE_SPECS: readonly ObstacleSpec[] = TRACK_LAYOUTS.ridge.obstacles;

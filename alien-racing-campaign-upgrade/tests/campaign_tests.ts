@@ -148,7 +148,7 @@ console.log('\n[5] Upgrades');
 {
   const s0 = defaultSave();
   const e0 = upgradeEffects(s0);
-  ok(e0.topSpeedMul === 1 && e0.accelMul === 1 && e0.gateCooldown === 5 && e0.shieldDuration === 4 && Math.abs(e0.mineDisrupt - 3.06) < 1e-9 && e0.mineSpeedKeep === 0.16 && !e0.startShield, 'Stock upgrades produce the known base handling values', `mineDisrupt ${e0.mineDisrupt.toFixed(2)}s (hero grit)`);
+  ok(e0.topSpeedMul === 1 && e0.accelMul === 1 && e0.gateCooldown === 5 && e0.shieldDuration === 4 && Math.abs(e0.mineDisrupt - 2.21) < 1e-9 && e0.mineSpeedKeep === 0.32 && !e0.startShield, 'Stock upgrades produce the known base handling values', `mineDisrupt ${e0.mineDisrupt.toFixed(2)}s (hero grit)`);
   let s = { ...s0, techParts: 10000 };
   for (const rd of RACE_DEFS) s.races[rd.id] = { stars: 3, completed: true, bestTimeMs: 80000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: true };
   for (const def of UPGRADE_DEFS) {

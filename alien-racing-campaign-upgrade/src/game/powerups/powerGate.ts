@@ -22,9 +22,9 @@ export interface GateSpec {
 }
 
 export const GATE_SPECS: readonly GateSpec[] = [
-  { id: 'green-1', category: 'green', sample: 134, lateral: 0, halfWidth: 5.2 },
+  { id: 'green-1', category: 'green', sample: 145, lateral: 0, halfWidth: 5.2 },
   { id: 'green-2', category: 'green', sample: 250, lateral: -2.4, halfWidth: 4.2 },
-  { id: 'green-3', category: 'green', sample: 632, lateral: 2.0, halfWidth: 4.3 },
+  { id: 'green-3', category: 'green', sample: 620, lateral: -1.0, halfWidth: 4.3 },
   { id: 'green-4', category: 'green', sample: 800, lateral: 2.6, halfWidth: 3.9 },
 
   // Red attack gates: alien technology. Beta rule: Marcus may draw a Pulse Mine here.

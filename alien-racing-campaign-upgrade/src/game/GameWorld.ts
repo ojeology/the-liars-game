@@ -5,7 +5,6 @@ import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/tr
 import { TRACK_LAYOUTS, type TrackLayoutDef } from './track/trackLayout';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
-import { OBSTACLE_SPECS } from './track/obstacleSpecs';
 import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
 import { buildTerrain } from './environment/terrain';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
@@ -426,7 +425,7 @@ export class GameWorld {
 
     this.layoutDef = TRACK_LAYOUTS[this.raceDef.layout];
     this.track = buildTrackData(this.raceDef.layout);
-    this.opponentField = new OpponentField(this.track);
+    this.opponentField = new OpponentField(this.track, this.layoutDef.obstacles);
     this.physics.setUpgrades(this.effects.topSpeedMul, this.effects.accelMul);
     // Per-race world theme: each race reads as a different place (beach tutorial,
     // alien day, sunset dusk, neon night, Robot Territory forge).
@@ -471,7 +470,7 @@ export class GameWorld {
       });
       this.scene.add(k.root);
     }
-    this.obstacles = buildObstacles(this.track);
+    this.obstacles = buildObstacles(this.track, this.layoutDef.obstacles);
     this.obstacles.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
@@ -479,6 +478,7 @@ export class GameWorld {
     this.rival = new RivalRacer(this.track, {
       startIndex: this.gridIndex() - RIVAL_GRID_OFFSET,
       racingLine: RIVAL_GRID_LATERAL,
+      obstacles: this.layoutDef.obstacles,
     });
 
     this.shadow = this.makeShadow(1.9);
@@ -901,7 +901,7 @@ export class GameWorld {
       this.triggerHaptic([25, 20, 25]);
     } else if (ev.powerUp === 'voltSurge') {
       this.stats.voltActivations += 1;
-      this.physics.triggerVoltSurge(this.effects.voltDuration, POWERUP.volt_surge_speed);
+      this.physics.triggerVoltSurge(this.effects.voltDuration, V.maximum_speed * this.effects.topSpeedMul * 1.24);
       this.audio.playVoltSurge();
       this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x59f3ff, 8, 0.45);
       this.showMessage('VOLT SURGE!', 1.2);
@@ -1173,7 +1173,7 @@ export class GameWorld {
   private m8SafeLateral(index: number, lateral: number): number {
     const n = this.track.count;
     let lat = Math.max(-7.5, Math.min(7.5, lateral));
-    for (const ob of OBSTACLE_SPECS) {
+    for (const ob of this.layoutDef.obstacles) {
       let d = ob.sample - index;
       d = (((d + n / 2) % n) + n) % n - n / 2;
       const alongM = d * this.track.spacing;
@@ -1732,7 +1732,7 @@ export class GameWorld {
     this.playerDeploy = null;
     this.playerStrike = null;
     this.blastCarryPlayer = null;
-    this.physics.applyRocketDisruption(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep);
+    this.physics.applyRocketDisruption(POWERUP.emp_disrupt_seconds, POWERUP.emp_speed_keep, true);
     this.impactFlashTimer = 0.5;
     this.spawnComic(3, st.x, st.y, st.z);
     this.spawnFlash(st.x, st.y + 0.4, st.z, 0xb28cff, 9, 0.35);

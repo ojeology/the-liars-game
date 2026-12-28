@@ -73,12 +73,12 @@ export const POWERUP = {
   /** Plasma Shield active duration in seconds. */
   shield_duration: 4,
   /** Volt Surge active duration in seconds. */
-  volt_duration: 3,
+  volt_duration: 2.4,
   /**
    * Volt Surge top speed in world units / second. Normal cruising tops out around 48-50 u/s,
    * so this is a noticeable ~25 % boost that keeps steering predictable.
    */
-  volt_surge_speed: 68,
+  volt_surge_speed: 72,
   /** Extra acceleration applied during Volt Surge (multiplier on normal acceleration). */
   volt_surge_accel_multiplier: 2.3,
   /** Seconds after activation before Volt Surge boost strength begins easing out (fraction of duration). */
@@ -91,7 +91,7 @@ export const POWERUP = {
   /** Point in the sequence (0..1) at which Zarnok places the mine on the road. */
   mine_plant_point: 0.44,
   /** Minimum gap between deployments (seconds). */
-  mine_min_gap_seconds: 14,
+  mine_min_gap_seconds: 18,
   /** How long an untriggered Pulse Mine remains armed on the track (seconds). */
   mine_lifetime: 32,
   /** Maximum number of live mines on the track at once (keeps effects bounded on mobile). */
@@ -101,11 +101,11 @@ export const POWERUP = {
   /** Vertical tolerance (m) for touching a mine. Jumps clear a mine only when well airborne. */
   mine_height_tolerance: 3,
   /** Seconds of disruption after an unshielded mine hit. */
-  mine_disrupt_seconds: 3.6,
+  mine_disrupt_seconds: 2.6,
   /** Share of forward speed kept immediately after an unshielded mine hit. */
-  mine_speed_keep: 0.16,
+  mine_speed_keep: 0.32,
   /** Amplitude (input units, -1..1) of the gentle steering interference during disruption. */
-  mine_steer_interference: 0.42,
+  mine_steer_interference: 0.28,
 
   /** Energy Blast projectile speed (world units / second). */
   blast_speed: 95,
@@ -116,9 +116,9 @@ export const POWERUP = {
   /** Vertical tolerance (m) for a blast hit. */
   blast_height_tolerance: 3.2,
   /** Share of speed kept after an unshielded Energy Blast hit. */
-  blast_speed_keep: 0.20,
+  blast_speed_keep: 0.36,
   /** Seconds of steering disruption after an unshielded Energy Blast hit. */
-  blast_disrupt_seconds: 3.0,
+  blast_disrupt_seconds: 2.2,
   /** Energy Blast only considers rivals within this distance ahead. */
   blast_range: 68,
   /** Energy Blast carry show: driver grabs the missile from the rear rack, lifts and fires. */
@@ -137,9 +137,9 @@ export const POWERUP = {
   /** Double Strike: elapsed seconds when shot 2 leaves the weapon (~0.7s after shot 1). */
   double_strike_shot_2: 1.65,
   /** Double Strike: furthest valid rival ahead (m). */
-  double_strike_range_ahead: 72,
+  double_strike_range_ahead: 56,
   /** Double Strike: furthest valid rival behind (m). */
-  double_strike_range_behind: 48,
+  double_strike_range_behind: 38,
   /** Double Strike: capped cruising speed while the weapon sequence plays (auto-drive). */
   double_strike_auto_speed: 30,
   /** Double Strike rocket speed (world units / second), gently homing so both hits read clearly. */
@@ -149,11 +149,11 @@ export const POWERUP = {
   /** Distance (m) at which a rocket touches a kart. */
   rocket_hit_radius: 3.0,
   /** Seconds of disruption after an unshielded rocket hit. */
-  double_strike_disrupt_seconds: 3.2,
+  double_strike_disrupt_seconds: 2.4,
   /** Share of speed kept after an unshielded rocket hit. */
-  double_strike_speed_keep: 0.14,
+  double_strike_speed_keep: 0.3,
   /** AI cooldown after using Double Strike (fair availability, seconds). */
-  ai_double_strike_cooldown: 6,
+  ai_double_strike_cooldown: 9,
 
   /** Earth Shockwave radius (m) - only racers inside it are affected. */
   shockwave_radius: 24,
@@ -199,7 +199,7 @@ export const POWERUP = {
   /** AI re-evaluates its held power-up at most this often (seconds). */
   ai_think_seconds: 0.35,
   /** Minimum gap between two AI activations of the same racer (seconds). */
-  ai_activation_cooldown: 2.5,
+  ai_activation_cooldown: 4.0,
 
   /** When in the countdown the rival's scripted Volt Surge starts (countdown seconds remaining). */
   cheat_at_remaining: 1.8,

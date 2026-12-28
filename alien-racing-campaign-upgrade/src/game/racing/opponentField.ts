@@ -2,6 +2,7 @@ import { TrackData, wrapIndex } from '../track/trackData';
 import { LapTracker } from './lapTracker';
 import { OtherRacer, RivalRacer } from './rivalRacer';
 import type { OpponentSpec } from '../campaign/campaignData';
+import { OBSTACLE_SPECS, type ObstacleSpec } from '../track/obstacleSpecs';
 
 /**
  * Multi-opponent field for qualifying races (pure racing logic, no rendering).
@@ -44,7 +45,7 @@ export class OpponentField {
   private finishCounter = 0;
   private specSource: OpponentSpec[] = [];
 
-  constructor(private readonly track: TrackData) {}
+  constructor(private readonly track: TrackData, private readonly obstacles: readonly ObstacleSpec[] = OBSTACLE_SPECS) {}
 
   /** Removes all opponents (tutorial / boss race). */
   clear(): void {
@@ -70,7 +71,7 @@ export class OpponentField {
       const lane = OPPONENT_GRID_LANES[i % OPPONENT_GRID_LANES.length];
       const racer = new RivalRacer(this.track, {
         startIndex, racingLine: lane, random: rng,
-        topSpeed: spec.stats.topSpeed, cornerGrip: spec.stats.cornerGrip,
+        topSpeed: spec.stats.topSpeed, cornerGrip: spec.stats.cornerGrip, obstacles: this.obstacles,
         obstacleAwareness: spec.stats.awareness, maxClean: spec.stats.maxClean,
         // Regular rivals are not artificially slowed while ahead (no rubber-band teleports).
         easeOffFrom: 70, easeOffFull: 240, easeOffStrength: 0.9,

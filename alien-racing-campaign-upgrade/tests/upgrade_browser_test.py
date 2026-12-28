@@ -100,6 +100,8 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT / "upgrade-race2-ai.png"))
 
     # --- button-free drift is PLAYER-driven: hands-off never drifts, steering into the corner does
+    # (restart first if the earlier scenes already finished the race: input is dead once finished)
+    ev("if (window.__w.getHud().phase !== 'racing') { window.__w.restart(); window.__harness.step(520, () => window.__harness.autoInput()); }")
     seen = ev("""(() => { const w = window.__w, h = window.__harness;
         const clean = { ok: true };
         h.placePlayer(408, 0, 34);
@@ -125,7 +127,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT / "upgrade-assisted-drift.png"))
 
     # --- ramp jump: place before ramp 1 (148) at speed and drive over it
-    jump = ev("""(() => { const w = window.__w; window.__harness.placePlayer(138, 0, 38);
+    jump = ev("""(() => { const w = window.__w; const rs = w.layoutDef.ramps[1].startSample; window.__harness.placePlayer(rs - 12, 0, 38);
         let air = false, peak = 0, landed = false;
         for (let c = 0; c < 60; c++) {
           window.__harness.step(6, () => window.__harness.autoInput());

@@ -1,5 +1,5 @@
 import { TrackData, wrapIndex } from '../track/trackData';
-import { OBSTACLE_SPECS } from '../track/obstacleSpecs';
+import { OBSTACLE_SPECS, type ObstacleSpec } from '../track/obstacleSpecs';
 import { createKartState, KartState } from '../vehicle/kartPhysics';
 import { RIVAL_SETTINGS as R } from '../config/raceSettings';
 import { VEHICLE_SETTINGS as V } from '../config/vehicleSettings';
@@ -30,6 +30,8 @@ export interface RivalConfig {
   easeOffStrength?: number;
   /** Forward acceleration in u/s^2 (defaults to the player's own curve). */
   accel?: number;
+  /** Obstacle set for this circuit (defaults to the ridge layout's). */
+  obstacles?: readonly ObstacleSpec[];
 }
 
 /** Another racer on the road; used so the AI can steer around traffic and overtake. */
@@ -124,6 +126,7 @@ export class RivalRacer {
   private readonly easeFull: number;
   private readonly easeStrength: number;
   private readonly accel: number;
+  private readonly obstacles: readonly ObstacleSpec[];
 
   constructor(private readonly track: TrackData, private readonly cfg: RivalConfig) {
     this.random = cfg.random ?? Math.random;
@@ -135,6 +138,7 @@ export class RivalRacer {
     this.easeFull = cfg.easeOffFull ?? R.ease_off_full;
     this.easeStrength = cfg.easeOffStrength ?? R.ease_off_strength;
     this.accel = cfg.accel ?? V.acceleration;
+    this.obstacles = cfg.obstacles ?? OBSTACLE_SPECS;
     this.corner = this.buildCornerSpeeds();
     this.reset(cfg.startIndex);
   }
@@ -478,7 +482,7 @@ export class RivalRacer {
 
     let want = this.cheatRemaining > 0 ? -1.5 : this.line;
     const upcoming: Array<{ lateral: number; radius: number }> = [];
-    for (const ob of OBSTACLE_SPECS) {
+    for (const ob of this.obstacles) {
       const ahead = wrapIndex(ob.sample - i, n) * step;
       if (ahead > 58 || ahead <= 0) { this.seen.delete(ob.sample); continue; }
       if (!this.seen.has(ob.sample)) {
@@ -534,7 +538,7 @@ export class RivalRacer {
     }
     if (this.voltRemaining > 0 && active) {
       // Collected Volt Surge: bounded boost, still respectful of corner safety.
-      limit = Math.max(limit, Math.min(this.topSpeed * 1.32, this.corner[i] * 1.18 + 6));
+      limit = Math.max(limit, Math.min(this.topSpeed * 1.22, this.corner[i] * 1.12 + 5));
     }
     if (this.gravityRemaining > 0) limit *= 0.55;
     if (this.shrinkRemaining > 0) limit *= POWERUP.shrink_speed_factor;
@@ -557,7 +561,7 @@ export class RivalRacer {
   /** Real contact with rocks and crates. */
   private collide(): void {
     const n = this.track.count;
-    for (const ob of OBSTACLE_SPECS) {
+    for (const ob of this.obstacles) {
       let along = (ob.sample - this.s) * this.track.spacing;
       if (along < (-n * this.track.spacing) / 2) along += n * this.track.spacing;
       const across = ob.lateral - this.lateral;

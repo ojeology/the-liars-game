@@ -18,26 +18,26 @@ export const VEHICLE_SETTINGS = {
   rolling_drag: 0.08,
 
   /** Maximum yaw rate in radians / second at full steering lock. */
-  steering_strength: 2.65,
+  steering_strength: 3.1,
   /** How quickly steering builds up towards the held direction (1/second). Lower = smoother, less twitchy. */
-  steering_response: 5.2,
+  steering_response: 8.0,
   /** How quickly steering returns to centre when the finger is lifted (1/second). Higher = easier correction. */
   steering_release_response: 10,
   /** Hard cap on turn rate in rad/s, applied to normal driving and drifting alike. */
-  max_yaw_rate: 1.3,
+  max_yaw_rate: 2.05,
   /** Turn-rate cap while drifting: tight corners reward a drift, but it never becomes a spin. */
-  max_drift_yaw_rate: 1.62,
+  max_drift_yaw_rate: 2.85,
   /** Default steering sensitivity multiplier (player can change it in Settings, range 0.5 - 1.5). */
   steering_sensitivity_default: 1.0,
   /** Speed below which steering authority ramps down to zero (prevents spinning on the spot). */
   low_speed_steering_threshold: 10,
   /** Fraction of steering authority lost at maximum speed (0 = none, 0.35 = 35 % less). */
-  high_speed_steering_reduction: 0.32,
+  high_speed_steering_reduction: 0.15,
 
   /** Lateral grip while driving normally (higher = kart goes where it points). */
-  normal_grip: 7.8,
+  normal_grip: 10.5,
   /** Lateral grip while drifting (lower = the rear slides outward). */
-  drift_grip: 1.0,
+  drift_grip: 1.35,
   /** Extra yaw multiplier applied while drifting so the kart rotates into the slide. */
   drift_yaw_multiplier: 1.05,
   /** Minimum forward speed before a drift can start. */
@@ -55,14 +55,14 @@ export const VEHICLE_SETTINGS = {
   drift_tier_3_threshold: 0.95,
 
   /** Nitro boost strengths per tier (fraction above top speed). */
-  nitro_tier_1_strength: 0.28,
-  nitro_tier_2_strength: 0.44,
-  nitro_tier_3_strength: 0.62,
+  nitro_tier_1_strength: 0.22,
+  nitro_tier_2_strength: 0.34,
+  nitro_tier_3_strength: 0.48,
 
   /** Nitro boost durations per tier in seconds. */
   nitro_tier_1_duration: 1.0,
-  nitro_tier_2_duration: 1.6,
-  nitro_tier_3_duration: 2.4,
+  nitro_tier_2_duration: 1.4,
+  nitro_tier_3_duration: 2.0,
 
   /** Legacy / base nitro strength (for calculations expecting base value). */
   nitro_strength: 0.44,
@@ -78,6 +78,8 @@ export const VEHICLE_SETTINGS = {
 
   /** Track boost pad forward speed kick (world units / s). Moderate to keep steering controllable. */
   boost_pad_speed: 62,
+  /** Boost pad top-speed bonus as a fraction of the kart's own top speed (relative, so pads stay fair at every pace tier). */
+  boost_pad_strength: 0.3,
   /** Duration of track boost pad acceleration in seconds. */
   boost_pad_duration: 1.7,
 
@@ -101,11 +103,11 @@ export const VEHICLE_SETTINGS = {
   /** Bounciness when the kart hits a barrier (0 = dead stop, 1 = perfect bounce). */
   wall_restitution: 0.04,
   /** Speed lost on first contact with a barrier, per unit of impact speed (capped at 30 %). */
-  wall_impact_loss: 0.012,
+  wall_impact_loss: 0.008,
   /** Extra drag per second while leaning on a barrier. */
   wall_scrape_drag: 0.35,
   /** How quickly a barrier turns the kart's nose along the track (1/second). */
-  wall_guide_rate: 3.2,
+  wall_guide_rate: 4.2,
   /** Impact speed above which a collision sound is played. */
   collision_sound_speed: 7.5,
 
@@ -126,7 +128,7 @@ export const VEHICLE_SETTINGS = {
   /** Seconds before the same crash can cost speed again (a hit is one penalty, not one per frame). */
   obstacle_hit_cooldown: 0.6,
   /** Share of speed kept after hitting an obstacle head-on (lower = harder penalty). */
-  obstacle_speed_retention: 0.6,
+  obstacle_speed_retention: 0.7,
   /** Half-width of the kart's collision footprint, used to keep it off barriers. */
   collision_half_width: 1.1,
   /** Height offset of the kart body above the track surface. */
