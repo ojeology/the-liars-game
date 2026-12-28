@@ -15,7 +15,7 @@ export interface DriverPose {
   drifting: boolean;
   /** 0..1 brake held. */
   braking: number;
-  /** 0..1 nitro or boost pad active. */
+  /** 0..1 nitro boost active. */
   boosting: number;
   /** 0..1 current speed relative to top speed. */
   speedNorm: number;

@@ -4,7 +4,7 @@
  */
 import { buildTrackData } from '../src/game/track/trackData';
 import { OBSTACLE_SPECS } from '../src/game/track/obstacleSpecs';
-import { BOOST_PAD_SAMPLES } from '../src/game/config/raceSettings';
+import { NITRO_PICKUP_SAMPLES } from '../src/game/config/raceSettings';
 import { PowerGateSystem, GATE_SPECS, GATE_DEPTH_HALF } from '../src/game/powerups/powerGate';
 import { PlayerPowerUps } from '../src/game/powerups/playerPowerUps';
 import { PulseMineField } from '../src/game/powerups/pulseMine';
@@ -31,7 +31,7 @@ for (const spec of GATE_SPECS) {
     const oz = track.points[o.sample].z + track.rightZ[o.sample] * o.lateral;
     return Math.hypot(ox - gx, oz - gz) < o.radius + spec.halfWidth + 1.5;
   });
-  const padClash = BOOST_PAD_SAMPLES.some((s) => Math.abs(s - spec.sample) * track.spacing < spec.halfWidth + 8);
+  const padClash = NITRO_PICKUP_SAMPLES.some((s) => Math.abs(s - spec.sample) * track.spacing < spec.halfWidth + 8);
   ok(!obClash && !padClash, `Gate ${spec.id} sits clear of obstacles and boost pads`);
 }
 
@@ -185,7 +185,7 @@ ok(powerPoolForRace('race2').length === 6 && powerPoolForRace('race2').includes(
 ok(powerPoolForRace('race3').length === 8 && powerPoolForRace('race3').includes('alienEgg'), 'Race 3 adds Shrink Ray + Alien Egg');
 ok(powerPoolForRace('race4').length === 10 && powerPoolForRace('race4').includes('pocketBlackHole') && powerPoolForRace('race4').includes('cloneDecoys') && !powerPoolForRace('race4').includes('bodySwap'), 'Race 4 adds Pocket Black Hole + Clone Decoys');
 ok(powerPoolForRace('race5').length === 12 && powerPoolForRace('race6').length === 12, 'Race 5/boss pool is the full twelve');
-ok(ALL_ORDINARY_POWER_UPS.length === 12, 'Twelve ordinary power-ups in the full collection');
+ok(ALL_ORDINARY_POWER_UPS.length === 13, 'Thirteen ordinary power-ups in the full collection (nitro is canister-only)');
 ok(powerPoolForRace('race5').every((k) => powerPoolForRace('race2').includes(k) || ALL_ORDINARY_POWER_UPS.indexOf(k) >= 5), 'Pools only grow through the campaign');
 const pgAdv = new PowerGateSystem(track, lcg(4242), undefined, 5, powerPoolForRace('race5'));
 const advGate = pgAdv.gates[0];
@@ -194,7 +194,7 @@ for (let i = 0; i < 2400; i++) {
   pgAdv.evaluateRacer('player', advGate.x, advGate.z, false);
 }
 const advCounts = pgAdv.awardedCounts;
-ok(Object.values(advCounts).reduce((a, b) => a + b, 0) === 2400 && Object.values(advCounts).every((n) => n > 100), 'Race 5 gate awards all twelve powers roughly evenly', JSON.stringify(advCounts));
+ok(Object.values(advCounts).reduce((a, b) => a + b, 0) === 2400 && powerPoolForRace('race5').every((k) => advCounts[k] > 100) && advCounts.nitro === 0, 'Race 5 gate awards all twelve pool powers roughly evenly (nitro never from gates)', JSON.stringify(advCounts));
 // Every advanced power stores + activates manually in the single slot.
 for (const kind of ['gravityFlip', 'shrinkRay', 'alienEgg', 'pocketBlackHole', 'cloneDecoys', 'bodySwap', 'ufoAbduction'] as const) {
   const slot = new PlayerPowerUps();
@@ -202,6 +202,19 @@ for (const kind of ['gravityFlip', 'shrinkRay', 'alienEgg', 'pocketBlackHole', '
   const activated = slot.activate();
   ok(stored.type === 'collected' && activated?.type === 'activated' && activated.powerUp === kind && slot.held === null, `${kind} stores and manually activates`);
 }
+// Nitro: canister-collected, stored in the slot, fired only by manual activation.
+{
+  const slot = new PlayerPowerUps();
+  const stored = slot.store('nitro');
+  const activated = slot.activate();
+  ok(stored.type === 'collected' && activated?.type === 'activated' && activated.powerUp === 'nitro' && slot.held === null, 'nitro stores and manually activates');
+  const held = new PlayerPowerUps();
+  held.store('plasmaShield');
+  ok(held.store('nitro').type === 'rejectedFull' && held.held === 'plasmaShield', 'nitro never overwrites a held power');
+}
+// AI brain: nitro fires on straights to overtake/escape, never in corners.
+ok(decideAiPowerUp({ held: 'nitro', rivalAhead: 20, rivalBehind: null, underFire: false, shielded: false, voltActive: false, deployingMine: false, metresBehindPlayer: 0, onStraight: true, cooldownReady: true }) === 'nitro', 'AI spends banked nitro to overtake on a straight');
+ok(decideAiPowerUp({ held: 'nitro', rivalAhead: 20, rivalBehind: null, underFire: false, shielded: false, voltActive: false, deployingMine: false, metresBehindPlayer: 0, onStraight: false, cooldownReady: true }) === null, 'AI holds nitro through corners');
 // AI brain: advanced powers fire only with a real target/reason.
 const sit = (over: Partial<AiSituation>): AiSituation => ({
   held: null, rivalAhead: null, rivalBehind: null, underFire: false, shielded: false,

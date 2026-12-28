@@ -13,7 +13,7 @@ export interface ObstacleSpec {
 
 /**
  * Per-layout placement lives in trackLayout.ts (each circuit's obstacles are
- * tuned to its own corners: straights and corner entries, clear of boost pads,
+ * tuned to its own corners: straights and corner entries, clear of nitro canisters,
  * drift strips, apex cuts and ramp landings). This export keeps the original
  * ridge-layout list for callers that do not know the layout.
  */

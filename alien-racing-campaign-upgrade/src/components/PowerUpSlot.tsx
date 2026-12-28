@@ -7,6 +7,7 @@ const SLOT_BORDERS: Record<PlayerPowerUp, string> = {
   plasmaShield: '#4cecff',
   voltSurge: '#d7ff38',
   doubleStrike: '#ff7a1f',
+  nitro: '#ffb02e',
   gravityFlip: '#b28cff',
   shrinkRay: '#ff6bd9',
   alienEgg: '#b6ff3b',
@@ -39,6 +40,16 @@ export function PowerUpIcon({ kind, size = 44 }: { kind: PlayerPowerUp; size?: n
         <circle cx="24" cy="24" r="10" fill="#ffb36b" stroke="#ff8a1f" strokeWidth="2.5" />
         <circle cx="24" cy="24" r="4.5" fill="#fff1c9" />
         <path d="M24 3v8M24 37v8M3 24h8M37 24h8M9 9l6 6M33 33l6 6M39 9l-6 6M15 33l-6 6" stroke="#ffa02e" strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === 'nitro') {
+    return (
+      <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden="true">
+        <rect x="15" y="7" width="18" height="34" rx="5" fill="#ff7a1f" stroke="#7a2d00" strokeWidth="2" />
+        <rect x="15" y="13" width="18" height="8" fill="#ffffff" />
+        <rect x="21" y="3" width="6" height="5" rx="1.5" fill="#2a2148" />
+        <path d="M27 20 L19 30 h5 L21 38 L31 27 h-5 Z" fill="#ffb02e" stroke="#7a2d00" strokeWidth="1.4" strokeLinejoin="round" />
       </svg>
     );
   }

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { TrackData } from './trackData';
 import { PALETTE, colorOf } from '../render/palette';
-import { makeCheckerTexture, makeBoostPadTexture, makeCanvasTexture } from '../render/textures';
+import { makeCheckerTexture, makeRampChevronTexture, makeHazardStripeTexture, makeNitroCanisterTexture, makeCanvasTexture } from '../render/textures';
+import { POWERUP } from '../powerups/powerupTypes';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { TRACK_LAYOUTS, type TrackLayoutId } from './trackLayout';
 
@@ -12,15 +13,21 @@ type ColorFn = (i: number) => THREE.Color;
 /** Ground height used as the bottom of barrier walls. */
 export const GROUND_Y = -0.6;
 
-export interface BoostPadInfo {
+/** A collectible nitro canister: drive over it to bank a manual Nitro Boost. */
+export interface NitroPickupInfo {
   index: number;
+  /** Road point the canister hovers over (collection tests use x/z). */
   position: THREE.Vector3;
   radius: number;
+  mesh: THREE.Group;
+  active: boolean;
+  takenAt: number;
+  phase: number;
 }
 
 export interface TrackVisuals {
   group: THREE.Group;
-  boostPads: BoostPadInfo[];
+  nitroPickups: NitroPickupInfo[];
   update(time: number): void;
 }
 
@@ -271,30 +278,34 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   // Neon checkpoint arches
   track.checkpointIndices.forEach((cp, k) => group.add(buildGantry(track, cp, `CHECKPOINT ${k + 1}`, 0x2de2e6, false)));
 
-  // Speed Boost Pads
-  const boostPadTex = makeBoostPadTexture();
-  const boostPadMat = new THREE.MeshBasicMaterial({ map: boostPadTex, side: THREE.DoubleSide });
-  const boostPads: BoostPadInfo[] = [];
+  // Nitro canisters: hover, spin and glow on the racing line. Driving over one banks
+  // a Nitro Boost in the power slot; the player activates it manually with the power button.
+  const canisterMat = new THREE.MeshLambertMaterial({ map: makeNitroCanisterTexture(), emissive: 0x3a1500 });
+  const canisterCapMat = new THREE.MeshLambertMaterial({ color: 0x2a2148 });
+  const canisterRingMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+  const nitroPickups: NitroPickupInfo[] = [];
+  const addCanister = (index: number, centre: THREE.Vector3, phase: number) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.92, 2.0, 14), canisterMat);
+    body.position.y = 1.0;
+    const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.8, 0.5, 14), canisterMat);
+    shoulder.position.y = 2.2;
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.34, 0.5, 10), canisterCapMat);
+    cap.position.y = 2.65;
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.09, 8, 28), canisterRingMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 1.05;
+    g.add(body, shoulder, cap, ring);
+    g.position.copy(centre);
+    g.position.y += 0.55;
+    group.add(g);
+    nitroPickups.push({ index, position: centre.clone(), radius: POWERUP.nitro_pickup_radius, mesh: g, active: true, takenAt: -999, phase });
+  };
 
-  for (const sample of layout.boostPads) {
-    const f = frameAt(track, sample);
-    const padGeo = new THREE.PlaneGeometry(track.roadHalfWidth * 1.6, 6);
-    padGeo.rotateX(-Math.PI / 2);
-    const padMesh = new THREE.Mesh(padGeo, boostPadMat);
-    const basis = new THREE.Matrix4().makeBasis(f.right, f.up, f.forward.clone().negate());
-    padMesh.quaternion.setFromRotationMatrix(basis);
-    padMesh.position.copy(f.centre).add(new THREE.Vector3(0, 0.065, 0));
-    group.add(padMesh);
+  layout.nitroPickups.forEach((sample, k) => addCanister(sample, frameAt(track, sample).centre, k * 1.7));
 
-    boostPads.push({
-      index: sample,
-      position: f.centre.clone(),
-      radius: 4.2,
-    });
-  }
-
-  // Apex-cut shortcuts: raised slabs on the inside of sharp corners with a boost pad,
-  // so a brave shoulder line (slower surface, shorter path) beats the long way round.
+  // Apex-cut shortcuts: raised slabs on the inside of sharp corners with a nitro
+  // canister, so a brave shoulder line (slower surface, shorter path) beats the long way round.
   const apronTex = makeApexApronTexture();
   const apronMat = new THREE.MeshLambertMaterial({ map: apronTex, side: THREE.DoubleSide });
   const cutPostMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
@@ -319,17 +330,10 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
     geo.setIndex(idx);
     geo.computeVertexNormals();
     group.add(new THREE.Mesh(geo, apronMat));
-    // Boost pad riding on the cut.
+    // Nitro canister riding on the cut: bank it manually instead of an instant pad boost.
     const fc = frameAt(track, wrapS(cut.centreSample));
     const padPos = fc.centre.clone().addScaledVector(fc.right, cut.side * 10.6);
-    const padGeo = new THREE.PlaneGeometry(7, 5);
-    padGeo.rotateX(-Math.PI / 2);
-    const padMesh = new THREE.Mesh(padGeo, boostPadMat);
-    const basis = new THREE.Matrix4().makeBasis(fc.right, fc.up, fc.forward.clone().negate());
-    padMesh.quaternion.setFromRotationMatrix(basis);
-    padMesh.position.copy(padPos).add(new THREE.Vector3(0, 0.1, 0));
-    group.add(padMesh);
-    boostPads.push({ index: cut.centreSample, position: padPos.clone(), radius: 4.2 });
+    addCanister(cut.centreSample + 10000, padPos, cut.centreSample * 0.37);
     // Glowing posts marking the cut entry/exit on the inside edge.
     for (const s of [-half, half]) {
       const f = frameAt(track, wrapS(cut.centreSample + s));
@@ -368,7 +372,17 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   }
 
   // Jump ramps: a glowing lip bar at the crest, edge pylons with beacon lights and a
-  // warning board on the approach, so every launch reads clearly at speed.
+  // warning board on the approach, so every launch reads clearly at speed. On top of
+  // that, a painted chevron face, hazard-striped side skirts and waving lip flags make
+  // every ramp unmissable from the chase camera.
+  const rampChevronTex = makeRampChevronTexture();
+  rampChevronTex.wrapS = rampChevronTex.wrapT = THREE.RepeatWrapping;
+  const rampFaceMat = new THREE.MeshBasicMaterial({ map: rampChevronTex, side: THREE.DoubleSide });
+  const rampHazardTex = makeHazardStripeTexture();
+  rampHazardTex.wrapS = rampHazardTex.wrapT = THREE.RepeatWrapping;
+  const rampSkirtMat = new THREE.MeshLambertMaterial({ map: rampHazardTex, side: THREE.DoubleSide });
+  const rampFlagMats = [new THREE.MeshBasicMaterial({ color: 0xff4fa3, side: THREE.DoubleSide }), new THREE.MeshBasicMaterial({ color: 0x2de2e6, side: THREE.DoubleSide })];
+  const rampFlags: THREE.Mesh[] = [];
   const lipMat = new THREE.MeshBasicMaterial({ color: 0xff9a2e });
   const pylonMat = new THREE.MeshLambertMaterial({ color: 0x33254f });
   const beaconMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
@@ -390,6 +404,67 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
         beacon.position.y += 1.75;
         group.add(beacon);
       }
+    }
+    // Chevron face ribbon following the carved ramp profile.
+    {
+      const halfW = road * 0.52;
+      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      let row = 0;
+      for (let smp = ramp.startSample - 4; smp <= ramp.lipSample + 3; smp++) {
+        const f = frameAt(track, wrapS(smp));
+        const a = f.centre.clone().addScaledVector(f.right, -halfW); a.y += 0.09;
+        const b = f.centre.clone().addScaledVector(f.right, halfW); b.y += 0.09;
+        pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        uv.push(0, row * 0.32, 1, row * 0.32);
+        if (row > 0) { const q = (row - 1) * 2; idx.push(q, q + 2, q + 1, q + 2, q + 3, q + 1); }
+        row++;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uv), 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      const face = new THREE.Mesh(geo, rampFaceMat);
+      face.name = 'ramp-face';
+      group.add(face);
+      // Hazard skirts closing the sides down to the ground.
+      for (const side of [-1, 1]) {
+        const sp: number[] = [], su: number[] = [], si: number[] = [];
+        let srow = 0;
+        for (let smp = ramp.startSample - 2; smp <= ramp.lipSample + 1; smp++) {
+          const f = frameAt(track, wrapS(smp));
+          const top = f.centre.clone().addScaledVector(f.right, side * halfW * 1.03); top.y += 0.04;
+          const bot = f.centre.clone().addScaledVector(f.right, side * (halfW + 0.7));
+          const gy = groundAt ? groundAt(bot.x, bot.z) - 0.5 : f.centre.y - 2.6;
+          bot.y = Math.max(gy, f.centre.y - 3.4);
+          sp.push(top.x, top.y, top.z, bot.x, bot.y, bot.z);
+          su.push(srow * 0.45, 1, srow * 0.45, 0);
+          if (srow > 0) { const q = (srow - 1) * 2; si.push(q, q + 2, q + 1, q + 2, q + 3, q + 1); }
+          srow++;
+        }
+        const sgeo = new THREE.BufferGeometry();
+        sgeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(sp), 3));
+        sgeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(su), 2));
+        sgeo.setIndex(si);
+        sgeo.computeVertexNormals();
+        const skirt = new THREE.Mesh(sgeo, rampSkirtMat);
+        skirt.name = 'ramp-skirt';
+        group.add(skirt);
+      }
+      // Waving flags on tall poles at the lip.
+      const lipGroup = new THREE.Group();
+      lipGroup.position.copy(lip.centre);
+      lipGroup.rotation.y = track.headings[ramp.lipSample];
+      for (const side of [-1, 1]) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, 5.0, 8), pylonMat);
+        pole.position.set(side * (road + 0.7), 2.5, 0);
+        lipGroup.add(pole);
+        const flag = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.3), rampFlagMats[side > 0 ? 1 : 0]);
+        flag.position.set(side * (road + 0.7) + side * 1.15, 4.25, 0);
+        lipGroup.add(flag);
+        rampFlags.push(flag);
+      }
+      group.add(lipGroup);
     }
     const approach = frameAt(track, (ramp.startSample - 10 + track.count) % track.count);
     const warn = new THREE.Group();
@@ -553,6 +628,7 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
     });
     const cornerMat = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, color: 0xffd23f, depthWrite: false, side: THREE.DoubleSide });
     const rampMat = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, color: 0xff9a2e, depthWrite: false, side: THREE.DoubleSide });
+    const landingMat = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, color: 0x53ff7a, depthWrite: false, side: THREE.DoubleSide });
     const arrowGeo = new THREE.PlaneGeometry(6.5, 9);
     arrowGeo.rotateX(-Math.PI / 2);
     const placeArrow = (sample: number, mat: THREE.Material) => {
@@ -565,18 +641,29 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
     };
     for (const corner of layout.chevrons) { placeArrow(corner.sample - 60, cornerMat); placeArrow(corner.sample - 95, cornerMat); }
     for (const ramp of track.ramps) placeArrow(ramp.startSample - 30, rampMat);
+    for (const ramp of track.ramps) placeArrow(ramp.lipSample + 17, landingMat);
   }
 
   group.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).receiveShadow = true; });
 
   return {
     group,
-    boostPads,
+    nitroPickups,
     update(time: number) {
       // The corner boards blink softly, like race-control panels.
       boardMat.color.setScalar(0.86 + Math.sin(time * 5) * 0.14);
       lipMat.color.setHex(0xff9a2e).multiplyScalar(0.85 + Math.sin(time * 6) * 0.15);
-      boostPadMat.color.setScalar(0.85 + Math.sin(time * 6) * 0.2);
+      // Nitro canisters spin, bob and respawn after collection.
+      for (const pk of nitroPickups) {
+        if (!pk.active && time - pk.takenAt > POWERUP.nitro_respawn_seconds) {
+          pk.active = true;
+          pk.mesh.visible = true;
+        }
+        pk.mesh.rotation.y = time * 1.9 + pk.phase;
+        pk.mesh.position.y = pk.position.y + 0.55 + Math.sin(time * 2.3 + pk.phase) * 0.22;
+      }
+      // Ramp lip flags ripple in the slipstream.
+      rampFlags.forEach((flag, i) => { flag.rotation.y = Math.sin(time * 6 + i * 1.3) * 0.35; });
       // Drift strips pulse and flow energy towards the corner.
       stripMat.opacity = 0.82 + Math.sin(time * 3.4) * 0.14;
       stripEdgeMat.opacity = 0.75 + Math.sin(time * 3.4 + 0.7) * 0.2;

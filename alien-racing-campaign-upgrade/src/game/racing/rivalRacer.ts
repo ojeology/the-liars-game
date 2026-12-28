@@ -75,6 +75,8 @@ export class RivalRacer {
   shieldRemaining = 0;
   /** Volt Surge seconds remaining from a collected power-up activation. */
   voltRemaining = 0;
+  /** Manually banked Nitro Boost (canister) remaining seconds. */
+  nitroBoostRemaining = 0;
   /** Seconds until this racer may activate another power-up (AI fairness cooldown). */
   aiCooldown = 0;
   /** Double Strike sequence progress in seconds (-1 idle); weapon is up while running. */
@@ -163,6 +165,7 @@ export class RivalRacer {
     this.heldPowerUp = null;
     this.shieldRemaining = 0;
     this.voltRemaining = 0;
+    this.nitroBoostRemaining = 0;
     this.aiCooldown = 0;
     this.strikeElapsed = -1;
     this.strikeTargetId = '';
@@ -322,6 +325,7 @@ export class RivalRacer {
   applyEmpHit(): void {
     this.shieldRemaining = 0;
     this.voltRemaining = 0;
+    this.nitroBoostRemaining = 0;
     this.voltVisualRemaining = 0;
     this.heldPowerUp = null;
     this.stripCharge = 0;
@@ -347,6 +351,11 @@ export class RivalRacer {
   /** Fires a collected Volt Surge: a bounded speed boost above his normal top speed. */
   triggerAiVolt(duration: number = POWERUP.volt_duration): void {
     this.voltRemaining = duration;
+  }
+
+  /** Fires a banked Nitro Boost (collected canister, activated by the AI brain). */
+  triggerNitroBoost(duration: number): void {
+    this.nitroBoostRemaining = duration;
   }
 
   /** Plasma Shield intercepts one enemy attack and discharges. Returns true if absorbed. */
@@ -435,6 +444,7 @@ export class RivalRacer {
     if (this.voltVisualRemaining > 0) this.voltVisualRemaining = Math.max(0, this.voltVisualRemaining - dt);
     if (this.shieldRemaining > 0) this.shieldRemaining = Math.max(0, this.shieldRemaining - dt);
     if (this.voltRemaining > 0) this.voltRemaining = Math.max(0, this.voltRemaining - dt);
+    if (this.nitroBoostRemaining > 0) this.nitroBoostRemaining = Math.max(0, this.nitroBoostRemaining - dt);
     if (this.aiCooldown > 0) this.aiCooldown = Math.max(0, this.aiCooldown - dt);
     this.effectClock += dt;
     if (this.gravityRemaining > 0) {
@@ -539,6 +549,10 @@ export class RivalRacer {
     if (this.voltRemaining > 0 && active) {
       // Collected Volt Surge: bounded boost, still respectful of corner safety.
       limit = Math.max(limit, Math.min(this.topSpeed * 1.22, this.corner[i] * 1.12 + 5));
+    }
+    if (this.nitroBoostRemaining > 0 && active) {
+      // Banked Nitro Boost: the strongest AI boost, still corner-respecting.
+      limit = Math.max(limit, Math.min(this.topSpeed * 1.3, this.corner[i] * 1.15 + 5));
     }
     if (this.gravityRemaining > 0) limit *= 0.55;
     if (this.shrinkRemaining > 0) limit *= POWERUP.shrink_speed_factor;

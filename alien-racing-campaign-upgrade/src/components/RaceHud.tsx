@@ -136,6 +136,7 @@ const TRAINING_POWERS: Array<{ kind: PlayerPowerUp; label: string }> = [
   { kind: 'plasmaShield', label: 'Plasma Shield' },
   { kind: 'voltSurge', label: 'Volt Surge' },
   { kind: 'doubleStrike', label: 'Double Strike' },
+  { kind: 'nitro', label: 'Nitro Boost' },
   { kind: 'gravityFlip', label: 'Gravity Flip' },
   { kind: 'shrinkRay', label: 'Shrink Ray' },
   { kind: 'alienEgg', label: 'Alien Egg' },

@@ -113,15 +113,16 @@ export function buildTerrain(track: TrackData, theme: WorldTheme, scene: THREE.S
 
   const heightAt = (x: number, z: number): number => {
     const { dist, roadY } = nearestTrack(x, z);
-    const grow = smoothstep(25, 300, dist);
+    const grow = smoothstep(18, 150, dist);
     const n1 = fbm(x * 0.0035, z * 0.0035, 4) - 0.5;
     const n2 = fbm(x * 0.016 + 37.2, z * 0.016 - 11.7, 3) - 0.5;
-    let h = n1 * 2 * (4 + 26 * grow) + n2 * 2 * (2.2 + 3.5 * grow);
-    // Rim mountains closing the horizon.
+    let h = n1 * 2 * (6 + 34 * grow) + n2 * 2 * (3 + 6 * grow);
+    // Rim mountains closing the horizon. They start well inside the fog range
+    // and tower up to ~150 m so the range reads from the chase camera.
     const r = Math.hypot(x, z);
-    if (r > 480) {
-      const rim = smoothstep(480, 1050, r);
-      h += rim * rim * (40 + 60 * fbm(x * 0.0016 + 9.3, z * 0.0016 - 4.1, 3));
+    if (r > 380) {
+      const rim = smoothstep(380, 900, r);
+      h += rim * rim * (55 + 95 * fbm(x * 0.0016 + 9.3, z * 0.0016 - 4.1, 3));
     }
     // Level plateau under Nova City.
     const pm = plateauMask(x, z);
@@ -135,13 +136,13 @@ export function buildTerrain(track: TrackData, theme: WorldTheme, scene: THREE.S
     if (lakeM > 0) h = h * (1 - lakeM) + LAKE_FLOOR_Y * lakeM;
     // Carve the corridor: flatten to the road profile, but let the ground fall
     // away sooner beside lakes so the bridge causeway meets the water.
-    let t = smoothstep(20, 90, dist);
+    let t = smoothstep(16, 55, dist);
     if (lakeM > 0) t = Math.max(t, lakeM * smoothstep(13, 40, dist));
     return roadY * (1 - t) + h * t;
   };
 
   // --- mesh ---
-  const SIZE = 2400, SEG = 200;
+  const SIZE = 2400, SEG = 256;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -163,11 +164,11 @@ export function buildTerrain(track: TrackData, theme: WorldTheme, scene: THREE.S
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const ny = nrm.getY(i);
     c.copy(cLow).lerp(cMid, smoothstep(1, 10, y));
-    c.lerp(cHigh, smoothstep(12, 30, y));
+    c.lerp(cHigh, smoothstep(10, 26, y));
     c.lerp(cRock, clamp01((0.86 - ny) / 0.24));
-    c.lerp(cSnow, smoothstep(42, 60, y) * smoothstep(0.5, 0.78, ny));
+    c.lerp(cSnow, smoothstep(30, 48, y) * smoothstep(0.45, 0.72, ny));
     if (y < -0.2) c.lerp(cBed, smoothstep(-0.2, -1.3, y) * 0.75);
-    const v = 0.9 + 0.2 * fbm(x * 0.05 + 13.7, z * 0.05 - 4.2, 2);
+    const v = 0.82 + 0.36 * fbm(x * 0.05 + 13.7, z * 0.05 - 4.2, 2);
     colors[i * 3] = c.r * v;
     colors[i * 3 + 1] = c.g * v;
     colors[i * 3 + 2] = c.b * v;

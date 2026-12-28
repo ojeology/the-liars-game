@@ -283,8 +283,8 @@ export class AudioEngine {
     this.tone(f * 1.5, 0.12, 'sine', 0.1, undefined, 0.04);
   }
 
-  /** Track speed boost pad whoosh & electric surge. */
-  playBoostPad(): void {
+  /** Nitro canister collected: bright two-tone chirp. */
+  playNitroCollect(): void {
     this.tone(480, 0.22, 'sawtooth', 0.16, 1200);
     this.tone(880, 0.25, 'triangle', 0.14, 1760, 0.05);
   }

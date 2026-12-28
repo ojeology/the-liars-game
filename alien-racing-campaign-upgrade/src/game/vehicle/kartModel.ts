@@ -513,10 +513,10 @@ export function createKartModel(options: KartOptions): KartModel {
       // Sprung body: bounces on the suspension over kerbs and bumps, pitches under
       // acceleration/braking and rolls in corners. Wheels stay planted on the road.
       body.position.y = state.suspensionY;
-      body.rotation.set(state.suspensionPitch - (state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 0.04 : 0), 0, state.suspensionRoll + state.bodyRoll * 0.7, 'YXZ');
+      body.rotation.set(state.suspensionPitch - (state.nitroActive || state.manualBoostActive || state.voltSurgeActive ? 0.04 : 0), 0, state.suspensionRoll + state.bodyRoll * 0.7, 'YXZ');
       // Brake lights brighten while braking; headlights pulse during a boost.
       tailLight.color.setHex(state.braking ? 0xff2d55 : 0x6b1030);
-      const glowPulse = state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 0.8 + Math.sin(time * 30) * 0.2 : 0.7;
+      const glowPulse = state.nitroActive || state.manualBoostActive || state.voltSurgeActive ? 0.8 + Math.sin(time * 30) * 0.2 : 0.7;
       headGlow.opacity = glowPulse;
 
       const speedNorm = Math.min(1, Math.max(0, state.forwardSpeed) / 58);
@@ -525,7 +525,7 @@ export function createKartModel(options: KartOptions): KartModel {
           steer: state.steer,
           drifting: state.drifting,
           braking: state.braking ? 1 : 0,
-          boosting: state.nitroActive || state.padBoostActive || state.voltSurgeActive ? 1 : 0,
+          boosting: state.nitroActive || state.manualBoostActive || state.voltSurgeActive ? 1 : 0,
           speedNorm,
           victory: result === 'win' ? 1 : 0,
           defeat: result === 'lose' ? 1 : 0,
@@ -540,7 +540,7 @@ export function createKartModel(options: KartOptions): KartModel {
       // Reactor pulse and nitro flames
       const pulse = 0.85 + Math.sin(time * 12) * 0.18;
       reactorCore.scale.set(pulse, pulse, pulse);
-      const showFlame = state.nitroActive || state.padBoostActive || state.voltSurgeActive;
+      const showFlame = state.nitroActive || state.manualBoostActive || state.voltSurgeActive;
       const tierColor = state.activeNitroTier === 3 ? 0xffd23f : state.activeNitroTier === 2 ? 0xff3ea5 : colors.flame;
       const flameWhite = new THREE.Color(0xffffff);
       for (const f of flames) {

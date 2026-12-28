@@ -3,7 +3,7 @@ import type { GameWorld, HudSnapshot } from '../game/GameWorld';
 
 /**
  * Live race map: circuit, every racer in the field (colour-coded), finish line, rocks and crates,
- * boost pads, green PowerGates and live Pulse Mines.
+ * nitro canisters, green PowerGates and live Pulse Mines.
  */
 export function RaceMap({ world, hud }: { world: GameWorld; hud: HudSnapshot }) {
   const { map, box, outline, gatePts } = useMemo(() => {

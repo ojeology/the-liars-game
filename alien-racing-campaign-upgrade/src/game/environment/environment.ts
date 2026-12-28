@@ -31,11 +31,11 @@ export interface WorldThemeSpec {
 }
 
 export const WORLD_THEMES: Record<WorldTheme, WorldThemeSpec> = {
-  beach: { skyTop: 0x1e6fd9, skyMid: 0x5ec8f2, skyHorizon: 0xffd9a0, fog: 0xffe0b3, fogNear: 200, fogFar: 760, hemiSky: 0xbfe8ff, hemiGround: 0xe8c98a, hemiInt: 1.35, sunColor: 0xfff2d8, sunInt: 2.0, groundTint: 0xffe6bd, lake: 0x2fd4e8, lamp: 0xfff4d6 },
-  alien: { skyTop: 0x2a0f5c, skyMid: 0x7b2cbf, skyHorizon: 0xff8fb1, fog: 0xf3a0c4, fogNear: 220, fogFar: 780, hemiSky: 0xffd6f0, hemiGround: 0x2aa86e, hemiInt: 1.25, sunColor: 0xfff0d0, sunInt: 1.85, groundTint: 0xffffff, lake: 0x2de2e6, lamp: 0xffe9a8 },
-  dusk: { skyTop: 0x3a1654, skyMid: 0xb23a7d, skyHorizon: 0xff9a4a, fog: 0xf0a06a, fogNear: 190, fogFar: 700, hemiSky: 0xffc4a3, hemiGround: 0x6b4a5e, hemiInt: 1.15, sunColor: 0xffb066, sunInt: 1.9, groundTint: 0xffd9c0, lake: 0xff8fb1, lamp: 0xffc46b },
-  night: { skyTop: 0x070418, skyMid: 0x1c0f3d, skyHorizon: 0x4a2a7a, fog: 0x2a1a52, fogNear: 150, fogFar: 620, hemiSky: 0x8a7ad8, hemiGround: 0x1c3a34, hemiInt: 0.95, sunColor: 0xbcd8ff, sunInt: 1.25, groundTint: 0xbfa8e8, lake: 0x2de2e6, lamp: 0x9df3ff },
-  robot: { skyTop: 0x1a0508, skyMid: 0x5c1420, skyHorizon: 0xb23a2e, fog: 0x7a2a30, fogNear: 130, fogFar: 560, hemiSky: 0xff9a8a, hemiGround: 0x3a2020, hemiInt: 1.0, sunColor: 0xff8a5e, sunInt: 1.6, groundTint: 0xd8a08a, lake: 0xff5a3c, lamp: 0xff7a4a },
+  beach: { skyTop: 0x1e6fd9, skyMid: 0x5ec8f2, skyHorizon: 0xffd9a0, fog: 0xffe0b3, fogNear: 420, fogFar: 1650, hemiSky: 0xbfe8ff, hemiGround: 0xe8c98a, hemiInt: 1.35, sunColor: 0xfff2d8, sunInt: 2.0, groundTint: 0xffe6bd, lake: 0x2fd4e8, lamp: 0xfff4d6 },
+  alien: { skyTop: 0x2a0f5c, skyMid: 0x7b2cbf, skyHorizon: 0xff8fb1, fog: 0xf3a0c4, fogNear: 460, fogFar: 1750, hemiSky: 0xffd6f0, hemiGround: 0x2aa86e, hemiInt: 1.25, sunColor: 0xfff0d0, sunInt: 1.85, groundTint: 0xffffff, lake: 0x2de2e6, lamp: 0xffe9a8 },
+  dusk: { skyTop: 0x3a1654, skyMid: 0xb23a7d, skyHorizon: 0xff9a4a, fog: 0xf0a06a, fogNear: 400, fogFar: 1550, hemiSky: 0xffc4a3, hemiGround: 0x6b4a5e, hemiInt: 1.15, sunColor: 0xffb066, sunInt: 1.9, groundTint: 0xffd9c0, lake: 0xff8fb1, lamp: 0xffc46b },
+  night: { skyTop: 0x070418, skyMid: 0x1c0f3d, skyHorizon: 0x4a2a7a, fog: 0x2a1a52, fogNear: 330, fogFar: 1350, hemiSky: 0x8a7ad8, hemiGround: 0x1c3a34, hemiInt: 0.95, sunColor: 0xbcd8ff, sunInt: 1.25, groundTint: 0xbfa8e8, lake: 0x2de2e6, lamp: 0x9df3ff },
+  robot: { skyTop: 0x1a0508, skyMid: 0x5c1420, skyHorizon: 0xb23a2e, fog: 0x7a2a30, fogNear: 300, fogFar: 1250, hemiSky: 0xff9a8a, hemiGround: 0x3a2020, hemiInt: 1.0, sunColor: 0xff8a5e, sunInt: 1.6, groundTint: 0xd8a08a, lake: 0xff5a3c, lamp: 0xff7a4a },
 };
 
 /** Adds sky, fog, lights, celestial ringed planet, and ground to the scene. */

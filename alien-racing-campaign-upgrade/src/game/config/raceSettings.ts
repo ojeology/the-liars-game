@@ -61,9 +61,9 @@ export const RECOVERY_SETTINGS = {
 export type CameraMode = 'normal' | 'close' | 'far';
 
 export const CAMERA_MODES: Record<CameraMode, { distance: number; height: number; fov: number }> = {
-  close: { distance: 4.4, height: 2.3, fov: 64 },
-  normal: { distance: 5.6, height: 2.7, fov: 60 },
-  far: { distance: 8.4, height: 3.7, fov: 58 },
+  close: { distance: 4.4, height: 2.6, fov: 68 },
+  normal: { distance: 5.6, height: 3.0, fov: 64 },
+  far: { distance: 8.4, height: 3.9, fov: 61 },
 };
 
 export const CAMERA_SETTINGS = {
@@ -93,8 +93,8 @@ export const CAMERA_SETTINGS = {
   barrier_margin: 0.6,
 } as const;
 
-/** Sample indices where hyper-drive speed boost pads are placed on the track. */
-export const BOOST_PAD_SAMPLES: readonly number[] = TRACK_LAYOUTS.ridge.boostPads;
+/** Sample indices where nitro canister pickups sit on the ridge layout's racing line. */
+export const NITRO_PICKUP_SAMPLES: readonly number[] = TRACK_LAYOUTS.ridge.nitroPickups;
 
 /** Sharp corners where animated holographic neon chevron arrows are placed ('ridge' layout defaults). */
 export const CHEVRON_CORNER_SAMPLES: ReadonlyArray<{ sample: number; side: 'left' | 'right'; count: number }> = TRACK_LAYOUTS.ridge.chevrons;

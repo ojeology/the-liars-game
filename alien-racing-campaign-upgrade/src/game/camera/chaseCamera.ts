@@ -58,7 +58,7 @@ export class ChaseCamera {
     return this.mode;
   }
 
-  /** Adds kinetic trauma for camera shake (e.g. on collision or boost pad). */
+  /** Adds kinetic trauma for camera shake (e.g. on collision or nitro activation). */
   shake(amount: number): void {
     this.trauma = Math.min(1.0, this.trauma + amount);
   }
@@ -87,7 +87,7 @@ export class ChaseCamera {
     const distance =
       modeConfig.distance +
       C.follow_distance_speed_bonus * speedFactor +
-      (state.nitroActive || state.padBoostActive ? C.follow_distance_nitro_bonus : 0) +
+      (state.nitroActive || state.manualBoostActive ? C.follow_distance_nitro_bonus : 0) +
       (airborne ? 1.6 : 0);
 
     const desired = new THREE.Vector3(
@@ -144,7 +144,7 @@ export class ChaseCamera {
     // Never let the camera drop into the ground.
     this.position.y = Math.max(this.position.y, state.y + 1.0);
 
-    const nitroActive = state.nitroActive || state.padBoostActive;
+    const nitroActive = state.nitroActive || state.manualBoostActive;
     const targetFov = modeConfig.fov + C.speed_fov * speedFactor + (nitroActive ? C.nitro_fov : 0) + (state.airborne ? 5 : 0) + (state.voltSurgeActive ? 6 : 0);
     this.fov += (targetFov - this.fov) * (1 - Math.exp(-3.5 * dt));
 

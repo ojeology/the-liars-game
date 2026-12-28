@@ -3,7 +3,7 @@
  * same 900 centreline samples (see trackData.ts), so the sample-keyed systems
  * (zones, obstacles, checkpoints, ramps) work unchanged on every circuit —
  * each layout just bends the loop into a different shape with its own corner
- * furniture (boost pads, chevron boards, drift strips) and apex-cut shortcuts.
+ * furniture (nitro canisters, chevron boards, drift strips) and apex-cut shortcuts.
  *
  *  - 'ridge'    "Nebula Sprint"      — the original Robot Territory loop (tutorial + training).
  *  - 'serpent'  "Ember Serpent"      — tighter, twistier lap with a stadium bowl.
@@ -16,7 +16,7 @@ import type { ObstacleSpec } from './obstacleSpecs';
 
 export type TrackLayoutId = 'ridge' | 'serpent' | 'serpent-m' | 'grand';
 
-/** An apex-cut shortcut: a raised slab on the inside of a corner with a boost pad on it. */
+/** An apex-cut shortcut: a raised slab on the inside of a corner with a nitro canister on it. */
 export interface ApexCutSpec {
   /** Centreline sample of the corner apex. */
   centreSample: number;
@@ -42,7 +42,7 @@ export interface TrackLayoutDef {
   id: TrackLayoutId;
   name: string;
   controlPoints: ReadonlyArray<readonly [number, number, number]>;
-  boostPads: readonly number[];
+  nitroPickups: readonly number[];
   chevrons: ReadonlyArray<ChevronSpec>;
   driftStrips: readonly LayoutDriftStrip[];
   apexCuts: readonly ApexCutSpec[];
@@ -129,7 +129,7 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
     id: 'ridge',
     name: 'Nebula Sprint',
     controlPoints: RIDGE_POINTS,
-    boostPads: BASE_PADS,
+    nitroPickups: BASE_PADS,
     chevrons: [
       { sample: 240, side: 'left', count: 3 }, // Long sweeper mid-apex
       { sample: 440, side: 'left', count: 4 }, // Tight hairpin apex
@@ -148,7 +148,7 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
       { centreSample: 799, spanSamples: 30, side: -1 }, // western climb turn (inside left)
     ],
     obstacles: [
-      { sample: 106, lateral: 5.4, kind: 'rocks', radius: 1.7 },
+      { sample: 112, lateral: 5.4, kind: 'rocks', radius: 1.7 },
       { sample: 132, lateral: -5.6, kind: 'crates', radius: 1.3 },
       { sample: 158, lateral: 5.8, kind: 'rocks', radius: 1.6 },
       { sample: 300, lateral: -5.4, kind: 'crates', radius: 1.3 },
@@ -160,16 +160,16 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
       { sample: 636, lateral: -5.4, kind: 'crates', radius: 1.3 },
     ],
     ramps: [
-      { startSample: 56, length: 11, height: 2.5 }, // start straight
-      { startSample: 364, length: 11, height: 2.9 }, // mid-lap sweeper
-      { startSample: 670, length: 11, height: 2.3 }, // infield straight
+      { startSample: 56, length: 11, height: 3.1 }, // start straight
+      { startSample: 364, length: 11, height: 3.6 }, // mid-lap sweeper
+      { startSample: 670, length: 11, height: 3.0 }, // infield straight
     ],
   },
   serpent: {
     id: 'serpent',
     name: 'Ember Serpent',
     controlPoints: SERPENT_POINTS,
-    boostPads: BASE_PADS,
+    nitroPickups: BASE_PADS,
     chevrons: [
       { sample: 355, side: 'right', count: 3 }, // east sweeper exit
       { sample: 588, side: 'left', count: 4 }, // tight infield kink
@@ -186,20 +186,20 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
       { centreSample: 815, spanSamples: 30, side: -1 },
     ],
     obstacles: [
-      { sample: 108, lateral: 5.4, kind: 'rocks', radius: 1.7 },
+      { sample: 114, lateral: 5.4, kind: 'rocks', radius: 1.7 },
       { sample: 134, lateral: -5.6, kind: 'crates', radius: 1.3 },
       { sample: 160, lateral: 5.8, kind: 'rocks', radius: 1.6 },
       { sample: 186, lateral: -5.4, kind: 'crates', radius: 1.3 },
       { sample: 350, lateral: 5.6, kind: 'rocks', radius: 1.7 },
-      { sample: 444, lateral: -5.8, kind: 'crates', radius: 1.3 },
+      { sample: 450, lateral: -5.8, kind: 'crates', radius: 1.3 },
       { sample: 628, lateral: 5.4, kind: 'rocks', radius: 1.6 },
       { sample: 654, lateral: -5.6, kind: 'crates', radius: 1.3 },
       { sample: 680, lateral: 5.8, kind: 'rocks', radius: 1.7 },
     ],
     ramps: [
-      { startSample: 58, length: 11, height: 2.4 }, // start straight
-      { startSample: 394, length: 11, height: 2.9 }, // bottom sweeper
-      { startSample: 702, length: 11, height: 2.3 }, // west straight
+      { startSample: 58, length: 11, height: 3.0 }, // start straight
+      { startSample: 394, length: 11, height: 3.6 }, // bottom sweeper
+      { startSample: 702, length: 11, height: 3.0 }, // west straight
     ],
   },
   'serpent-m': {
@@ -207,7 +207,7 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
     name: 'Ember Serpent (Mirrored)',
     // Same lap with every corner flipped: z mirrored, circulation reversed.
     controlPoints: SERPENT_POINTS.map(([x, y, z]) => [x, y, -z] as const),
-    boostPads: BASE_PADS,
+    nitroPickups: BASE_PADS,
     chevrons: [
       { sample: 355, side: 'left', count: 3 },
       { sample: 588, side: 'right', count: 4 },
@@ -224,27 +224,27 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
       { centreSample: 815, spanSamples: 30, side: 1 },
     ],
     obstacles: [
-      { sample: 108, lateral: -5.4, kind: 'rocks', radius: 1.7 },
+      { sample: 114, lateral: -5.4, kind: 'rocks', radius: 1.7 },
       { sample: 134, lateral: 5.6, kind: 'crates', radius: 1.3 },
       { sample: 160, lateral: -5.8, kind: 'rocks', radius: 1.6 },
       { sample: 186, lateral: 5.4, kind: 'crates', radius: 1.3 },
       { sample: 350, lateral: -5.6, kind: 'rocks', radius: 1.7 },
-      { sample: 444, lateral: 5.8, kind: 'crates', radius: 1.3 },
+      { sample: 450, lateral: 5.8, kind: 'crates', radius: 1.3 },
       { sample: 628, lateral: -5.4, kind: 'rocks', radius: 1.6 },
       { sample: 654, lateral: 5.6, kind: 'crates', radius: 1.3 },
       { sample: 680, lateral: -5.8, kind: 'rocks', radius: 1.7 },
     ],
     ramps: [
-      { startSample: 58, length: 11, height: 2.4 }, // start straight
-      { startSample: 394, length: 11, height: 2.9 }, // bottom sweeper
-      { startSample: 702, length: 11, height: 2.3 }, // west straight
+      { startSample: 58, length: 11, height: 3.0 }, // start straight
+      { startSample: 394, length: 11, height: 3.6 }, // bottom sweeper
+      { startSample: 702, length: 11, height: 3.0 }, // west straight
     ],
   },
   grand: {
     id: 'grand',
     name: 'Grand Circuit',
     controlPoints: GRAND_POINTS,
-    boostPads: BASE_PADS,
+    nitroPickups: BASE_PADS,
     chevrons: [
       { sample: 551, side: 'right', count: 3 }, // descent into the esses
       { sample: 597, side: 'left', count: 4 }, // esses kink
@@ -261,21 +261,21 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
       { centreSample: 834, spanSamples: 30, side: -1 },
     ],
     obstacles: [
-      { sample: 100, lateral: 5.4, kind: 'rocks', radius: 1.7 },
+      { sample: 106, lateral: 5.4, kind: 'rocks', radius: 1.7 },
       { sample: 126, lateral: -5.6, kind: 'crates', radius: 1.3 },
       { sample: 152, lateral: 5.8, kind: 'rocks', radius: 1.6 },
       { sample: 178, lateral: -5.4, kind: 'crates', radius: 1.3 },
       { sample: 204, lateral: 5.6, kind: 'rocks', radius: 1.7 },
       { sample: 352, lateral: -5.8, kind: 'crates', radius: 1.3 },
-      { sample: 446, lateral: 5.4, kind: 'rocks', radius: 1.6 },
+      { sample: 452, lateral: 5.4, kind: 'rocks', radius: 1.6 },
       { sample: 472, lateral: -5.6, kind: 'crates', radius: 1.3 },
       { sample: 628, lateral: 5.8, kind: 'rocks', radius: 1.7 },
       { sample: 654, lateral: -5.4, kind: 'crates', radius: 1.3 },
     ],
     ramps: [
-      { startSample: 50, length: 11, height: 2.5 }, // start straight
-      { startSample: 396, length: 11, height: 2.9 }, // east climb sweeper
-      { startSample: 702, length: 11, height: 2.3 }, // fast descent straight
+      { startSample: 50, length: 11, height: 3.1 }, // start straight
+      { startSample: 396, length: 11, height: 3.6 }, // east climb sweeper
+      { startSample: 702, length: 11, height: 3.0 }, // fast descent straight
     ],
   },
 };
@@ -295,7 +295,7 @@ export interface RampSpec {
 
 /**
  * Launch ramps carved into the sampled elevation profile (see trackData.ts).
- * Landing zones are deliberately free of obstacles, gates and boost pads.
+ * Landing zones are deliberately free of obstacles, gates and canisters.
  */
 export const RAMP_SPECS: readonly RampSpec[] = TRACK_LAYOUTS.ridge.ramps;
 

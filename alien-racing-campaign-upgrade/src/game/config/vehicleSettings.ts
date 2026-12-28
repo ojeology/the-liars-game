@@ -76,12 +76,12 @@ export const VEHICLE_SETTINGS = {
   /** Micro-hop vertical impulse when initiating drift (CTR/Mario Kart hop feel). */
   drift_hop_impulse: 1.8,
 
-  /** Track boost pad forward speed kick (world units / s). Moderate to keep steering controllable. */
-  boost_pad_speed: 62,
+  /** Manual nitro activation forward-speed kick (world units / s). Moderate to keep steering controllable. */
+  manual_boost_speed: 62,
   /** Boost pad top-speed bonus as a fraction of the kart's own top speed (relative, so pads stay fair at every pace tier). */
-  boost_pad_strength: 0.3,
-  /** Duration of track boost pad acceleration in seconds. */
-  boost_pad_duration: 1.7,
+  manual_boost_strength: 0.3,
+  /** Duration of a default manual nitro surge in seconds. */
+  manual_boost_duration: 1.7,
 
   /** Suspension tilt and roll coefficients. */
   body_pitch_accel: 0.0035,

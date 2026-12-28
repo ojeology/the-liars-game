@@ -193,9 +193,9 @@ function testKartPhysics() {
 
   // 7. Track boost pad surge
   physics.reset(0, 0, 0, 0.4);
-  physics.triggerBoostPad();
-  assert(physics.state.padBoostActive, 'Boost pad sets padBoostActive');
-  assert(physics.state.forwardSpeed >= VEHICLE_SETTINGS.boost_pad_speed, 'Boost pad kicks forward speed to boost_pad_speed');
+  physics.triggerManualBoost();
+  assert(physics.state.manualBoostActive, 'Manual boost sets manualBoostActive');
+  assert(physics.state.forwardSpeed >= VEHICLE_SETTINGS.manual_boost_speed, 'Manual boost kicks forward speed to manual_boost_speed');
 
   // 8a. Obstacle: kart moving into a rock is pushed out and loses speed
   physics.reset(0, 0, 0, 0.4);

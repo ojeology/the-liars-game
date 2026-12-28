@@ -9,7 +9,7 @@
 
 /** Ordinary (slot) power-ups a racer can collect from a green PowerGate. */
 export type PlayerPowerUp =
-  | 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge' | 'doubleStrike'
+  | 'energyBlast' | 'pulseMine' | 'plasmaShield' | 'voltSurge' | 'doubleStrike' | 'nitro'
   | 'gravityFlip' | 'shrinkRay' | 'alienEgg' | 'pocketBlackHole' | 'cloneDecoys' | 'bodySwap' | 'ufoAbduction';
 
 /** All four beginner power-ups, unlocked for the player after Race 1 (First Contact). */
@@ -25,6 +25,7 @@ export const POWERUP_NAMES: Record<PlayerPowerUp, string> = {
   plasmaShield: 'Plasma Shield',
   voltSurge: 'Volt Surge',
   doubleStrike: 'Double Strike',
+  nitro: 'Nitro Boost',
   gravityFlip: 'Gravity Flip',
   shrinkRay: 'Shrink Ray',
   alienEgg: 'Alien Egg',
@@ -36,7 +37,7 @@ export const POWERUP_NAMES: Record<PlayerPowerUp, string> = {
 
 /** Full ordinary collection: the five beginner powers plus the seven advanced abilities. */
 export const ALL_ORDINARY_POWER_UPS: readonly PlayerPowerUp[] = [
-  'energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge', 'doubleStrike',
+  'energyBlast', 'pulseMine', 'plasmaShield', 'voltSurge', 'doubleStrike', 'nitro',
   'gravityFlip', 'shrinkRay', 'alienEgg', 'pocketBlackHole', 'cloneDecoys', 'bodySwap', 'ufoAbduction',
 ];
 
@@ -79,6 +80,17 @@ export const POWERUP = {
    * so this is a noticeable ~25 % boost that keeps steering predictable.
    */
   volt_surge_speed: 72,
+  /**
+   * Nitro Boost: collected from track canisters (never from gates), activated manually
+   * with the power button. Replaces the old drive-over boost pads entirely.
+   */
+  nitro_duration: 2.2,
+  /** Top-speed fraction added while Nitro Boost fires. */
+  nitro_boost_strength: 0.38,
+  /** Ground distance (m) at which a kart collects a nitro canister. */
+  nitro_pickup_radius: 2.7,
+  /** Seconds before a collected canister respawns. */
+  nitro_respawn_seconds: 12,
   /** Extra acceleration applied during Volt Surge (multiplier on normal acceleration). */
   volt_surge_accel_multiplier: 2.3,
   /** Seconds after activation before Volt Surge boost strength begins easing out (fraction of duration). */

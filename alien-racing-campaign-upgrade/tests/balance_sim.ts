@@ -11,7 +11,7 @@ import { KartPhysics } from '../src/game/vehicle/kartPhysics';
 import { LapTracker } from '../src/game/racing/lapTracker';
 import { OBSTACLE_SPECS } from '../src/game/track/obstacleSpecs';
 import { VEHICLE_SETTINGS as V } from '../src/game/config/vehicleSettings';
-import { BOOST_PAD_SAMPLES, RACE_SETTINGS } from '../src/game/config/raceSettings';
+import { NITRO_PICKUP_SAMPLES, RACE_SETTINGS } from '../src/game/config/raceSettings';
 import { RivalRacer } from '../src/game/racing/rivalRacer';
 import { PowerGateSystem } from '../src/game/powerups/powerGate';
 import { PlayerPowerUps } from '../src/game/powerups/playerPowerUps';
@@ -161,9 +161,9 @@ export function simulateRace(skill: Skill, raceSeed = 7) {
       const a = projectToTrack(track, st.x, st.z, b.index);
       p.constrainToBarrier(a.lateral, track.rightX[a.index], track.rightZ[a.index], track.wallHalfWidth - V.collision_half_width);
       for (const o of obs) p.resolveObstacle(o.x, o.z, o.radius);
-      for (const s of BOOST_PAD_SAMPLES) {
+      for (const s of NITRO_PICKUP_SAMPLES) {
         const d = Math.hypot(st.x - track.points[s].x, st.z - track.points[s].z);
-        if (d < 4.2 && !st.padBoostActive) p.triggerBoostPad();
+        if (d < 4.2 && !st.manualBoostActive) p.triggerManualBoost();
       }
       idx = a.index;
       if (racing && lap.update(idx).lapCompleted) {

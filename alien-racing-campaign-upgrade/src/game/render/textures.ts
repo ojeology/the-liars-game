@@ -88,40 +88,74 @@ export function makeBannerTexture(text: string, bg: string, fg: string): THREE.C
 }
 
 /** Animated futuristic neon speed boost pad texture. */
-export function makeBoostPadTexture(): THREE.CanvasTexture {
-  return makeCanvasTexture(256, 256, (ctx, w, h) => {
-    // Dark metallic chassis
-    ctx.fillStyle = '#100522';
+/** Nitro canister wrap: orange tank, white band and a lightning bolt. */
+export function makeNitroCanisterTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#ff7a1f';
     ctx.fillRect(0, 0, w, h);
-
-    // Glowing cyan/lime borders
-    ctx.strokeStyle = '#2de2e6';
-    ctx.lineWidth = 10;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
-
-    // 3 forward glowing neon chevrons
-    const chevrons = [60, 128, 196];
-    for (const cy of chevrons) {
+    ctx.fillStyle = '#e85d04';
+    ctx.fillRect(0, h * 0.62, w, h * 0.38);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, h * 0.30, w, h * 0.34);
+    ctx.strokeStyle = 'rgba(90,30,0,0.55)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    // Lightning bolt centred on the white band (drawn twice so the wrap seam reads).
+    for (const cx of [w * 0.25, w * 0.75]) {
+      ctx.fillStyle = '#ffb02e';
       ctx.beginPath();
-      ctx.moveTo(35, cy + 32);
-      ctx.lineTo(w / 2, cy - 25);
-      ctx.lineTo(w - 35, cy + 32);
-      ctx.lineWidth = 18;
-      ctx.strokeStyle = '#b6ff3b';
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.shadowColor = '#2de2e6';
-      ctx.shadowBlur = 18;
+      ctx.moveTo(cx + 12, h * 0.34);
+      ctx.lineTo(cx - 14, h * 0.52);
+      ctx.lineTo(cx - 1, h * 0.52);
+      ctx.lineTo(cx - 12, h * 0.66);
+      ctx.lineTo(cx + 14, h * 0.46);
+      ctx.lineTo(cx + 1, h * 0.46);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#7a2d00';
+      ctx.lineWidth = 3;
       ctx.stroke();
+    }
+  });
+}
 
-      // Inner highlight
+/** Big forward chevrons painted on jump ramps: orange field, white arrows soaring up. */
+export function makeRampChevronTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#ff8a1e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = 'rgba(120,40,0,0.35)';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, w - 8, h - 8);
+    ctx.fillStyle = '#ffffff';
+    for (const cy of [64, 170]) {
       ctx.beginPath();
-      ctx.moveTo(35, cy + 32);
-      ctx.lineTo(w / 2, cy - 25);
-      ctx.lineTo(w - 35, cy + 32);
-      ctx.lineWidth = 8;
-      ctx.strokeStyle = '#ffffff';
-      ctx.stroke();
+      ctx.moveTo(30, cy + 34);
+      ctx.lineTo(w / 2, cy - 30);
+      ctx.lineTo(w - 30, cy + 34);
+      ctx.lineTo(w - 30, cy + 52);
+      ctx.lineTo(w / 2, cy - 8);
+      ctx.lineTo(30, cy + 52);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+/** Diagonal hazard stripes for ramp side skirts. */
+export function makeHazardStripeTexture(): THREE.CanvasTexture {
+  return makeCanvasTexture(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#ffb02e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#241636';
+    for (let x = -h; x < w + h; x += 44) {
+      ctx.beginPath();
+      ctx.moveTo(x, h);
+      ctx.lineTo(x + 22, h);
+      ctx.lineTo(x + 22 + h, 0);
+      ctx.lineTo(x + h, 0);
+      ctx.closePath();
+      ctx.fill();
     }
   });
 }

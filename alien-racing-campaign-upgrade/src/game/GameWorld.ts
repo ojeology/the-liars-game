@@ -350,6 +350,7 @@ export class GameWorld {
     minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
     blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0, empNovasUsed: 0, empNovaHits: 0, bossEmpUses: 0,
     doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
+    nitroActivations: 0, nitroCollected: 0, flipsCompleted: 0,
     gravityFlips: 0, shrinkRays: 0, alienEggs: 0, blackHoles: 0, bodySwaps: 0, ufoAbductions: 0, cloneDecoysUsed: 0,
   };
   private readonly session = new RaceSession();
@@ -611,7 +612,7 @@ export class GameWorld {
 
   // ---------------------------------------------------------------- public API
 
-  /** Circuit outline, start line, hazards and boost pads for the on-screen map. */
+  /** Circuit outline, start line, hazards and nitro canisters for the on-screen map. */
   getMap(): TrackMap {
     const t = this.track;
     const path: Array<[number, number]> = [];
@@ -620,7 +621,7 @@ export class GameWorld {
       path,
       start: { x: t.points[0].x, z: t.points[0].z, heading: t.headings[0] },
       hazards: this.obstacles.instances.map((o) => [o.x, o.z]),
-      boosts: this.trackVisuals.boostPads.map((b) => [b.position.x, b.position.z]),
+      boosts: this.trackVisuals.nitroPickups.map((b) => [b.position.x, b.position.z]),
     };
   }
 
@@ -906,6 +907,13 @@ export class GameWorld {
       this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x59f3ff, 8, 0.45);
       this.showMessage('VOLT SURGE!', 1.2);
       this.triggerHaptic([25, 15, 25]);
+    } else if (ev.powerUp === 'nitro') {
+      this.stats.nitroActivations += 1;
+      this.physics.triggerManualBoost(POWERUP.nitro_duration, POWERUP.nitro_boost_strength);
+      this.audio.playNitro();
+      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0xffb02e, 7, 0.45);
+      this.showMessage('NITRO BOOST!', 1.2);
+      this.triggerHaptic([30, 20, 40]);
     } else if (ev.powerUp === 'energyBlast') {
       this.stats.blastActivations += 1;
       const target = this.nearestRivalAhead(st, this.kartIndex, POWERUP.blast_range);
@@ -2377,6 +2385,21 @@ export class GameWorld {
           }
         }
       }
+      // Rivals bank canisters from the same racing line (manual activation via the brain).
+      if (racer.heldPowerUp === null) {
+        for (const pk of this.trackVisuals.nitroPickups) {
+          if (!pk.active) continue;
+          const pdx = rs.x - pk.position.x;
+          const pdz = rs.z - pk.position.z;
+          if (pdx * pdx + pdz * pdz < pk.radius * pk.radius) {
+            racer.heldPowerUp = 'nitro';
+            pk.active = false;
+            pk.takenAt = this.clock;
+            pk.mesh.visible = false;
+            break;
+          }
+        }
+      }
       if (!racer.heldPowerUp) continue;
       // Situation: nearest ahead/behind in this racer's track frame.
       let ahead: number | null = null;
@@ -2434,6 +2457,10 @@ export class GameWorld {
       racer.triggerAiVolt(POWERUP.volt_duration);
       this.burstSparks(rs.x, rs.y, rs.z, 0x59f3ff, 14, 9);
       if (nearPlayer) this.audio.playVoltSurge();
+    } else if (kind === 'nitro') {
+      racer.triggerNitroBoost(POWERUP.nitro_duration);
+      this.burstSparks(rs.x, rs.y, rs.z, 0xffb02e, 12, 9);
+      if (nearPlayer) this.audio.playNitro();
     } else if (kind === 'pulseMine') {
       // Every AI racer physically jumps out and plants the mine (boss included).
       this.startAiMineDeploy(id, racer);
@@ -3027,6 +3054,19 @@ export class GameWorld {
         this.pendingSparks = Math.min(14, this.pendingSparks + 6);
         this.triggerHaptic([20]);
       }
+      if (st.stuntFlips > 0) {
+        // Clean flip(s) off a ramp: trick boost + style credit.
+        this.stats.flipsCompleted += st.stuntFlips;
+        const label = 'BACKFLIP!'; // brake-flip: the one stunt rotation (direction kept in state)
+        this.showMessage(st.stuntFlips > 1 ? `${st.stuntFlips}x ${label}` : label, 1.4);
+        this.physics.triggerManualBoost(1.7, 0.34);
+        this.audio.playNitro();
+        this.chase.shake(0.3);
+        this.triggerHaptic([30, 20, 40]);
+      } else if (st.badLanding) {
+        this.physics.applyBlastDisruption(0.7, 0.85);
+        this.showMessage('ROUGH LANDING!', 1.1);
+      }
       if (this.session.phase === 'countdown') {
         // Human hero stays on the starting grid until the official start.
         st.forwardSpeed = 0;
@@ -3180,16 +3220,22 @@ export class GameWorld {
       this.kartIndex = after.index;
       st.y = after.y + V.ride_height + st.airHeight;
 
-      // Track boost pads
-      for (const pad of this.trackVisuals.boostPads) {
-        const dx = st.x - pad.position.x;
-        const dz = st.z - pad.position.z;
-        if (dx * dx + dz * dz < pad.radius * pad.radius && !st.padBoostActive) {
-          this.physics.triggerBoostPad();
-          this.audio.playBoostPad();
-          this.chase.shake(0.42);
-          this.showMessage('BOOST PAD!', 1.1);
-          this.triggerHaptic([30, 20, 40]);
+      // Nitro canisters: banking one fills the power slot. The boost itself fires
+      // only when the player manually activates it (no more drive-over boost pads).
+      for (const pk of this.trackVisuals.nitroPickups) {
+        if (!pk.active) continue;
+        const dx = st.x - pk.position.x;
+        const dz = st.z - pk.position.z;
+        if (dx * dx + dz * dz < pk.radius * pk.radius && this.playerPowerUps.held === null) {
+          if (this.playerPowerUps.store('nitro').type === 'collected') {
+            pk.active = false;
+            pk.takenAt = this.clock;
+            pk.mesh.visible = false;
+            this.stats.nitroCollected += 1;
+            this.audio.playNitroCollect();
+            this.showMessage('NITRO BANKED - PRESS POWER TO BOOST!', 1.5);
+            this.triggerHaptic([25, 15, 25]);
+          }
         }
       }
 
@@ -3612,7 +3658,7 @@ export class GameWorld {
       speed: st.forwardSpeed,
       maxSpeed: V.maximum_speed,
       drifting: st.drifting,
-      nitroActive: st.nitroActive || st.padBoostActive,
+      nitroActive: st.nitroActive || st.manualBoostActive,
     });
 
     if (this.messageTimer > 0) {
@@ -3738,7 +3784,7 @@ export class GameWorld {
     const fz = Math.cos(st.heading);
     const rnd = (r: number) => (Math.random() - 0.5) * r;
 
-    if (st.nitroActive || st.padBoostActive) {
+    if (st.nitroActive || st.manualBoostActive) {
       for (let k = 0; k < this.kart.exhaustPoints.length; k++) {
         const p = root.localToWorld(this.kart.exhaustPoints[k].clone());
         for (let j = 0; j < 1; j++) { // one exhaust puff per nozzle per frame (the layered flame cones carry the plume now; dense additive puffs bloomed into a white blob)

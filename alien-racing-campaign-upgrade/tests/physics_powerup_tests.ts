@@ -9,7 +9,7 @@ import { KartPhysics } from '../src/game/vehicle/kartPhysics';
 import { RivalRacer } from '../src/game/racing/rivalRacer';
 import { RaceSession } from '../src/game/racing/raceSession';
 import { MineDirector } from '../src/game/racing/mineDirector';
-import { buildTrackData } from '../src/game/track/trackData';
+import { buildTrackData, projectToTrack } from '../src/game/track/trackData';
 
 let passed = 0, failed = 0;
 function ok(c: boolean, name: string, detail = '') {
@@ -202,6 +202,50 @@ void R;
   tp.teleportTo(50, -20, 1.2, 20);
   ok(tp.state.x === 50 && tp.state.z === -20 && tp.state.gravityRemaining === 0 && !tp.state.airborne, 'Teleport places the player kart exactly, clearing flight state');
 }
+
+
+// Ramp flips: steer in the air to rotate; a full rotation landed near level is a stunt.
+// (Drive the real ridge surface over the tall mid-lap ramp at racing speed.)
+function rampRun(mode: 'brake' | 'steer' | 'none'): { flips: number; dir: number; bad: boolean; airtime: number; peakH: number } {
+  const ramp = track.ramps[1];
+  const startIdx = (ramp.startSample - 14 + track.count) % track.count;
+  const kp = new KartPhysics();
+  const sp = track.points[startIdx];
+  kp.reset(sp.x, sp.z, track.headings[startIdx], sp.y + 0.4);
+  kp.state.forwardSpeed = 46;
+  let idx = startIdx;
+  let airFrames = 0, peakH = 0, flips = 0, dir = 0, bad = false, released = false;
+  for (let f = 0; f < 60 * 6; f++) {
+    const st = kp.state;
+    let steer = 0;
+    let brake = false;
+    if (st.airborne) {
+      // Brake-flip: hold BRAKE until the rotation nears a full turn, then release to settle level.
+      if (mode === 'brake' && Math.abs(st.airPitchSpin) < 5.9) brake = true;
+      else if (mode === 'brake') released = true;
+      if (mode === 'steer') steer = -1; // full lock in air: aims the line, must NOT spin the kart
+    }
+    const proj = projectToTrack(track, st.x, st.z, idx);
+    idx = proj.index;
+    kp.step(1 / 60, { steer, autoDrift: false, brake }, {
+      lateral: proj.lateral, rightX: track.rightX[proj.index], rightZ: track.rightZ[proj.index],
+      onShoulder: Math.abs(proj.lateral) > track.roadHalfWidth, surfaceY: track.points[proj.index].y,
+    }, true);
+    if (st.airborne) { airFrames++; peakH = Math.max(peakH, st.airHeight); }
+    if (st.stuntFlips > 0) flips = st.stuntFlips;
+    if (st.stuntDirection !== 0) dir = st.stuntDirection;
+    if (st.badLanding) bad = true;
+    if (released && st.justLanded) break;
+    if (f > 120 && !st.airborne && airFrames > 0) break;
+  }
+  return { flips, dir, bad, airtime: airFrames / 60, peakH };
+}
+const back = rampRun('brake'); // hold BRAKE in the air = backflip
+ok(back.flips >= 1 && back.dir === 1 && !back.bad, `Holding BRAKE in the air lands a clean backflip (${back.flips}x, ${back.airtime.toFixed(2)} s airborne, peak ${back.peakH.toFixed(1)} m)`);
+const steered = rampRun('steer'); // full steering lock in air aims the landing, never spins the kart
+ok(steered.flips === 0 && !steered.bad, 'Full steering lock in the air keeps the kart level (no accidental flip)');
+const plain = rampRun('none'); // hands off: auto-level, no flip, no rough landing
+ok(plain.flips === 0 && !plain.bad && plain.peakH > 0.8, `Hands-off jump flies level with no stunt and no rough landing (peak ${plain.peakH.toFixed(1)} m)`);
 
 console.log(`\nPhysics/powerup integration rules: ${passed}/${passed + failed} passed`);
 process.exit(failed ? 1 : 0);

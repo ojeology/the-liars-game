@@ -30,7 +30,7 @@ export const GATE_SPECS: readonly GateSpec[] = [
   // Red attack gates: alien technology. Beta rule: Marcus may draw a Pulse Mine here.
   { id: 'red-1', category: 'red', sample: 196, lateral: 6.3, halfWidth: 2.3 },
   { id: 'red-2', category: 'red', sample: 456, lateral: -6.4, halfWidth: 2.3 },
-  { id: 'red-3', category: 'red', sample: 742, lateral: -6.2, halfWidth: 2.3 },
+  { id: 'red-3', category: 'red', sample: 745, lateral: -6.2, halfWidth: 2.3 },
 ];
 
 function emptyAwardCounts(): Record<PlayerPowerUp, number> {

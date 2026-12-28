@@ -115,6 +115,15 @@ export function decideAiPowerUp(s: AiSituation): PlayerPowerUp | null {
     return null;
   }
 
+  if (held === 'nitro') {
+    // Banked nitro fires on straights: to overtake, escape a chaser, or chase the pack.
+    if (!s.onStraight || s.deployingMine || s.striking) return null;
+    const overtaking = s.rivalAhead !== null && s.rivalAhead < 42;
+    const escaping = s.rivalBehind !== null && s.rivalBehind < 14;
+    if (overtaking || escaping || s.metresBehindPlayer > 16) return 'nitro';
+    return null;
+  }
+
   // Advanced abilities: only with a real target / real reason, never on reflex spam.
   if (held === 'gravityFlip') {
     if (s.deployingMine || s.striking || s.shielded) return null;

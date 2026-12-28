@@ -65,16 +65,18 @@ export interface KartState {
   activeNitroTier: 1 | 2 | 3;
   /** True for exactly one frame when a nitro boost starts. */
   nitroJustStarted: boolean;
-  /** Track boost pad active state. */
-  padBoostActive: boolean;
-  padBoostRemaining: number;
+  /** Manually activated Nitro Boost (canister pickup / stunt reward) active state. */
+  manualBoostActive: boolean;
+  manualBoostRemaining: number;
+  /** Top-speed fraction this manual boost adds (set at activation). */
+  manualBoostFraction: number;
   /** HEAD BOOST kart surge: active flag and remaining time. */
   headBoostActive: boolean;
   headBoostRemaining: number;
   /** Speed the surge holds the kart at (units/s). */
   headBoostTarget: number;
-  /** True for one frame when a boost pad is triggered. */
-  padBoostJustStarted: boolean;
+  /** True for one frame when a manual boost is triggered. */
+  manualBoostJustStarted: boolean;
   /** Impact speed of a barrier hit this frame (0 when no collision). */
   impactSpeed: number;
   /** True while the automatic corner-drift signal is active (drift visuals/sound). */
@@ -114,6 +116,14 @@ export interface KartState {
   airHeight: number;
   airVelY: number;
   airPitch: number;
+  /** Signed pitch rotation accumulated during the current jump (radians; + = backflip). */
+  airPitchSpin: number;
+  /** One-frame: flips completed on this landing (0 = none / rough). */
+  stuntFlips: number;
+  /** One-frame: flip direction of the landing stunt (+1 backflip, -1 frontflip, 0 none). */
+  stuntDirection: number;
+  /** One-frame: landed far from level after a jump. */
+  badLanding: boolean;
   /** Gravity Flip (advanced power): seconds left floating, total duration and live height offset. */
   gravityRemaining: number;
   gravityDuration: number;
@@ -155,12 +165,13 @@ export function createKartState(): KartState {
     nitroCooldown: 0,
     activeNitroTier: 1,
     nitroJustStarted: false,
-    padBoostActive: false,
-    padBoostRemaining: 0,
+    manualBoostActive: false,
+    manualBoostRemaining: 0,
+    manualBoostFraction: 0,
     headBoostActive: false,
     headBoostRemaining: 0,
     headBoostTarget: 0,
-    padBoostJustStarted: false,
+    manualBoostJustStarted: false,
     impactSpeed: 0,
     autoDrift: false,
     onShoulder: false,
@@ -186,6 +197,10 @@ export function createKartState(): KartState {
     airHeight: 0,
     airVelY: 0,
     airPitch: 0,
+    airPitchSpin: 0,
+    stuntFlips: 0,
+    stuntDirection: 0,
+    badLanding: false,
     gravityRemaining: 0,
     gravityDuration: 0,
     gravityOffset: 0,
@@ -256,9 +271,14 @@ export class KartPhysics {
     s.nitroCooldown = 0;
     s.activeNitroTier = 1;
     s.nitroJustStarted = false;
-    s.padBoostActive = false;
-    s.padBoostRemaining = 0;
-    s.padBoostJustStarted = false;
+    s.manualBoostActive = false;
+    s.manualBoostRemaining = 0;
+    s.manualBoostFraction = 0;
+    s.manualBoostJustStarted = false;
+    s.airPitchSpin = 0;
+    s.stuntFlips = 0;
+    s.stuntDirection = 0;
+    s.badLanding = false;
     s.headBoostActive = false;
     s.headBoostRemaining = 0;
     s.headBoostTarget = 0;
@@ -490,14 +510,18 @@ export class KartPhysics {
     return this.state.airborne;
   }
 
-  /** Triggers a track boost pad surge. */
-  triggerBoostPad(): void {
+  /**
+   * Triggers the manually activated Nitro Boost: collected canisters (player presses
+   * the power button) and clean-flip stunt rewards. Strength is a top-speed fraction.
+   */
+  triggerManualBoost(duration: number = S.manual_boost_duration, strength: number = S.manual_boost_strength): void {
     const s = this.state;
-    s.padBoostActive = true;
-    s.padBoostRemaining = S.boost_pad_duration;
-    s.padBoostJustStarted = true;
-    if (s.forwardSpeed < S.boost_pad_speed) {
-      s.forwardSpeed = S.boost_pad_speed;
+    s.manualBoostActive = true;
+    s.manualBoostRemaining = duration;
+    s.manualBoostFraction = strength;
+    s.manualBoostJustStarted = true;
+    if (s.forwardSpeed < S.manual_boost_speed) {
+      s.forwardSpeed = S.manual_boost_speed;
     }
   }
 
@@ -510,7 +534,10 @@ export class KartPhysics {
     s.nitroJustStarted = false;
     s.driftTierUp = false;
     s.driftHopJustStarted = false;
-    s.padBoostJustStarted = false;
+    s.manualBoostJustStarted = false;
+    s.stuntFlips = 0;
+    s.stuntDirection = 0;
+    s.badLanding = false;
     s.impactSpeed = 0;
     s.justLaunched = false;
     s.justLanded = false;
@@ -538,26 +565,51 @@ export class KartPhysics {
       }
       if (!s.airborne && this.prevGroundSlope > 6 && groundSlope < -5 && s.forwardSpeed > 18) {
         s.airborne = true;
-        s.airVelY = Math.min(11, Math.max(3.5, this.prevGroundSlope * 0.58));
+        s.airVelY = Math.min(16, Math.max(4, this.prevGroundSlope * 0.85));
         s.airHeight = 0.05;
+        s.airPitch = clamp(s.airVelY * 0.04, -0.32, 0.28);
+        s.airPitchSpin = 0;
         s.justLaunched = true;
       }
       if (s.airborne) {
         s.airVelY -= 21 * dt;
         s.airHeight += s.airVelY * dt;
+        // Air control: holding BRAKE in the air rotates into a backflip; steering
+        // still aims the landing line (yaw), with only a gentle pitch bias at full
+        // lock. Otherwise a settle spring keeps the kart level for clean landings.
+        const airSteer = allowDriving ? clamp(input.steer, -1, 1) : 0;
+        const wrappedPitch = Math.atan2(Math.sin(s.airPitch), Math.cos(s.airPitch));
+        let pitchVel = -wrappedPitch * 1.6;
+        if (allowDriving && input.brake) pitchVel = 7.5 - wrappedPitch * 0.5;
+        else if (Math.abs(airSteer) > 0.55) pitchVel += -airSteer * 1.6;
+        s.airPitch += pitchVel * dt;
+        s.airPitchSpin += pitchVel * dt;
         if (s.airHeight <= 0) {
           s.airHeight = 0;
           s.airborne = false;
           s.justLanded = true;
           s.suspensionVel += 2.4;
+          // Stunt scoring: a full rotation landed near level is a clean flip;
+          // touching down far from level is a rough landing.
+          const landWrapped = Math.atan2(Math.sin(s.airPitch), Math.cos(s.airPitch));
+          const spin = s.airPitchSpin;
+          const flips = Math.abs(spin) >= 5.4 ? Math.max(1, Math.round(Math.abs(spin) / (Math.PI * 2))) : 0;
+          if (flips > 0 && Math.abs(landWrapped) < 0.65) {
+            s.stuntFlips = flips;
+            s.stuntDirection = spin > 0 ? 1 : -1;
+          } else if (Math.abs(landWrapped) > 1.25) {
+            s.badLanding = true;
+          }
+          s.airPitchSpin = 0;
         }
       }
-      s.airPitch = s.airborne ? clamp(s.airVelY * 0.04, -0.32, 0.28) : 0;
+      if (!s.airborne) s.airPitch = 0;
       if (surfY !== undefined) this.prevGroundSlope = groundSlope;
     } else {
       s.airborne = false;
       s.airHeight = 0;
       s.airPitch = 0;
+      s.airPitchSpin = 0;
     }
 
     let steerTarget = allowDriving ? clamp(input.steer, -1, 1) : 0;
@@ -701,12 +753,13 @@ export class KartPhysics {
       s.nitroCooldown = Math.max(0, s.nitroCooldown - dt);
     }
 
-    // Track boost pad duration countdown
-    if (s.padBoostActive) {
-      s.padBoostRemaining -= dt;
-      if (s.padBoostRemaining <= 0) {
-        s.padBoostActive = false;
-        s.padBoostRemaining = 0;
+    // Manual Nitro Boost duration countdown
+    if (s.manualBoostActive) {
+      s.manualBoostRemaining -= dt;
+      if (s.manualBoostRemaining <= 0) {
+        s.manualBoostActive = false;
+        s.manualBoostRemaining = 0;
+        s.manualBoostFraction = 0;
       }
     }
 
@@ -729,7 +782,7 @@ export class KartPhysics {
 
     // Yaw: steering authority scales with speed and reduces at very high speed.
     const lowSpeed = clamp(Math.abs(s.forwardSpeed) / S.low_speed_steering_threshold, 0, 1);
-    const boosting = s.nitroActive || s.padBoostActive || s.headBoostActive;
+    const boosting = s.nitroActive || s.manualBoostActive || s.headBoostActive;
     const highSpeedReduction = boosting ? S.high_speed_steering_reduction * 0.5 : S.high_speed_steering_reduction;
     const highSpeed = 1 - highSpeedReduction * clamp(Math.abs(s.forwardSpeed) / S.maximum_speed, 0, 1);
     const reverseSign = s.forwardSpeed < -0.5 ? -1 : 1;
@@ -748,8 +801,8 @@ export class KartPhysics {
       else if (s.activeNitroTier === 2) nitroTopFraction = S.nitro_tier_2_strength;
       else nitroTopFraction = S.nitro_tier_1_strength;
     }
-    if (s.padBoostActive) {
-      nitroTopFraction = Math.max(nitroTopFraction, S.boost_pad_strength);
+    if (s.manualBoostActive) {
+      nitroTopFraction = Math.max(nitroTopFraction, s.manualBoostFraction);
     }
     if (s.headBoostActive) {
       nitroTopFraction = Math.max(nitroTopFraction, s.headBoostTarget / S.maximum_speed - 1);
@@ -769,7 +822,7 @@ export class KartPhysics {
         s.forwardSpeed -= S.acceleration * 0.6 * dt;
       }
     } else if (allowDriving) {
-      const boostMult = s.voltSurgeActive ? POWERUP.volt_surge_accel_multiplier : s.nitroActive || s.padBoostActive || s.headBoostActive ? S.nitro_acceleration_multiplier : 1;
+      const boostMult = s.voltSurgeActive ? POWERUP.volt_surge_accel_multiplier : s.nitroActive || s.manualBoostActive || s.headBoostActive ? S.nitro_acceleration_multiplier : 1;
       const accel0 = S.acceleration * this.accelMul * boostMult;
       const disruptFrac = s.mineDisruptRemaining > 0 && s.mineDisruptDuration > 0 ? clamp(s.mineDisruptRemaining / s.mineDisruptDuration, 0, 1) : 0;
       const accel = accel0 * (1 - 0.68 * disruptFrac);
