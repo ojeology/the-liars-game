@@ -7,6 +7,7 @@ import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
 import { OBSTACLE_SPECS } from './track/obstacleSpecs';
 import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
+import { buildTerrain } from './environment/terrain';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
 import { KartPhysics, KartState } from './vehicle/kartPhysics';
 import { ButtonName, InputController } from './input/inputController';
@@ -427,17 +428,20 @@ export class GameWorld {
     this.track = buildTrackData(this.raceDef.layout);
     this.opponentField = new OpponentField(this.track);
     this.physics.setUpgrades(this.effects.topSpeedMul, this.effects.accelMul);
-    this.trackVisuals = buildTrackVisuals(this.track, this.raceDef.layout);
+    // Per-race world theme: each race reads as a different place (beach tutorial,
+    // alien day, sunset dusk, neon night, Robot Territory forge).
+    const worldTheme: WorldTheme = this.raceDef.theme;
+    // Rolling heightfield terrain the circuit is carved through; the road bank
+    // strips, pillars and every scenery system sit on its heights.
+    const terrain = buildTerrain(this.track, worldTheme, this.scene);
+    this.trackVisuals = buildTrackVisuals(this.track, this.raceDef.layout, terrain.heightAt);
     this.scene.add(this.trackVisuals.group);
     // The road receives shadows; karts, obstacles and scenery cast them.
     this.trackVisuals.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.receiveShadow = true;
     });
-    // Per-race world theme: each race reads as a different place (beach tutorial,
-    // alien day, sunset dusk, neon night, Robot Territory forge).
-    const worldTheme: WorldTheme = this.raceDef.theme;
     addSkyAndLighting(this.scene, worldTheme);
-    addEnvironmentDecor(this.track, this.scene, worldTheme);
+    addEnvironmentDecor(this.track, this.scene, worldTheme, terrain.heightAt);
 
     this.kart = createKartModel({
       driver: this.heroCharacter === 'robot' ? 'alien' : 'human', theme: 'hero',

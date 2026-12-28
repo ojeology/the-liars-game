@@ -50,70 +50,70 @@ export interface TrackLayoutDef {
 const RIDGE_POINTS: ReadonlyArray<readonly [number, number, number]> = [
   [-120, 0, 70], // 0  start / finish line
   [-40, 0, 70],
-  [40, 0.5, 70],
-  [120, 1.5, 70],
-  [185, 4, 60], // entry to the long sweeper (raised banking)
-  [235, 6, 20],
-  [240, 6, -40],
-  [205, 4.5, -95],
-  [150, 3, -120],
-  [90, 1.5, -105], // tight bend in
-  [55, 0.5, -70], // tight bend apex
+  [40, 1.4, 70],
+  [120, 4.2, 70],
+  [185, 11.2, 60], // entry to the long sweeper (raised banking)
+  [235, 16.8, 20],
+  [240, 16.8, -40],
+  [205, 12.6, -95],
+  [150, 8.4, -120],
+  [90, 4.2, -105], // tight bend in
+  [55, 1.4, -70], // tight bend apex
   [70, 0, -35], // tight bend out
   [20, 0, -20],
   [-40, 0, -45], // infield chicane entry
   [-120, 0, -55],
-  [-190, 0.5, -30],
-  [-225, 3, 10], // western climb (elevated section)
-  [-200, 4.5, 45],
-  [-160, 5, 70], // elevated approach back onto the start straight
+  [-190, 1.4, -30],
+  [-225, 8.4, 10], // western climb (elevated section)
+  [-200, 12.6, 45],
+  [-160, 14, 70], // elevated approach back onto the start straight
 ];
 
 /** "Ember Serpent" — tighter lap: east sweeper, bottom kink, tight infield kink, stadium bowl. */
 const SERPENT_POINTS: ReadonlyArray<readonly [number, number, number]> = [
   [-130, 0, 80],
   [-45, 0, 80],
-  [40, 0.5, 80],
-  [115, 1, 76],
-  [180, 2, 55],
-  [222, 3, 8],
-  [228, 4, -52],
-  [190, 4, -105],
-  [135, 3, -128],
-  [85, 2, -124],
-  [45, 1.5, -112],
-  [25, 1, -85],
-  [38, 0.5, -55], // tight infield kink apex
-  [0, 0.2, -38],
+  [40, 1.6, 80],
+  [115, 3.2, 76],
+  [180, 6.4, 55],
+  [222, 9.6, 8],
+  [228, 12.8, -52],
+  [190, 12.8, -105],
+  [135, 9.6, -128],
+  [85, 6.4, -124],
+  [45, 4.8, -112],
+  [25, 3.2, -85],
+  [38, 1.6, -55], // tight infield kink apex
+  [0, 0.6, -38],
   [-45, 0, -52],
-  [-110, 0.5, -40],
-  [-175, 1, -15],
-  [-210, 1.5, 25], // stadium bowl
-  [-185, 2, 62],
-  [-140, 1, 80],
+  [-110, 1.6, -40],
+  [-175, 3.2, -15],
+  [-210, 4.8, 25], // stadium bowl
+  [-185, 6.4, 62],
+  [-140, 3.2, 80],
 ];
 
 /** "Grand Circuit" — big flowing lap: long sweepers, a tall climb, esses and a fast descent. */
 const GRAND_POINTS: ReadonlyArray<readonly [number, number, number]> = [
   [-170, 0, 90],
   [-70, 0, 90],
-  [30, 1, 90],
-  [130, 2, 88],
-  [215, 3, 70],
-  [280, 5, 15],
-  [295, 7, -65],
-  [245, 8, -130],
-  [165, 9, -152],
-  [95, 10, -125],
-  [55, 7, -65],
-  [88, 4, -18], // esses kink
-  [55, 2, 18],
-  [-15, 1, 32],
-  [-105, 2, 58],
-  [-175, 3, 62],
-  [-230, 2, 48],
-  [-252, 1, 68], // western bowl
-  [-232, 0.5, 98],
+  [30, 3.2, 90],
+  [130, 6.4, 88],
+  [215, 9.6, 70],
+  [280, 16, 15],
+  [295, 22.4, -65],
+  [245, 25.6, -130],
+  [165, 28.8, -152],
+  [95, 32, -125],
+  [55, 22.4, -65],
+  [88, 12.8, -18], // esses kink
+  [55, 6.4, 18],
+  [-15, 3.2, 32],
+  [-105, 6.4, 58],
+  [-175, 9.6, 62],
+  [-230, 6.4, 48],
+  [-252, 3.2, 68], // western bowl
+  [-232, 1.6, 98],
 ];
 
 const BASE_PADS: readonly number[] = [220, 530, 760];

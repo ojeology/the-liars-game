@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TrackData, isClearOfTrack } from '../track/trackData';
 import { GROUND_Y } from '../track/trackMeshes';
 import { PALETTE, colorOf } from '../render/palette';
-import { makeBannerTexture, makeGlowDotTexture, makeGroundTexture, makeLavaTexture } from '../render/textures';
+import { makeBannerTexture, makeGlowDotTexture, makeLavaTexture } from '../render/textures';
 import { instanced, ModelName, Palette, Placement } from '../assets/models';
 import { ROCK_PALETTE, stoneMaterial } from '../track/obstacles';
 import { buildTowers } from './cityscape';
@@ -170,18 +170,7 @@ export function addSkyAndLighting(scene: THREE.Scene, theme: WorldTheme = 'alien
   }
   (scene as THREE.Scene & { __clouds?: THREE.Sprite[] }).__clouds = clouds;
 
-  // Large ground plane with a mottled alien-grass texture.
-  const groundTex = makeGroundTexture();
-  groundTex.wrapS = THREE.RepeatWrapping;
-  groundTex.wrapT = THREE.RepeatWrapping;
-  groundTex.repeat.set(240, 240);
-  const groundGeo = new THREE.PlaneGeometry(2400, 2400);
-  groundGeo.rotateX(-Math.PI / 2);
-  const ground = new THREE.Mesh(groundGeo, new THREE.MeshLambertMaterial({ map: groundTex, bumpMap: groundTex, bumpScale: 0.4, color: spec.groundTint }));
-  ground.position.y = GROUND_Y;
-  ground.name = 'ground';
-  ground.receiveShadow = true;
-  scene.add(ground);
+  // Ground is the heightfield terrain built by GameWorld (see terrain.ts).
 }
 
 /** Moves the shadow camera with the kart so shadows stay sharp near the player. */
@@ -204,7 +193,7 @@ export function updateClouds(scene: THREE.Scene, dt: number): void {
 }
 
 /** Places trees, rocks, crystals and landmarks outside the barriers. */
-export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme: WorldTheme = 'alien'): void {
+export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme: WorldTheme = 'alien', groundAt: (x: number, z: number) => number = () => GROUND_Y): void {
   const rnd = mulberry32(2026);
 
   type Spot = { x: number; z: number; rotY: number };
@@ -233,7 +222,7 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     findSpot(count, near, far).forEach((p) => {
       const key = `${p.x > 0 ? 1 : 0}${p.z > -20 ? 1 : 0}`;
       if (!regions.has(key)) regions.set(key, []);
-      regions.get(key)!.push({ x: p.x, y: GROUND_Y - 0.05, z: p.z, rot: p.rotY, scale: scale[0] + rnd() * (scale[1] - scale[0]) });
+      regions.get(key)!.push({ x: p.x, y: groundAt(p.x, p.z) - 0.05, z: p.z, rot: p.rotY, scale: scale[0] + rnd() * (scale[1] - scale[0]) });
     });
     let k = 0;
     for (const at of regions.values()) scene.add(instanced(name, at, palettes[k++ % palettes.length], material));
@@ -274,10 +263,10 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
   for (const spot of findSpot(7, 30, 70)) {
     const h = 10 + rnd() * 14;
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 2.2, h, 8), spireMat);
-    spire.position.set(spot.x, GROUND_Y + h / 2, spot.z);
+    spire.position.set(spot.x, groundAt(spot.x, spot.z) + h / 2, spot.z);
     scene.add(spire);
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 10, 8), beaconMat);
-    beacon.position.set(spot.x, GROUND_Y + h + 0.6, spot.z);
+    beacon.position.set(spot.x, groundAt(spot.x, spot.z) + h + 0.6, spot.z);
     scene.add(beacon);
   }
 
@@ -316,7 +305,7 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
       const mesh = new THREE.InstancedMesh(hillGeo, mat, Math.max(1, mine.length));
       mine.forEach((sp, k) => {
         eul.set(0, sp.rot, 0); quat.setFromEuler(eul);
-        v3.set(sp.x, GROUND_Y - sp.s * 0.06, sp.z);
+        v3.set(sp.x, groundAt(sp.x, sp.z) - sp.s * 0.06, sp.z);
         vsc.set(sp.s, sp.s * (0.55 + (k % 4) * 0.16), sp.s * (0.8 + (k % 3) * 0.2));
         m4.compose(v3, quat, vsc);
         mesh.setMatrixAt(k, m4);
@@ -363,9 +352,10 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
       for (const s of [-1, 1]) {
         const px = s * (track.wallHalfWidth + 3.4);
         const topLocal = deckY - 0.4;
-        const hgt = centre.y + topLocal - GROUND_Y;
+        const baseY = groundAt(centre.x - track.rightX[i] * px, centre.z - track.rightZ[i] * px) - 1.5;
+        const hgt = centre.y + topLocal - baseY;
         const pylon = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.3, hgt, 10), pylonMat);
-        pylon.position.set(px, (GROUND_Y - centre.y + topLocal) / 2, 0);
+        pylon.position.set(px, (baseY - centre.y + topLocal) / 2, 0);
         g.add(pylon);
         const cap = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.7, 6.4), darkMat);
         cap.position.set(px, deckY - 0.6, 0);
@@ -400,7 +390,7 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
       mine.forEach((sp, k) => {
         eul.set((rnd() - 0.5) * 0.5, sp.rotY, (rnd() - 0.5) * 0.5); quat.setFromEuler(eul);
         const s = 0.7 + rnd() * 1.3;
-        v3.set(sp.x, GROUND_Y, sp.z); vsc.set(s, s * (0.8 + rnd() * 0.9), s);
+        v3.set(sp.x, groundAt(sp.x, sp.z), sp.z); vsc.set(s, s * (0.8 + rnd() * 0.9), s);
         m4.compose(v3, quat, vsc);
         mesh.setMatrixAt(k, m4);
       });
@@ -446,11 +436,11 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     poleGeo.translate(0, 1.2, 0);
     findSpot(12, 19, 30).forEach((sp, k) => {
       const pole = new THREE.Mesh(poleGeo, poleMat);
-      pole.position.set(sp.x, GROUND_Y, sp.z);
+      pole.position.set(sp.x, groundAt(sp.x, sp.z), sp.z);
       pole.rotation.z = (rnd() - 0.5) * 0.24;
       scene.add(pole);
       const canopy = new THREE.Mesh(umbGeo, canopyMats[k % canopyMats.length]);
-      canopy.position.set(sp.x, GROUND_Y + 2.35, sp.z);
+      canopy.position.set(sp.x, groundAt(sp.x, sp.z) + 2.35, sp.z);
       canopy.rotation.copy(pole.rotation);
       canopy.rotation.y = sp.rotY;
       scene.add(canopy);
@@ -459,7 +449,7 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     const ballMats = [0xff5a6e, 0xffffff, 0x2fb9e8].map((c) => new THREE.MeshLambertMaterial({ color: c }));
     findSpot(9, 18, 27).forEach((sp, k) => {
       const ball = new THREE.Mesh(ballGeo, ballMats[k % ballMats.length]);
-      ball.position.set(sp.x, GROUND_Y + 0.45, sp.z);
+      ball.position.set(sp.x, groundAt(sp.x, sp.z) + 0.45, sp.z);
       scene.add(ball);
     });
   }
@@ -519,8 +509,8 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
     scene.add(tiers, roofs, crowd);
   }
 
-  addJourneyZones(track, scene, theme);
-  addLandmarks(scene, theme);
+  addJourneyZones(track, scene, theme, groundAt);
+  addLandmarks(scene, theme, groundAt);
 }
 
 
@@ -536,7 +526,7 @@ export function addEnvironmentDecor(track: TrackData, scene: THREE.Scene, theme:
  * onto the road), the Skybridge waterfall pulses, and a plateau platform
  * ferries crates back and forth beside the track.
  */
-function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme): void {
+function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme, groundAt: (x: number, z: number) => number = () => GROUND_Y): void {
   const rnd = mulberry32(60606);
   const m4 = new THREE.Matrix4(), quat = new THREE.Quaternion(), eul = new THREE.Euler();
   const v3 = new THREE.Vector3(), vsc = new THREE.Vector3();
@@ -606,7 +596,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
         const off = side * (27 + rnd() * 13);
         const c = ptAt(smp, off);
         const w = 8 + rnd() * 7;
-        setInst(mesh, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y - 0.5, c.z, rnd() * 6.3, w, 12 + rnd() * 11, w * (0.7 + rnd() * 0.5));
+        setInst(mesh, k * 2 + (side > 0 ? 1 : 0), c.x, groundAt(c.x, c.z) - 0.5, c.z, rnd() * 6.3, w, 12 + rnd() * 11, w * (0.7 + rnd() * 0.5));
       }
     });
     finish(mesh);
@@ -634,7 +624,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     pierSamples.forEach((smp, k) => {
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * 11.0);
-        setInst(piers, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y, c.z, c.yaw, 1, Math.max(1, c.y - GROUND_Y), 1);
+        const pierBase = groundAt(c.x, c.z) - 2.5;
+        setInst(piers, k * 2 + (side > 0 ? 1 : 0), c.x, pierBase, c.z, c.yaw, 1, Math.max(1, c.y - pierBase), 1);
       }
       const cc = ptAt(smp, 0);
       setInst(beams, k, cc.x, cc.y - 1.0, cc.z, cc.yaw, 1, 1, 1);
@@ -680,7 +671,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
           if (ri >= 18) break;
           const c = ptAt(smp, side * (27 + rnd() * 5));
           const sc = 1 + rnd() * 1.6;
-          setInst(rocks, ri++, c.x, GROUND_Y + 0.4 + sc * 0.3, c.z, rnd() * 6.3, sc, sc * 0.7, sc);
+          setInst(rocks, ri++, c.x, groundAt(c.x, c.z) + 0.4 + sc * 0.3, c.z, rnd() * 6.3, sc, sc * 0.7, sc);
         }
       }
       rocks.count = ri;
@@ -691,11 +682,11 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     waterfallMats.push(fallMat);
     const fallC = ptAt(352, 33);
     const cliff = new THREE.Mesh(new THREE.ConeGeometry(9, 17, 7), new THREE.MeshLambertMaterial({ color: 0x8a6fae, flatShading: true }));
-    cliff.position.set(fallC.x, GROUND_Y + 8, fallC.z);
+    cliff.position.set(fallC.x, groundAt(fallC.x, fallC.z) + 8, fallC.z);
     scene.add(cliff);
     const splash = new THREE.Mesh(new THREE.CircleGeometry(5.5, 20), lakeMat);
     splash.geometry.rotateX(-Math.PI / 2);
-    splash.position.set(fallC.x, GROUND_Y + 0.16, fallC.z);
+    splash.position.set(fallC.x, GROUND_Y + 0.22, fallC.z);
     scene.add(splash);
     void fallMat;
   }
@@ -744,14 +735,14 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     for (const [smp, off, h] of [[472, 32, 22], [498, -34, 27], [528, 30, 19]] as Array<[number, number, number]>) {
       const c = ptAt(smp, off);
       const stack = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.4, h, 10), stackMat);
-      stack.position.set(c.x, GROUND_Y + h / 2, c.z);
+      stack.position.set(c.x, groundAt(c.x, c.z) + h / 2, c.z);
       scene.add(stack);
       const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff4054 }));
-      beacon.position.set(c.x, GROUND_Y + h + 0.8, c.z);
+      beacon.position.set(c.x, groundAt(c.x, c.z) + h + 0.8, c.z);
       scene.add(beacon);
       const band = new THREE.Mesh(new THREE.TorusGeometry(2.5, 0.3, 8, 20), new THREE.MeshBasicMaterial({ color: 0xff8a2b }));
       band.rotation.x = Math.PI / 2;
-      band.position.set(c.x, GROUND_Y + h - 2.5, c.z);
+      band.position.set(c.x, groundAt(c.x, c.z) + h - 2.5, c.z);
       scene.add(band);
     }
     // Mechanical gate mid-tunnel: doors slide open for approaching karts.
@@ -800,7 +791,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       const side = k % 2 === 0 ? 1 : -1;
       const c = ptAt(smp, side * (15.5 + rnd() * 6));
       const r = 8 + rnd() * 6;
-      const py = c.y - (c.y - GROUND_Y) * 0.25 + 0.06;
+      const py = groundAt(c.x, c.z) + 0.06;
       const m = k % 2;
       setInst(pools[m], poolIdx[m]++, c.x, py, c.z, rnd() * 6.3, r, 1, r * (0.6 + rnd() * 0.5));
       poolCenters.push({ x: c.x, y: py, z: c.z, r });
@@ -837,7 +828,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       const side = k % 2 === 0 ? -1 : 1;
       const c = ptAt(smp + 4, side * (21 + rnd() * 14));
       const w = 5 + rnd() * 6;
-      setInst(basalt, k, c.x, GROUND_Y - 0.3, c.z, rnd() * 6.3, w, 5 + rnd() * 8, w);
+      setInst(basalt, k, c.x, groundAt(c.x, c.z) - 0.3, c.z, rnd() * 6.3, w, 5 + rnd() * 8, w);
     });
     finish(basalt);
     basalt.castShadow = true;
@@ -870,7 +861,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     platSamples.forEach((smp, k) => {
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * 7.2);
-        setInst(sups, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y, c.z, c.yaw, 1, Math.max(1, c.y - GROUND_Y), 1);
+        const supBase = groundAt(c.x, c.z) - 1.5;
+        setInst(sups, k * 2 + (side > 0 ? 1 : 0), c.x, supBase, c.z, c.yaw, 1, Math.max(1, c.y - supBase), 1);
       }
       const side = k % 2 === 0 ? 1 : -1;
       const d = ptAt(smp + 6, side * (20 + rnd() * 5));
@@ -910,7 +902,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * (latMin + rnd() * (latMax - latMin)));
         if (latMax >= 40 && !clearOfTrack(c.x, c.z, 16)) continue;
-        const baseY = GROUND_Y + (c.y - GROUND_Y) * 0.25;
+        const baseY = groundAt(c.x, c.z);
         spots.push({ x: c.x, y: baseY, z: c.z, yaw: rnd() * 6.3, h: 7 + rnd() * 5, w: 1.7 + rnd() * 0.9 });
       }
     }
@@ -951,7 +943,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
         const j = k * 2 + (side > 0 ? 1 : 0);
         const c = ptAt(smp, side * (24 + rnd() * 10));
         const r = 16 + rnd() * 10;
-        setInst(discs, j, c.x, GROUND_Y + 0.16, c.z, c.yaw, r, 1, r * 0.65);
+        setInst(discs, j, c.x, groundAt(c.x, c.z) + 0.16, c.z, c.yaw, r, 1, r * 0.65);
         const b = ptAt(smp, side * (track.wallHalfWidth - 0.9));
         setInst(banks, j, b.x, b.y + 0.22, b.z, b.yaw, 1, 1, 1);
         const sh = ptAt(smp, side * (track.wallHalfWidth + 2.0));
@@ -965,7 +957,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * (19 + rnd() * 12));
         const r = 5 + rnd() * 6;
-        setInst(mounds, k * 2 + (side > 0 ? 1 : 0), c.x, GROUND_Y + (c.y - GROUND_Y) * 0.3, c.z, c.yaw, r, r * 0.38, r * 0.8);
+        setInst(mounds, k * 2 + (side > 0 ? 1 : 0), c.x, groundAt(c.x, c.z), c.z, c.yaw, r, r * 0.38, r * 0.8);
       }
     });
     finish(mounds);
@@ -1039,8 +1031,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     const hills = new THREE.InstancedMesh(hillGeo, hillMat, spots.length);
     const caps = new THREE.InstancedMesh(hillGeo, capMat, spots.length);
     spots.forEach((t, i) => {
-      setInst(hills, i, t.x, GROUND_Y - 1, t.z, rnd() * 6.3, t.w, t.h, t.w);
-      setInst(caps, i, t.x, GROUND_Y - 1 + t.h * 0.66, t.z, rnd() * 6.3, t.w * 0.42, t.h * 0.34, t.w * 0.42);
+      setInst(hills, i, t.x, groundAt(t.x, t.z) - 2, t.z, rnd() * 6.3, t.w, t.h, t.w);
+      setInst(caps, i, t.x, groundAt(t.x, t.z) - 2 + t.h * 0.66, t.z, rnd() * 6.3, t.w * 0.42, t.h * 0.34, t.w * 0.42);
     });
     finish(hills); finish(caps);
   }
@@ -1060,7 +1052,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     }
     const fields = fieldMats.map((m) => new THREE.InstancedMesh(fieldGeo, m, Math.max(1, fieldSpots.length)));
     const counts = [0, 0, 0];
-    for (const f of fieldSpots) setInst(fields[f.m], counts[f.m]++, f.x, GROUND_Y + 0.5, f.z, f.yaw, 1, 1, 1);
+    for (const f of fieldSpots) setInst(fields[f.m], counts[f.m]++, f.x, groundAt(f.x, f.z) + 0.5, f.z, f.yaw, 1, 1, 1);
     fields.forEach((m, i) => { m.count = counts[i]; finish(m); });
     // Fences just outside the boards along the home straight.
     const fenceSamples: number[] = [];
@@ -1072,7 +1064,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     fenceSamples.forEach((smp, k) => {
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * 17.5);
-        const fy = GROUND_Y + (c.y - GROUND_Y) * 0.3;
+        const fy = groundAt(c.x, c.z);
         const bit = side > 0 ? 1 : 0;
         setInst(posts, k * 2 + bit, c.x, fy + 1.2, c.z, c.yaw, 1, 1, 1);
         setInst(rails, k * 4 + bit, c.x, fy + 1.6, c.z, c.yaw, 1, 1, 1);
@@ -1087,7 +1079,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     let baleIdx = 0;
     for (const f of fieldSpots) {
       if (baleIdx >= 12 || rnd() < 0.55) continue;
-      setInst(bales, baleIdx++, f.x + (rnd() - 0.5) * 8, GROUND_Y + 1.15, f.z + (rnd() - 0.5) * 6, rnd() * 6.3, 1, 1, 1);
+      const bx = f.x + (rnd() - 0.5) * 8, bz = f.z + (rnd() - 0.5) * 6;
+      setInst(bales, baleIdx++, bx, groundAt(bx, bz) + 1.15, bz, rnd() * 6.3, 1, 1, 1);
     }
     bales.count = baleIdx;
     finish(bales);
@@ -1095,7 +1088,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     const barnSpot = ptAt(56, 44);
     if (clearOfTrack(barnSpot.x, barnSpot.z, 26)) {
       const barn = new THREE.Group();
-      barn.position.set(barnSpot.x, GROUND_Y, barnSpot.z);
+      barn.position.set(barnSpot.x, groundAt(barnSpot.x, barnSpot.z), barnSpot.z);
       barn.rotation.y = barnSpot.yaw + Math.PI / 2;
       const walls = new THREE.Mesh(new THREE.BoxGeometry(11, 6.5, 15), new THREE.MeshLambertMaterial({ color: 0xb23427 }));
       walls.position.y = 3.25;
@@ -1111,9 +1104,9 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       const siloSpot = ptAt(56, 54);
       if (clearOfTrack(siloSpot.x, siloSpot.z, 10)) {
       const silo = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 12, 14), new THREE.MeshLambertMaterial({ color: 0xc8ccd8 }));
-      silo.position.set(siloSpot.x, GROUND_Y + 6, siloSpot.z);
+      silo.position.set(siloSpot.x, groundAt(siloSpot.x, siloSpot.z) + 6, siloSpot.z);
       const siloTop = new THREE.Mesh(new THREE.ConeGeometry(2.5, 2.6, 14), new THREE.MeshLambertMaterial({ color: 0x8a4a3a }));
-      siloTop.position.set(siloSpot.x, GROUND_Y + 13.2, siloSpot.z);
+      siloTop.position.set(siloSpot.x, groundAt(siloSpot.x, siloSpot.z) + 13.2, siloSpot.z);
       silo.castShadow = true;
       scene.add(silo, siloTop);
       }
@@ -1122,7 +1115,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     const wmSpot = ptAt(88, -42);
     if (clearOfTrack(wmSpot.x, wmSpot.z, 24)) {
       const wm = new THREE.Group();
-      wm.position.set(wmSpot.x, GROUND_Y, wmSpot.z);
+      wm.position.set(wmSpot.x, groundAt(wmSpot.x, wmSpot.z), wmSpot.z);
       wm.rotation.y = wmSpot.yaw + Math.PI;
       const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.1, 12, 8), new THREE.MeshLambertMaterial({ color: 0x9a8aa8 }));
       tower.position.y = 6;
@@ -1154,7 +1147,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
         const c = ptAt(smp, side * (26 + rnd() * 32));
         if (!clearOfTrack(c.x, c.z, 28)) continue;
         const sy = 4.6 + rnd() * 3.8;
-        duneSpots.push({ x: c.x, y: GROUND_Y + (c.y - GROUND_Y) * 0.35 - sy * 0.4, z: c.z, yaw: rnd() * 6.3, s: 7 + rnd() * 5, sy });
+        duneSpots.push({ x: c.x, y: groundAt(c.x, c.z) - sy * 0.4, z: c.z, yaw: rnd() * 6.3, s: 7 + rnd() * 5, sy });
       }
     }
     const dunes = new THREE.InstancedMesh(duneGeo, new THREE.MeshLambertMaterial({ color: 0xdfb264, flatShading: true }), Math.max(1, duneSpots.length));
@@ -1168,7 +1161,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * 26);
         if (!clearOfTrack(c.x, c.z, 16)) continue;
-        apronSpots.push({ x: c.x, y: GROUND_Y + (c.y - GROUND_Y) * 0.3 - 1.2, z: c.z, yaw: c.yaw, m: apronSpots.length % 2 });
+        apronSpots.push({ x: c.x, y: groundAt(c.x, c.z) - 1.2, z: c.z, yaw: c.yaw, m: apronSpots.length % 2 });
       }
     }
     const aprons = apronMats.map((m) => new THREE.InstancedMesh(apronGeo, m, Math.max(1, apronSpots.length)));
@@ -1180,7 +1173,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       for (const side of [-1, 1]) {
         const c = ptAt(smp, side * (22 + rnd() * 26));
         if (!clearOfTrack(c.x, c.z, 16)) continue;
-        cactusSpots.push({ x: c.x, y: GROUND_Y + (c.y - GROUND_Y) * 0.2, z: c.z, h: 3 + rnd() * 2.2 });
+        cactusSpots.push({ x: c.x, y: groundAt(c.x, c.z), z: c.z, h: 3 + rnd() * 2.2 });
       }
     }
     const trunkGeo = new THREE.CylinderGeometry(0.32, 0.44, 1, 8);
@@ -1212,8 +1205,8 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
     const mounts = new THREE.InstancedMesh(mGeo, new THREE.MeshLambertMaterial({ color: 0x6f5da8, flatShading: true }), Math.max(1, spots.length));
     const capSpots = spots.filter((_, i) => i % 2 === 0);
     const caps = new THREE.InstancedMesh(mGeo, new THREE.MeshLambertMaterial({ color: 0xf4f8ff, flatShading: true }), Math.max(1, capSpots.length));
-    spots.forEach((t, i) => setInst(mounts, i, t.x, GROUND_Y - 1, t.z, rnd() * 6.3, t.w, t.h, t.w));
-    capSpots.forEach((t, i) => setInst(caps, i, t.x, GROUND_Y - 1 + t.h * 0.66, t.z, rnd() * 6.3, t.w * 0.4, t.h * 0.34, t.w * 0.4));
+    spots.forEach((t, i) => setInst(mounts, i, t.x, groundAt(t.x, t.z) - 2, t.z, rnd() * 6.3, t.w, t.h, t.w));
+    capSpots.forEach((t, i) => setInst(caps, i, t.x, groundAt(t.x, t.z) - 2 + t.h * 0.66, t.z, rnd() * 6.3, t.w * 0.4, t.h * 0.34, t.w * 0.4));
     mounts.count = spots.length;
     caps.count = capSpots.length;
     finish(mounts); finish(caps);
@@ -1229,9 +1222,9 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
       const e = ptAt(158 + k * 26, 19.5 + k);
       const r = 1.3 + k * 0.35;
       const mesh = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), rockMat);
-      mesh.position.set(s.x, GROUND_Y + r + 5, s.z);
+      mesh.position.set(s.x, groundAt(s.x, s.z) + r + 5, s.z);
       scene.add(mesh);
-      boulders.push({ mesh, sx: s.x, sy: GROUND_Y + r + 5, sz: s.z, ex: e.x, ey: e.y + r, ez: e.z, r, off: k / 3 });
+      boulders.push({ mesh, sx: s.x, sy: groundAt(s.x, s.z) + r + 5, sz: s.z, ex: e.x, ey: e.y + r, ez: e.z, r, off: k / 3 });
     }
   }
 
@@ -1296,7 +1289,7 @@ function addJourneyZones(track: TrackData, scene: THREE.Scene, theme: WorldTheme
 }
 
 /** Hand-placed landmarks that give each part of the lap a memorable identity. */
-function addLandmarks(scene: THREE.Scene, theme: WorldTheme = 'alien'): void {
+function addLandmarks(scene: THREE.Scene, theme: WorldTheme = 'alien', groundAt: (x: number, z: number) => number = () => GROUND_Y): void {
   // Alien lake in the infield.
   const lakeGeo = new THREE.CircleGeometry(24, 32);
   lakeGeo.rotateX(-Math.PI / 2);
@@ -1308,19 +1301,19 @@ function addLandmarks(scene: THREE.Scene, theme: WorldTheme = 'alien'): void {
   scene.add(lake);
 
   // Domed research station near the start straight.
-  scene.add(instanced('dome', [{ x: 40, y: GROUND_Y, z: 25, rot: 0.3, scale: 3.6 }, { x: 66, y: GROUND_Y, z: 12, rot: 1, scale: 1.8 }], { '#242424': 0x2f6f9c, '#a8a8a8': 0xf0f3fa, '#787878': 0x9aa3c0, '#6c6c6c': 0x7a83a5 }));
+  scene.add(instanced('dome', [{ x: 40, y: groundAt(40, 25), z: 25, rot: 0.3, scale: 3.6 }, { x: 66, y: groundAt(66, 12), z: 12, rot: 1, scale: 1.8 }], { '#242424': 0x2f6f9c, '#a8a8a8': 0xf0f3fa, '#787878': 0x9aa3c0, '#6c6c6c': 0x7a83a5 }));
 
   // Alien Monolith Obelisks with glowing cyan runes near western descent
   const monolithMat = new THREE.MeshLambertMaterial({ color: 0x180928 });
   const runeMat = new THREE.MeshBasicMaterial({ color: PALETTE.cyan });
   for (const [mx, mz, myRot] of [[-220, -10, 0.4], [-235, 25, -0.3], [-195, 30, 0.8]]) {
     const obelisk = new THREE.Mesh(new THREE.BoxGeometry(2.4, 14, 2.4), monolithMat);
-    obelisk.position.set(mx, GROUND_Y + 7, mz);
+    obelisk.position.set(mx, groundAt(mx, mz) + 7, mz);
     obelisk.rotation.y = myRot;
     scene.add(obelisk);
 
     const runeBand = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.4, 2.5), runeMat);
-    runeBand.position.set(mx, GROUND_Y + 8.5, mz);
+    runeBand.position.set(mx, groundAt(mx, mz) + 8.5, mz);
     runeBand.rotation.y = myRot;
     scene.add(runeBand);
   }

@@ -100,7 +100,7 @@ function surfaceBand(
  * point is [lateral offset, height above the road (null = ground level), texture V].
  * 'metres' is the track length covered by one texture repeat.
  */
-function profileStrip(track: TrackData, profile: Array<[number, number | null, number]>, metres: number, mirror = false): THREE.BufferGeometry {
+function profileStrip(track: TrackData, profile: Array<[number, number | null, number]>, metres: number, mirror = false, groundAt?: (x: number, z: number) => number): THREE.BufferGeometry {
   const n = track.count, k = profile.length, repeats = Math.round(track.length / metres);
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
   // Adjacent segments do not share vertices, so every fold in the profile stays crisp.
@@ -109,7 +109,8 @@ function profileStrip(track: TrackData, profile: Array<[number, number | null, n
     for (let i = 0; i <= n; i++) {
       const j = i % n, p = track.points[j];
       for (const [off, y, v] of [profile[s], profile[s + 1]]) {
-        pos.push(p.x + track.rightX[j] * off, y === null ? GROUND_Y : p.y + y, p.z + track.rightZ[j] * off);
+        const wx = p.x + track.rightX[j] * off, wz = p.z + track.rightZ[j] * off;
+        pos.push(wx, y === null ? (groundAt ? groundAt(wx, wz) : GROUND_Y) : p.y + y, wz);
         uv.push((mirror ? -1 : 1) * (i / n) * repeats, v);
       }
     }
@@ -213,7 +214,7 @@ function frameAt(track: TrackData, i: number): { right: THREE.Vector3; up: THREE
   return { right, up, forward, centre };
 }
 
-export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'ridge'): TrackVisuals {
+export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'ridge', groundAt?: (x: number, z: number) => number): TrackVisuals {
   const layout = TRACK_LAYOUTS[layoutId];
   const group = new THREE.Group();
   group.name = 'track';
@@ -229,7 +230,7 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   const verge = new THREE.MeshLambertMaterial({ map: vergeTexture(), side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.015, 0], [s * (shoulder + 0.8), 0.01, 1]], 10), verge));
   const bank = new THREE.MeshLambertMaterial({ color: 0x25b576, side: THREE.DoubleSide });
-  for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * (track.wallHalfWidth + 0.9), 0.0, 0], [s * (track.wallHalfWidth + 5), null, 1]], 10), bank));
+  for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * (track.wallHalfWidth + 0.9), 0.0, 0], [s * (track.wallHalfWidth + 5), null, 1]], 10, false, groundAt), bank));
 
   // Raised kerbs with crisp painted blocks
   const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTexture(), side: THREE.DoubleSide });
@@ -411,10 +412,11 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   const pillarMat = new THREE.MeshLambertMaterial({ color: 0x4a4468 });
   for (let i = 0; i < track.count; i += 45) {
     const y = track.points[i].y;
-    if (y < 2.2) continue;
-    const h = y - GROUND_Y;
+    const baseY = (groundAt ? groundAt(track.points[i].x, track.points[i].z) : GROUND_Y) - 1.5;
+    const h = y - baseY;
+    if (h < 2.2) continue;
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, h, 10), pillarMat);
-    pillar.position.set(track.points[i].x, GROUND_Y + h / 2, track.points[i].z);
+    pillar.position.set(track.points[i].x, baseY + h / 2, track.points[i].z);
     group.add(pillar);
     const beam = new THREE.Mesh(new THREE.BoxGeometry(road * 1.5, 0.5, 1.1), pillarMat);
     beam.position.set(track.points[i].x, y - 0.3, track.points[i].z);
