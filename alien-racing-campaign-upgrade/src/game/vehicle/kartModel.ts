@@ -76,7 +76,8 @@ const THEMES: Record<KartTheme, ThemeColors> = {
 
 /** Rounded box helper. */
 function rbox(w: number, h: number, d: number, r: number, mat: THREE.Material): THREE.Mesh {
-  return new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2 - 0.01, h / 2 - 0.01)), mat);
+  const rr = Math.min(Math.max(r, 0.02), w / 2 - 0.01, h / 2 - 0.01, d / 2 - 0.01);
+  return new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 5, rr), mat);
 }
 
 /** Positions a mesh and returns it. */
@@ -105,18 +106,18 @@ function batch(parent: THREE.Object3D, skip: Set<THREE.Object3D>): void {
     (mat instanceof THREE.MeshBasicMaterial ? groups.glow : groups.lit).push(g);
     parent.remove(child);
   }
-  if (groups.lit.length) parent.add(new THREE.Mesh(mergeGeometries(groups.lit), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.18 })));
+  if (groups.lit.length) parent.add(new THREE.Mesh(mergeGeometries(groups.lit), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0.22 })));
   if (groups.glow.length) parent.add(new THREE.Mesh(mergeGeometries(groups.glow), new THREE.MeshBasicMaterial({ vertexColors: true })));
 }
 
 /** Alternating tread blocks around a tyre, merged into one geometry. */
 function buildTread(): THREE.BufferGeometry {
   const pos: number[] = [], idx: number[] = [];
-  const box = new THREE.BoxGeometry(0.26, 0.055, 0.14).toNonIndexed();
+  const box = new THREE.BoxGeometry(0.26, 0.032, 0.14).toNonIndexed();
   const m = new THREE.Matrix4(), r = new THREE.Matrix4(), v = new THREE.Vector3();
   for (let i = 0; i < 16; i++) for (const side of [-1, 1]) {
     const a = ((i + (side > 0 ? 0.5 : 0)) / 16) * Math.PI * 2;
-    m.makeRotationX(a).multiply(r.makeTranslation(side * 0.15, WHEEL_RADIUS + 0.005, 0));
+    m.makeRotationX(a).multiply(r.makeTranslation(side * 0.15, WHEEL_RADIUS - 0.004, 0));
     const p = box.getAttribute('position');
     for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k).applyMatrix4(m); idx.push(pos.length / 3); pos.push(v.x, v.y, v.z); }
   }
@@ -158,21 +159,43 @@ export function createKartModel(options: KartOptions): KartModel {
   const tailLight = new THREE.MeshBasicMaterial({ color: 0x6b1030 });
 
   // ---- Chassis -------------------------------------------------------------
-  body.add(placed(rbox(2.0, 0.5, 2.85, 0.22, paint), 0, 0.62, -0.15));
-  body.add(placed(rbox(0.78, 0.06, 2.0, 0.03, stripe), 0, 0.89, -0.35));
+  // Sculpted teardrop tub: a lathed cocoon flattened vertically, so the body
+  // flows nose-to-tail instead of reading as a slab-sided box.
+  const tubProfile = [[0.02, -1.55], [0.40, -1.52], [0.64, -1.32], [0.84, -0.85], [0.95, -0.20], [0.97, 0.35], [0.88, 0.85], [0.68, 1.15], [0.30, 1.32], [0.02, 1.38]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const tubGeo = new THREE.LatheGeometry(tubProfile, 36);
+  tubGeo.rotateX(Math.PI / 2);
+  const tub = new THREE.Mesh(tubGeo, paint);
+  tub.scale.set(1.06, 0.34, 1);
+  tub.position.set(0, 0.60, -0.05);
+  body.add(tub);
+  // Centre spine stripe: a flattened capsule hugging the tub's crown.
+  const spineGeo = new THREE.CapsuleGeometry(0.32, 1.5, 6, 16);
+  spineGeo.rotateX(Math.PI / 2);
+  const spine = new THREE.Mesh(spineGeo, stripe);
+  spine.scale.set(1.05, 0.15, 1);
+  spine.position.set(0, 0.93, -0.25);
+  body.add(spine);
+  // Cockpit coaming: a dark flattened dome the driver emerges from.
+  const coaming = placed(new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 14), dark), 0, 0.80, -0.18);
+  coaming.scale.set(0.86, 0.30, 1.45);
+  body.add(coaming);
   // Nose: a tapered wedge that starts at the front axle and narrows forward, sitting on the chassis.
-  const noseGeo = new THREE.CylinderGeometry(0.22, 0.58, 1.05, 16, 1, false);
+  const noseProfile = [[0.50, 0], [0.52, 0.22], [0.44, 0.55], [0.30, 0.85], [0.14, 1.05], [0.02, 1.14]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const noseGeo = new THREE.LatheGeometry(noseProfile, 28);
   noseGeo.rotateX(Math.PI / 2);
   noseGeo.scale(1, 0.55, 1);
   const noseMesh = new THREE.Mesh(noseGeo, nose);
-  noseMesh.position.set(0, 0.6, 1.66);
+  noseMesh.position.set(0, 0.62, 1.02);
   body.add(noseMesh);
   // Front splitter under the nose
   body.add(placed(rbox(1.55, 0.09, 0.55, 0.03, carbon), 0, 0.38, 1.95));
   // Centre stripe runs up over the nose
   body.add(placed(rbox(0.22, 0.05, 1.05, 0.02, stripe), 0, 0.88, 1.62));
   // Chunky hood scoop with a glowing intake lip — reads instantly from behind.
-  const scoop = placed(rbox(0.54, 0.22, 0.85, 0.09, paintDark), 0, 0.98, 1.32);
+  const scoop = placed(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), paintDark), 0, 0.92, 1.28);
+  scoop.scale.set(0.30, 0.13, 0.52);
   scoop.rotation.x = -0.1;
   body.add(scoop);
   const scoopLip = placed(rbox(0.44, 0.1, 0.05, 0.02, glowMat), 0, 1.0, 1.74);
@@ -200,10 +223,13 @@ export function createKartModel(options: KartOptions): KartModel {
   // ---- Cockpit: seat bucket, dashboard and roll cage -----------------------
   body.add(placed(rbox(0.9, 0.22, 0.95, 0.08, carbon), 0, 0.78, SEAT.z));
   body.add(placed(rbox(0.72, 0.5, 0.16, 0.08, carbon), 0, 1.04, SEAT.z - 0.36));
-  body.add(placed(rbox(0.8, 0.12, 0.3, 0.05, paintDark), 0, 0.82, 0.3));
+  body.add(placed(rbox(0.8, 0.12, 0.3, 0.05, paintDark), 0, 0.94, 0.34));
   // Seat bolsters and a headrest hug the driver
   for (const side of [-1, 1]) {
-    const bolster = placed(rbox(0.13, 0.34, 0.78, 0.06, paintDark), side * 0.46, 0.94, SEAT.z + 0.02);
+    const bolsterGeo = new THREE.CapsuleGeometry(0.10, 0.5, 4, 12);
+    bolsterGeo.rotateX(Math.PI / 2);
+    const bolster = new THREE.Mesh(bolsterGeo, paintDark);
+    bolster.position.set(side * 0.46, 0.98, SEAT.z + 0.02);
     body.add(bolster);
   }
   body.add(placed(rbox(0.5, 0.08, 0.17, 0.03, stripe), 0, 1.3, SEAT.z - 0.36));
@@ -213,8 +239,18 @@ export function createKartModel(options: KartOptions): KartModel {
   bumper.position.set(0, 0.54, 2.2);
   body.add(bumper);
   // Wide front wing with endplates and a glowing leading edge.
-  body.add(placed(rbox(2.05, 0.07, 0.5, 0.03, paintDark), 0, 0.3, 2.05));
-  body.add(placed(rbox(2.05, 0.05, 0.07, 0.02, glowMat), 0, 0.32, 2.28));
+  const frontWingGeo = new THREE.CapsuleGeometry(0.16, 1.72, 6, 16);
+  frontWingGeo.rotateZ(Math.PI / 2);
+  const frontWing = new THREE.Mesh(frontWingGeo, paintDark);
+  frontWing.scale.set(1, 0.30, 1.55);
+  frontWing.position.set(0, 0.32, 2.05);
+  body.add(frontWing);
+  const frontGlowGeo = new THREE.CapsuleGeometry(0.035, 1.95, 4, 10);
+  frontGlowGeo.rotateZ(Math.PI / 2);
+  const frontGlow = new THREE.Mesh(frontGlowGeo, glowMat);
+  frontGlow.scale.set(1, 0.5, 1);
+  frontGlow.position.set(0, 0.34, 2.28);
+  body.add(frontGlow);
   for (const side of [-1, 1]) {
     body.add(placed(rbox(0.07, 0.3, 0.56, 0.02, stripe), side * 1.02, 0.42, 2.05));
     body.add(placed(rbox(0.09, 0.28, 0.34, 0.03, carbon), side * 0.32, 0.44, 1.92));
@@ -234,8 +270,12 @@ export function createKartModel(options: KartOptions): KartModel {
     stalk.rotation.z = side * 1.1;
     stalk.position.set(side * 0.62, 1.32, 0.55);
     body.add(stalk);
-    body.add(placed(rbox(0.07, 0.16, 0.3, 0.03, paintDark), side * 0.78, 1.42, 0.55));
-    body.add(placed(rbox(0.02, 0.12, 0.24, 0.01, chrome), side * 0.83, 1.42, 0.55));
+    const mirrorShell = placed(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), paintDark), side * 0.78, 1.42, 0.55);
+    mirrorShell.scale.set(0.05, 0.11, 0.19);
+    body.add(mirrorShell);
+    const mirrorGlass = placed(new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), chrome), side * 0.83, 1.42, 0.55);
+    mirrorGlass.scale.set(0.02, 0.09, 0.16);
+    body.add(mirrorGlass);
   }
 
   // Steering column and wheel
@@ -252,8 +292,18 @@ export function createKartModel(options: KartOptions): KartModel {
 
   // ---- Side pods, fenders and rear section ---------------------------------
   for (const side of [-1, 1]) {
-    body.add(placed(rbox(0.48, 0.44, 1.65, 0.16, pods), side * 1.05, 0.58, -0.2));
-    body.add(placed(rbox(0.08, 0.1, 1.45, 0.04, glowMat), side * 1.3, 0.43, -0.2));
+    const podGeo = new THREE.CapsuleGeometry(0.30, 1.1, 6, 16);
+    podGeo.rotateX(Math.PI / 2);
+    const pod = new THREE.Mesh(podGeo, pods);
+    pod.scale.set(0.85, 0.78, 1);
+    pod.position.set(side * 1.05, 0.60, -0.2);
+    body.add(pod);
+    const podGlowGeo = new THREE.CapsuleGeometry(0.045, 1.3, 4, 10);
+    podGlowGeo.rotateX(Math.PI / 2);
+    const podGlow = new THREE.Mesh(podGlowGeo, glowMat);
+    podGlow.scale.set(1, 0.55, 1);
+    podGlow.position.set(side * 1.28, 0.44, -0.2);
+    body.add(podGlow);
   }
   // Racing-number boards on the side pods (only when this kart carries a number).
   if (options.plateNumber) {
@@ -270,10 +320,22 @@ export function createKartModel(options: KartOptions): KartModel {
     [-1.02, 1.02], [1.02, 1.02], [-1.02, -1.08], [1.02, -1.08],
   ];
   for (const [x, z] of fenderPositions) {
-    body.add(placed(rbox(0.68, 0.24, 1.45, 0.1, paint), x, 1.14, z));
-    body.add(placed(rbox(0.44, 0.07, 1.2, 0.03, stripe), x, 1.28, z));
+    const fenderGeo = new THREE.CapsuleGeometry(0.30, 0.9, 6, 16);
+    fenderGeo.rotateX(Math.PI / 2);
+    const fender = new THREE.Mesh(fenderGeo, paint);
+    fender.scale.set(1.08, 0.42, 1);
+    fender.position.set(x, 1.16, z);
+    body.add(fender);
+    const fenderStripeGeo = new THREE.CapsuleGeometry(0.16, 0.85, 4, 12);
+    fenderStripeGeo.rotateX(Math.PI / 2);
+    const fenderStripe = new THREE.Mesh(fenderStripeGeo, stripe);
+    fenderStripe.scale.set(1.1, 0.35, 1);
+    fenderStripe.position.set(x, 1.27, z);
+    body.add(fenderStripe);
   }
-  body.add(placed(rbox(1.35, 0.55, 1.0, 0.18, carbon), 0, 0.85, -1.45));
+  const engineHump = placed(new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), carbon), 0, 0.82, -1.45);
+  engineHump.scale.set(0.68, 0.30, 0.52);
+  body.add(engineHump);
   const reactorShell = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.09, 8, 20), pods);
   reactorShell.position.set(0, 0.98, -1.98);
   body.add(reactorShell);
@@ -289,7 +351,7 @@ export function createKartModel(options: KartOptions): KartModel {
   const pipeMat = new THREE.MeshLambertMaterial({ color: 0x6b5a8c });
   for (const p of exhaustPoints) {
     // Short, dark exhaust tips set into the rear panel, ending flush with the bumper.
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.32, 12), pipeMat);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.32, 20), pipeMat);
     pipe.rotation.x = Math.PI / 2;
     pipe.position.copy(p).add(new THREE.Vector3(0, 0.02, 0.08));
     body.add(pipe);
@@ -334,11 +396,24 @@ export function createKartModel(options: KartOptions): KartModel {
   }
 
   // Rear wing: wide, with endplates and posts
-  body.add(placed(rbox(2.6, 0.09, 0.55, 0.03, stripe), 0, 1.34, -1.78));
-  const wingFlap = placed(rbox(2.35, 0.06, 0.32, 0.02, paint), 0, 1.2, -1.72);
+  const rearWingGeo = new THREE.CapsuleGeometry(0.15, 2.3, 6, 16);
+  rearWingGeo.rotateZ(Math.PI / 2);
+  const rearWing = new THREE.Mesh(rearWingGeo, stripe);
+  rearWing.scale.set(1, 0.32, 1.8);
+  rearWing.position.set(0, 1.34, -1.78);
+  body.add(rearWing);
+  const flapGeo = new THREE.CapsuleGeometry(0.09, 2.05, 6, 14);
+  flapGeo.rotateZ(Math.PI / 2);
+  const wingFlap = new THREE.Mesh(flapGeo, paint);
+  wingFlap.scale.set(1, 0.30, 1.7);
+  wingFlap.position.set(0, 1.2, -1.72);
   wingFlap.rotation.x = 0.18;
   body.add(wingFlap);
-  body.add(placed(rbox(2.6, 0.06, 0.06, 0.02, glowMat), 0, 1.34, -2.04));
+  const rearGlowGeo = new THREE.CapsuleGeometry(0.03, 2.45, 4, 10);
+  rearGlowGeo.rotateZ(Math.PI / 2);
+  const rearGlow = new THREE.Mesh(rearGlowGeo, glowMat);
+  rearGlow.position.set(0, 1.34, -2.05);
+  body.add(rearGlow);
   for (const side of [-1, 1]) {
     body.add(placed(rbox(0.09, 0.62, 0.74, 0.03, paintDark), side * 1.29, 1.16, -1.76));
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.85, 8), dark);
@@ -353,7 +428,9 @@ export function createKartModel(options: KartOptions): KartModel {
   body.add(plate);
 
   // ---- Wheels: tyres, rims and spokes; front pivots steer ------------------
-  const tyreGeo = new THREE.CylinderGeometry(WHEEL_RADIUS, WHEEL_RADIUS, 0.58, 22);
+  const tyreProfile = [[0.30, -0.29], [0.50, -0.285], [0.585, -0.21], [0.622, -0.09], [0.63, 0], [0.622, 0.09], [0.585, 0.21], [0.50, 0.285], [0.30, 0.29]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const tyreGeo = new THREE.LatheGeometry(tyreProfile, 40);
   tyreGeo.rotateZ(Math.PI / 2);
   // Tread blocks make the rotation readable at speed (one merged mesh per wheel).
   const treadGeo = buildTread();

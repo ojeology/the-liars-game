@@ -110,18 +110,31 @@ function surfaceBand(
 function profileStrip(track: TrackData, profile: Array<[number, number | null, number]>, metres: number, mirror = false, groundAt?: (x: number, z: number) => number): THREE.BufferGeometry {
   const n = track.count, k = profile.length, repeats = Math.round(track.length / metres);
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
-  // Adjacent segments do not share vertices, so every fold in the profile stays crisp.
+  // Centreline rows are Catmull-Rom subdivided (2 rows per sample) so the road
+  // curves flow instead of faceting between samples. Adjacent profile segments
+  // do not share vertices, so every fold in the cross-section stays crisp.
+  const P = (i: number) => track.points[((i % n) + n) % n];
+  const cr = (a: number, b: number, c: number, d: number, t: number) =>
+    0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (-a + 3 * b - 3 * c + d) * t * t * t);
+  const SUB = 2;
   for (let s = 0; s < k - 1; s++) {
     const base = pos.length / 3;
-    for (let i = 0; i <= n; i++) {
-      const j = i % n, p = track.points[j];
+    const rows = n * SUB;
+    for (let rI = 0; rI <= rows; rI++) {
+      const fi = rI / SUB, i0 = Math.floor(fi), t = fi - i0;
+      const p0 = P(i0 - 1), p1 = P(i0), p2 = P(i0 + 1), p3 = P(i0 + 2);
+      const cx = cr(p0.x, p1.x, p2.x, p3.x, t), cy = cr(p0.y, p1.y, p2.y, p3.y, t), cz = cr(p0.z, p1.z, p2.z, p3.z, t);
+      const j0 = ((i0 % n) + n) % n, j1 = (j0 + 1) % n;
+      let rx = track.rightX[j0] + (track.rightX[j1] - track.rightX[j0]) * t;
+      let rz = track.rightZ[j0] + (track.rightZ[j1] - track.rightZ[j0]) * t;
+      const rl = Math.hypot(rx, rz) || 1; rx /= rl; rz /= rl;
       for (const [off, y, v] of [profile[s], profile[s + 1]]) {
-        const wx = p.x + track.rightX[j] * off, wz = p.z + track.rightZ[j] * off;
-        pos.push(wx, y === null ? (groundAt ? groundAt(wx, wz) : GROUND_Y) : p.y + y, wz);
-        uv.push((mirror ? -1 : 1) * (i / n) * repeats, v);
+        const wx = cx + rx * off, wz = cz + rz * off;
+        pos.push(wx, y === null ? (groundAt ? groundAt(wx, wz) : GROUND_Y) : cy + y, wz);
+        uv.push((mirror ? -1 : 1) * (rI / rows) * repeats, v);
       }
     }
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < rows; i++) {
       const a = base + i * 2;
       idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
     }
@@ -231,16 +244,16 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
 
   // Asphalt: fine grain, patched seams and darker wheel lines
   const roadTex = asphaltTexture();
-  group.add(new THREE.Mesh(profileStrip(track, [[-road, 0.02, 0], [road, 0.02, 1]], 10), new THREE.MeshLambertMaterial({ map: roadTex, bumpMap: roadTex, bumpScale: 0.5, side: THREE.DoubleSide })));
+  group.add(new THREE.Mesh(profileStrip(track, [[-road, 0.02, 0], [road, 0.02, 1]], 10), new THREE.MeshStandardMaterial({ map: roadTex, bumpMap: roadTex, bumpScale: 0.4, roughness: 0.94, metalness: 0, side: THREE.DoubleSide })));
 
   // Grass verges that fall away to the plain
-  const verge = new THREE.MeshLambertMaterial({ map: vergeTexture(), side: THREE.DoubleSide });
+  const verge = new THREE.MeshStandardMaterial({ map: vergeTexture(), roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.015, 0], [s * (shoulder + 0.8), 0.01, 1]], 10), verge));
-  const bank = new THREE.MeshLambertMaterial({ color: 0x25b576, side: THREE.DoubleSide });
+  const bank = new THREE.MeshStandardMaterial({ color: 0x25b576, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * (track.wallHalfWidth + 0.9), 0.0, 0], [s * (track.wallHalfWidth + 5), null, 1]], 10, false, groundAt), bank));
 
   // Raised kerbs with crisp painted blocks
-  const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTexture(), side: THREE.DoubleSide });
+  const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.03, 0], [s * (road + 0.6), 0.17, 0.4], [s * (road + 1.7), 0.03, 1]], 5), kerbMat));
 
   // Glowing cyan edge lines inside the road and dashed centre line
@@ -262,11 +275,11 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
 
   // Safety barriers: a sloped concrete base, bolted sponsor panels and a rounded steel cap
   const wall = track.wallHalfWidth, wh = track.wallHeight;
-  const wallMat = new THREE.MeshLambertMaterial({ map: barrierTexture(), side: THREE.DoubleSide });
+  const wallMat = new THREE.MeshStandardMaterial({ map: barrierTexture(), roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide });
   const whv = wh + 0.35;
   for (const s of [-1, 1]) {
-    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall - 0.1), 0, 0], [s * (wall + 0.18), 0.34, 0.24], [s * (wall + 0.26), whv * 0.88, 0.86], [s * (wall + 0.38), whv, 0.94], [s * (wall + 0.7), whv, 1]], 12, s > 0), wallMat));
-    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall + 0.7), whv, 0], [s * (wall + 0.95), 0, 1]], 12), new THREE.MeshLambertMaterial({ color: 0x5b5f7d, side: THREE.DoubleSide })));
+    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall - 0.1), 0, 0], [s * (wall + 0.18), 0.34, 0.24], [s * (wall + 0.24), whv * 0.55, 0.55], [s * (wall + 0.27), whv * 0.86, 0.84], [s * (wall + 0.34), whv * 0.97, 0.92], [s * (wall + 0.45), whv, 0.97], [s * (wall + 0.7), whv, 1]], 12, s > 0), wallMat));
+    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall + 0.7), whv, 0], [s * (wall + 0.95), 0, 1]], 12), new THREE.MeshStandardMaterial({ color: 0x5b5f7d, roughness: 0.8, metalness: 0.05, side: THREE.DoubleSide })));
   }
 
   // Start / finish chequered line
@@ -280,8 +293,8 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
 
   // Nitro canisters: hover, spin and glow on the racing line. Driving over one banks
   // a Nitro Boost in the power slot; the player activates it manually with the power button.
-  const canisterMat = new THREE.MeshLambertMaterial({ map: makeNitroCanisterTexture(), emissive: 0x3a1500 });
-  const canisterCapMat = new THREE.MeshLambertMaterial({ color: 0x2a2148 });
+  const canisterMat = new THREE.MeshStandardMaterial({ map: makeNitroCanisterTexture(), emissive: 0x3a1500, roughness: 0.35, metalness: 0.15 });
+  const canisterCapMat = new THREE.MeshStandardMaterial({ color: 0x2a2148, roughness: 0.4, metalness: 0.3 });
   const canisterRingMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
   const nitroPickups: NitroPickupInfo[] = [];
   const addCanister = (index: number, centre: THREE.Vector3, phase: number) => {
@@ -307,7 +320,7 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   // Apex-cut shortcuts: raised slabs on the inside of sharp corners with a nitro
   // canister, so a brave shoulder line (slower surface, shorter path) beats the long way round.
   const apronTex = makeApexApronTexture();
-  const apronMat = new THREE.MeshLambertMaterial({ map: apronTex, side: THREE.DoubleSide });
+  const apronMat = new THREE.MeshStandardMaterial({ map: apronTex, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   const cutPostMat = new THREE.MeshBasicMaterial({ color: 0xffd23f });
   const wrapS = (i: number) => ((i % track.count) + track.count) % track.count;
   for (const cut of layout.apexCuts) {
@@ -345,7 +358,7 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   }
 
   // Corner boards: lit arrows on posts, pointing the way round each sharp bend
-  const boardMat = new THREE.MeshBasicMaterial({ map: cornerBoardTexture() });
+  const boardMat = new THREE.MeshStandardMaterial({ map: cornerBoardTexture(), roughness: 0.45, metalness: 0.1 });
   const backMat = new THREE.MeshLambertMaterial({ color: 0x2a2148 });
   const boardGeo = new THREE.BoxGeometry(6.6, 2.5, 0.18);
   const postGeo = new THREE.BoxGeometry(0.22, 4.4, 0.22);
@@ -377,10 +390,10 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   // every ramp unmissable from the chase camera.
   const rampChevronTex = makeRampChevronTexture();
   rampChevronTex.wrapS = rampChevronTex.wrapT = THREE.RepeatWrapping;
-  const rampFaceMat = new THREE.MeshBasicMaterial({ map: rampChevronTex, side: THREE.DoubleSide });
+  const rampFaceMat = new THREE.MeshStandardMaterial({ map: rampChevronTex, roughness: 0.65, metalness: 0, side: THREE.DoubleSide });
   const rampHazardTex = makeHazardStripeTexture();
   rampHazardTex.wrapS = rampHazardTex.wrapT = THREE.RepeatWrapping;
-  const rampSkirtMat = new THREE.MeshLambertMaterial({ map: rampHazardTex, side: THREE.DoubleSide });
+  const rampSkirtMat = new THREE.MeshStandardMaterial({ map: rampHazardTex, roughness: 0.7, metalness: 0, side: THREE.DoubleSide });
   const rampFlagMats = [new THREE.MeshBasicMaterial({ color: 0xff4fa3, side: THREE.DoubleSide }), new THREE.MeshBasicMaterial({ color: 0x2de2e6, side: THREE.DoubleSide })];
   const rampFlags: THREE.Mesh[] = [];
   const lipMat = new THREE.MeshBasicMaterial({ color: 0xff9a2e });
@@ -484,7 +497,7 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
 
   // Support pillars under the elevated sections so raised road reads as engineered,
   // not floating terrain.
-  const pillarMat = new THREE.MeshLambertMaterial({ color: 0x4a4468 });
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x4a4468, roughness: 0.8, metalness: 0.05 });
   for (let i = 0; i < track.count; i += 45) {
     const y = track.points[i].y;
     const baseY = (groundAt ? groundAt(track.points[i].x, track.points[i].z) : GROUND_Y) - 1.5;

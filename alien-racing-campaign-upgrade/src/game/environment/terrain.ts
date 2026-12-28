@@ -142,7 +142,7 @@ export function buildTerrain(track: TrackData, theme: WorldTheme, scene: THREE.S
   };
 
   // --- mesh ---
-  const SIZE = 2400, SEG = 256;
+  const SIZE = 2400, SEG = 320;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position;
@@ -163,10 +163,10 @@ export function buildTerrain(track: TrackData, theme: WorldTheme, scene: THREE.S
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
     const ny = nrm.getY(i);
-    c.copy(cLow).lerp(cMid, smoothstep(1, 10, y));
-    c.lerp(cHigh, smoothstep(10, 26, y));
-    c.lerp(cRock, clamp01((0.86 - ny) / 0.24));
-    c.lerp(cSnow, smoothstep(30, 48, y) * smoothstep(0.45, 0.72, ny));
+    c.copy(cLow).lerp(cMid, smoothstep(-2, 16, y));
+    c.lerp(cHigh, smoothstep(8, 34, y));
+    c.lerp(cRock, clamp01((0.88 - ny) / 0.32) * 0.9);
+    c.lerp(cSnow, smoothstep(26, 52, y) * smoothstep(0.4, 0.75, ny));
     if (y < -0.2) c.lerp(cBed, smoothstep(-0.2, -1.3, y) * 0.75);
     const v = 0.82 + 0.36 * fbm(x * 0.05 + 13.7, z * 0.05 - 4.2, 2);
     colors[i * 3] = c.r * v;
@@ -174,7 +174,7 @@ export function buildTerrain(track: TrackData, theme: WorldTheme, scene: THREE.S
     colors[i * 3 + 2] = c.b * v;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 }));
   mesh.name = 'terrain';
   mesh.receiveShadow = true;
   scene.add(mesh);

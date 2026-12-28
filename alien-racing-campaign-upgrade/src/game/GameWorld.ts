@@ -6,6 +6,7 @@ import { TRACK_LAYOUTS, type TrackLayoutDef } from './track/trackLayout';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
 import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildTerrain } from './environment/terrain';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
 import { KartPhysics, KartState } from './vehicle/kartPhysics';
@@ -418,6 +419,11 @@ export class GameWorld {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    // Soft studio reflections so paint, chrome and asphalt read smooth instead of flat.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.5;
+    pmrem.dispose();
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
