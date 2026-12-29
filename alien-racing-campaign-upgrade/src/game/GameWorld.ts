@@ -9,6 +9,7 @@ import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type W
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { buildTerrain } from './environment/terrain';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
+import { createPlayerVehicle, type PlayerVehicle } from './vehicle/racerVehicle';
 import { KartPhysics, KartState } from './vehicle/kartPhysics';
 import { ButtonName, InputController } from './input/inputController';
 import { ChaseCamera } from './camera/chaseCamera';
@@ -38,7 +39,15 @@ import { makeCanvasTexture, makeGlowDotTexture } from './render/textures';
 import { PALETTE } from './render/palette';
 import { formatTime } from './racing/formatTime';
 import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from './config/playerSettings';
-import { BOSS_SPEC, CampaignSave, CHARACTER_DEFS, defaultSave, equippedLook, EquippedLook, hasBeginnerPowerUps, RACE_BY_ID, RaceDef, RaceId, RaceKind, upgradeEffects, UpgradeEffects } from './campaign/campaign';
+import {
+  BOSS_SPEC, CampaignSave, defaultSave, equippedLook, EquippedLook, hasBeginnerPowerUps, RACE_BY_ID,
+  RaceDef, RaceId, RaceKind, upgradeEffects, UpgradeEffects, CHAMPIONS, RACER_BY_ID, STAGE_BY_ID,
+  type RacerDef, type SignatureAbilityId, type TrackEventKind, type StageId, SIGNATURE_ABILITIES,
+} from './campaign/campaign';
+import { TrackEventDirector } from './environment/trackEvents';
+import { addWorldScenery } from './environment/worldScenery';
+import { EliminationDirector } from './racing/elimination';
+import { PodiumStage, type PodiumParticipant } from './cinematic/podium';
 import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from './racing/opponentField';
 import { createAlienVehicle, VehicleModel } from './vehicle/alienVehicles';
 
@@ -159,7 +168,7 @@ export interface HudSnapshot {
   raceKind: RaceKind;
   raceLaps: number;
   bossActive: boolean;
-  heroCharacter: 'hero' | 'robot';
+  heroCharacter: string;
   overtakes: number;
   powerUpsUsed: number;
   hitsTaken: number;
@@ -216,6 +225,35 @@ export interface HudSnapshot {
   doubleStrikeActive: boolean;
   /** Kart airborne off a ramp. */
   airborne: boolean;
+  /** Alien Egg parasite: steering is genuinely reversed right now. */
+  controlsReversed: boolean;
+  controlsReversedRemaining: number;
+  /** Elimination race state. */
+  eliminationActive: boolean;
+  eliminationFinalists: number;
+  eliminationRacersLeft: number;
+  eliminationCountdown: number;
+  eliminationLastPlace: string | null;
+  eliminationLastVictim: string | null;
+  eliminationComplete: boolean;
+  eliminationStatus: string | null;
+  /** World event (meteor/lava/lightning...) state for the banner. */
+  eventName: string;
+  eventWarnIn: number | null;
+  eventInHazard: boolean;
+  /** Selected racer's signature ability. */
+  signatureName: string;
+  signatureId: SignatureAbilityId;
+  signatureReady: boolean;
+  signatureUsed: boolean;
+  /** Stage this race belongs to. */
+  stageId: StageId;
+  stageName: string;
+  stageOrder: number;
+  /** Podium celebration is running (top three dancing). */
+  podiumActive: boolean;
+  podiumNames: Array<{ position: number; name: string; isPlayer: boolean }>;
+  nearMisses: number;
 }
 
 /** Static circuit data for the race map. */
@@ -226,6 +264,23 @@ export interface TrackMap {
   boosts: Array<[number, number]>;
 }
 
+
+// ---------------------------------------------------------------- module helpers
+
+/** Samples the terrain height safely (falls back to 0 if a world has no terrain). */
+function rs0(groundAt: (x: number, z: number) => number, x: number, z: number): number {
+  try { return groundAt(x, z); } catch { return 0; }
+}
+
+/** The signature ability a world's champion repeatedly uses during its boss race. */
+function SIGNATURE_OF_STAGE(stage: string | undefined) {
+  const map: Record<string, SignatureAbilityId> = {
+    robot: 'empNova', jungle: 'eggCurse', volcano: 'eruptionSlam', ice: 'cryoFreeze',
+    desert: 'sandBlind', ocean: 'tidalPull', cosmic: 'gravityCollapse',
+  };
+  return SIGNATURE_ABILITIES[map[stage ?? 'robot'] ?? 'empNova'];
+}
+
 export class GameWorld {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -233,14 +288,15 @@ export class GameWorld {
   private readonly track: TrackData;
   private readonly trackVisuals: TrackVisuals;
   private readonly obstacles: ObstacleSet;
-  private readonly kart: KartModel;
+  private readonly kart: PlayerVehicle;
+  private readonly heroRacer: RacerDef;
   private readonly raceDef: RaceDef;
   private readonly layoutDef: TrackLayoutDef;
   /** Training Grounds: free-power testing session (no rewards, 99 laps). */
   get training(): boolean { return (this.raceDef.id as string) === 'training'; }
   private readonly effects: UpgradeEffects;
   private readonly look: EquippedLook;
-  private readonly heroCharacter: 'hero' | 'robot';
+  private readonly heroCharacter: string;
   private readonly heroName: string;
   private readonly opponentField: OpponentField;
   private opponentModels: VehicleModel[] = [];
@@ -351,10 +407,36 @@ export class GameWorld {
     minesAbsorbed: 0, cheated: false, blastActivations: 0, blastHits: 0, blastHitsTaken: 0,
     blastAbsorbed: 0, mineActivations: 0, aiMineHits: 0, aiPowerUpsUsed: 0, shockwavesUsed: 0, shockwaveHits: 0, empNovasUsed: 0, empNovaHits: 0, bossEmpUses: 0,
     doubleStrikeActivations: 0, doubleStrikeHits: 0, doubleStrikeHitsTaken: 0, aiDoubleStrikes: 0,
-    nitroActivations: 0, nitroCollected: 0, flipsCompleted: 0,
+    nitroActivations: 0, nitroCollected: 0, flipsCompleted: 0, nearMisses: 0,
     gravityFlips: 0, shrinkRays: 0, alienEggs: 0, blackHoles: 0, bodySwaps: 0, ufoAbductions: 0, cloneDecoysUsed: 0,
   };
   private readonly session = new RaceSession();
+  /** Elimination race rules (only active on 'elimination' races). */
+  private readonly elimination = new EliminationDirector({ checkpointSeconds: 20, finalists: 3, graceSeconds: 4, tieEpsilon: 0.35 });
+  private readonly eliminatedIds = new Set<string>();
+  private readonly nearMissCooldowns = new Map<string, number>();
+  private eliminationStatusText: string | null = null;
+  private eliminationStatusTimer = 0;
+  /** Per-world signature environmental event. */
+  private readonly trackEvents: TrackEventDirector;
+  private groundAt: (x: number, z: number) => number = () => 0;
+  private hazardCooldown = 0;
+  /** Boss signature ability cooldown (repeats during the boss race with a fair cooldown). */
+  private bossAbilityCooldown = 0;
+  /** Podium celebration stage (built when the race finishes). */
+  private podiumStage: PodiumStage | null = null;
+  private podiumActive = false;
+  private podiumTime = 0;
+  private podiumNames: Array<{ position: number; name: string; isPlayer: boolean }> = [];
+  /** Signature ability used this race (player). */
+  private signatureUsed = false;
+  /** Attract mode: the landing-page showcase drives the kart itself. */
+  private attractMode = false;
+  private attractScript: PlayerPowerUp[] = ['voltSurge', 'pulseMine', 'energyBlast', 'plasmaShield', 'doubleStrike', 'alienEgg', 'gravityFlip'];
+  private attractIndex = 0;
+  private attractTimer = 4.5;
+  private showcaseCaption: string | null = null;
+  private showcaseCaptionTimer = 0;
   private readonly shadow: THREE.Mesh;
   private readonly rivalShadow: THREE.Mesh;
   private lapTracker: LapTracker | null = null;
@@ -396,7 +478,7 @@ export class GameWorld {
       if (!e.repeat) this.activatePowerUp();
     } else if (e.code === 'KeyR') {
       e.preventDefault();
-      if (!e.repeat) { if (this.heroCharacter === 'robot') this.activateEmpNova(); else this.activateShockwave(); }
+      if (!e.repeat) this.activateSignature();
     }
   };
 
@@ -406,7 +488,8 @@ export class GameWorld {
     this.effects = upgradeEffects(save);
     this.look = equippedLook(save);
     this.heroCharacter = this.look.characterId;
-    this.heroName = CHARACTER_DEFS[this.heroCharacter].name;
+    this.heroRacer = RACER_BY_ID[this.heroCharacter] ?? RACER_BY_ID.hero;
+    this.heroName = this.heroRacer.name;
     // Beginner collection: all four after Race 1 (migrated saves included); the starter
     // pair (Shield + Volt) during Race 1 itself.
     this.beginnerUnlocked = hasBeginnerPowerUps(save) || save.races?.race1?.completed === true;
@@ -448,24 +531,25 @@ export class GameWorld {
     });
     addSkyAndLighting(this.scene, worldTheme);
     addEnvironmentDecor(this.track, this.scene, worldTheme, terrain.heightAt);
+    // World-specific landmarks: refineries, canopy giants, lava rivers, ice arches,
+    // desert ruins, ocean domes and the orbital station ring.
+    addWorldScenery(this.scene, worldTheme, this.track, terrain.heightAt);
+    // The stage's signature environmental event (meteors, eruptions, storms...).
+    this.trackEvents = new TrackEventDirector(this.scene, this.track, (raceDef.event ?? 'lightning') as TrackEventKind);
+    this.groundAt = terrain.heightAt;
 
-    this.kart = createKartModel({
-      driver: this.heroCharacter === 'robot' ? 'alien' : 'human', theme: 'hero',
-      plateNumber: this.heroCharacter === 'robot' ? 'R0' : '1',
-      palette: this.heroCharacter === 'robot' ? {
-        // R0-Z1K's own battle machine: gunmetal + champion red (distinct from Marcus's kart
-        // and from the boss's purple machine; cosmetics paint applies to Marcus only).
-        paint: 0x454b59, paintDark: 0x22252e, nose: 0xff4054, pods: 0x9aa3b8, stripe: 0xff4054, glow: 0xff7a4a, flame: 0xff7a2e,
-      } : {
-        paint: this.look.paint.paint, paintDark: this.look.paint.paintDark, nose: this.look.paint.nose,
-        pods: this.look.paint.pods, stripe: this.look.paint.stripe, glow: this.look.paint.glow, flame: this.look.trail,
-      },
+    // The player drives the selected racer's own machine: Marcus's Vanguard-1 kart or a
+    // champion's battle vehicle (built by the same builder as their boss car).
+    this.kart = createPlayerVehicle(this.heroRacer, {
+      paint: this.look.paint,
+      trail: this.look.trail,
       driverPalette: this.look.driverPalette,
     });
+    const stageChampion = CHAMPIONS[raceDef.stage as StageId] ?? BOSS_SPEC;
     this.rivalKart = createKartModel({
       driver: 'alien', theme: 'rival', plateNumber: '00',
-      palette: { paint: BOSS_SPEC.palette.body, paintDark: BOSS_SPEC.palette.body2, nose: BOSS_SPEC.palette.accent, pods: BOSS_SPEC.palette.body2, stripe: BOSS_SPEC.palette.glow, glow: BOSS_SPEC.palette.glow, flame: BOSS_SPEC.palette.glow },
-      driverPalette: BOSS_SPEC.driverPalette,
+      palette: { paint: stageChampion.palette.body, paintDark: stageChampion.palette.body2, nose: stageChampion.palette.accent, pods: stageChampion.palette.body2, stripe: stageChampion.palette.glow, glow: stageChampion.palette.glow, flame: stageChampion.palette.glow },
+      driverPalette: stageChampion.driverPalette,
     });
     this.rivalKart.root.scale.setScalar(1.12);
     this.rivalKart.root.visible = false;
@@ -824,10 +908,45 @@ export class GameWorld {
       deployingMine: this.playerDeploy !== null,
       doubleStrikeActive: this.playerStrike !== null,
       airborne: st.airborne,
+      // Alien Egg parasite: the HUD shows a loud "CONTROLS REVERSED" warning.
+      controlsReversed: st.steerReversedRemaining > 0,
+      controlsReversedRemaining: st.steerReversedRemaining,
+      // Elimination race state.
+      eliminationActive: this.raceDef.kind === 'elimination',
+      eliminationFinalists: this.elimination.config.finalists,
+      eliminationRacersLeft: this.raceDef.kind === 'elimination'
+        ? this.eliminationEntries().filter((e) => !e.eliminated).length
+        : this.totalRacers,
+      eliminationCountdown: this.elimination.timeToCheckpoint,
+      eliminationLastPlace: (() => {
+        if (this.raceDef.kind !== 'elimination') return null;
+        const last = EliminationDirector.lastPlace(this.eliminationEntries());
+        return last ? this.racerLabel(last.id) : null;
+      })(),
+      eliminationLastVictim: this.elimination.lastEliminated ? this.racerLabel(this.elimination.lastEliminated.id) : null,
+      eliminationComplete: this.elimination.complete,
+      eliminationStatus: this.eliminationStatusText,
+      // Environmental event banner.
+      eventName: this.trackEvents.hudState().name,
+      eventWarnIn: this.trackEvents.hudState().warnIn,
+      eventInHazard: this.trackEvents.hudState().inHazard,
+      // Signature ability of the selected racer.
+      signatureName: this.heroRacer.ability.name,
+      signatureId: this.signatureId,
+      signatureReady: !this.signatureConsumed,
+      signatureUsed: this.signatureConsumed,
+      stageId: this.raceDef.stage,
+      stageName: STAGE_BY_ID[this.raceDef.stage]?.name ?? '',
+      stageOrder: STAGE_BY_ID[this.raceDef.stage]?.order ?? 1,
+      podiumActive: this.podiumActive,
+      podiumNames: this.podiumNames.slice(),
+      nearMisses: this.stats.nearMisses,
     };
   }
 
   dispose(): void {
+    this.disposePodium();
+    this.trackEvents.dispose();
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.removeEventListener('resize', this.onResize);
@@ -2525,7 +2644,7 @@ export class GameWorld {
 
   private resetRace(): void {
     const kind = this.raceDef.kind;
-    const heroOffset = kind === 'qualifier' ? QUALIFIER_HERO_GRID_OFFSET : RACE_SETTINGS.grid_offset_samples;
+    const heroOffset = kind === 'qualifier' || kind === 'elimination' ? QUALIFIER_HERO_GRID_OFFSET : RACE_SETTINGS.grid_offset_samples;
     const grid = wrapIndex(this.track.count - heroOffset, this.track.count);
     this.session.beginIntro(this.raceDef.laps, kind === 'boss');
     this.lapTracker = new LapTracker(this.track, grid, heroOffset);
@@ -2543,10 +2662,11 @@ export class GameWorld {
       this.rival.reset(grid);
     }
     // Qualifying races: rivals start ahead in a staggered grid, so overtaking is required.
-    this.opponentField.build(kind === 'qualifier' ? this.raceDef.opponents : [], grid, 20260 + this.raceDef.order * 97);
+    const gridField = kind === 'qualifier' || kind === 'elimination' ? this.raceDef.opponents : [];
+    this.opponentField.build(gridField, grid, 20260 + this.raceDef.order * 97);
     this.buildOpponentModels();
     this.totalRacers = 1 + this.opponentField.count + (this.bossActive ? 1 : 0);
-    this.currentPlace = kind === 'qualifier' ? this.totalRacers : 1;
+    this.currentPlace = kind === 'qualifier' || kind === 'elimination' ? this.totalRacers : 1;
     this.lastPlaceForOvertakes = this.currentPlace;
     this.finalPosition = this.currentPlace;
     this.overtakes = 0;
@@ -2606,6 +2726,21 @@ export class GameWorld {
     this.shockwaveUsed = false;
     this.empUsed = false;
     this.bossEmpUsed = false;
+    // Seven-world additions: elimination, world events, signature ability, podium.
+    this.elimination.reset();
+    this.eliminatedIds.clear();
+    this.nearMissCooldowns.clear();
+    this.eliminationStatusText = null;
+    this.eliminationStatusTimer = 0;
+    this.bossAbilityCooldown = 6;
+    this.hazardCooldown = 0;
+    this.signatureUsed = false;
+    this.disposePodium();
+    if (this.attractMode) {
+      this.session.phase = 'racing';
+      this.session.introRemaining = 0;
+      this.session.countdownRemaining = 0;
+    }
     this.assistedDriftActive = false;
     for (const p of this.projectiles) { p.active = false; p.mesh.visible = false; }
     Object.assign(this.stats, {
@@ -2680,7 +2815,10 @@ export class GameWorld {
     if (this.session.phase === 'finished') return;
     const score = this.lapTracker ? this.lapTracker.getProgress() : 0;
     let ahead = 0;
-    for (const e of this.opponentField.entries) if (this.opponentField.progressOf(e) > score + 0.5) ahead++;
+    this.opponentField.entries.forEach((e, i) => {
+      if (this.eliminatedIds.has(`opp-${i}`)) return;
+      if (this.opponentField.progressOf(e) > score + 0.5) ahead++;
+    });
     if (this.bossActive && this.rivalLap) { if (this.rivalFinished || this.rivalLap.getProgress() > score + 0.5) ahead++; }
     const place = Math.max(1, Math.min(this.totalRacers, 1 + ahead));
     if (this.session.phase === 'racing') {
@@ -2772,6 +2910,8 @@ export class GameWorld {
           this.triggerHaptic([40, 40, 60]);
         }
         this.session.outcome = won ? 'win' : 'lose';
+        // Victory celebration: the real top three dance on the podium.
+        this.startPodium();
         break;
       }
     }
@@ -2780,6 +2920,518 @@ export class GameWorld {
   private showMessage(text: string, seconds: number): void {
     this.message = text;
     this.messageTimer = seconds;
+  }
+
+
+  // ================================================================ SIGNATURE ABILITIES
+  // Every playable racer has one signature ability (once per race). Marcus slams the
+  // ground, R0-Z1K fires an EMP, the jungle champion throws an egg, and so on. A world's
+  // boss uses the SAME ability repeatedly, on a fair cooldown, telegraphed by a callout.
+
+  /** The selected racer's signature ability id. */
+  get signatureId(): SignatureAbilityId { return this.heroRacer.ability.id; }
+
+  /** True when the once-per-race signature has already been used. */
+  get signatureConsumed(): boolean {
+    if (this.signatureId === 'earthShockwave') return this.shockwaveUsed;
+    if (this.signatureId === 'empNova') return this.empUsed;
+    return this.signatureUsed;
+  }
+
+  /** Fires the selected racer's signature ability (button / R key / touch). */
+  activateSignature(): boolean {
+    switch (this.signatureId) {
+      case 'earthShockwave': return this.activateShockwave();
+      case 'empNova': return this.activateEmpNova();
+      case 'eggCurse': return this.activateEggCurse();
+      case 'eruptionSlam': return this.activateEruptionSlam();
+      case 'cryoFreeze': return this.activateCryoFreeze();
+      case 'sandBlind': return this.activateSandBlind();
+      case 'tidalPull': return this.activateTidalPull();
+      case 'gravityCollapse': return this.activateGravityCollapse();
+      default: return false;
+    }
+  }
+
+  /** Shared guard for the champion signatures. */
+  private beginSignature(): boolean {
+    if (this.paused || this.session.phase !== 'racing' || this.recovering) return false;
+    if (this.signatureConsumed) return false;
+    if (this.playerDeploy || this.playerStrike) return false;
+    this.signatureUsed = true;
+    return true;
+  }
+
+  /** Brood Curse: an Alien Egg is hurled at the nearest rival and reverses its steering. */
+  private activateEggCurse(): boolean {
+    if (!this.beginSignature()) return false;
+    const target = this.nearestAiAhead(SIGNATURE_ABILITIES.eggCurse.range);
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    this.audio.playEggAttach();
+    this.shockwaves.spawn(st.x, gy, st.z, 0x7cff6b, 18, 0.6);
+    this.chase.shake(0.3);
+    this.triggerHaptic([30, 25, 30]);
+    if (target) {
+      this.m8ApplyAlienEgg(target);
+      this.showMessage('BROOD CURSE! THEIR STEERING IS REVERSED!', 1.9);
+    } else {
+      this.showMessage('BROOD CURSE — NO TARGET IN RANGE', 1.4);
+    }
+    return true;
+  }
+
+  /** Eruption Slam: the road erupts under nearby rivals and launches them. */
+  private activateEruptionSlam(): boolean {
+    if (!this.beginSignature()) return false;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    const radius = SIGNATURE_ABILITIES.eruptionSlam.range;
+    this.audio.playShockwave();
+    this.shockwaves.spawn(st.x, gy, st.z, 0xff7a2e, radius, 0.8);
+    this.shockwaves.spawn(st.x, gy + 0.5, st.z, 0xffd23f, radius * 0.6, 0.55);
+    this.chase.shake(0.55);
+    this.triggerHaptic([60, 40, 80]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > radius) continue;
+      if (r.racer.absorbShield()) continue;
+      r.racer.applyImpact(2.6, 0.3, true);
+      this.burstSparks(rs.x, rs.y, rs.z, 0xff7a2e, 22, 13);
+      this.spawnComic(1, rs.x, rs.y, rs.z);
+      hits += 1;
+    }
+    this.showMessage(hits > 0 ? `ERUPTION SLAM! ${hits} RIVAL${hits === 1 ? '' : 'S'} LAUNCHED!` : 'ERUPTION SLAM!', 1.8);
+    return true;
+  }
+
+  /** Cryo Freeze: rivals around the player lose speed and control. */
+  private activateCryoFreeze(): boolean {
+    if (!this.beginSignature()) return false;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    const radius = SIGNATURE_ABILITIES.cryoFreeze.range;
+    this.audio.playShrinkRay();
+    this.shockwaves.spawn(st.x, gy, st.z, 0x8df0ff, radius, 0.7);
+    this.chase.shake(0.3);
+    this.triggerHaptic([25, 20, 25]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > radius) continue;
+      if (r.racer.absorbShield()) continue;
+      r.racer.applyImpact(2.2, 0.5);
+      this.burstSparks(rs.x, rs.y, rs.z, 0x8df0ff, 18, 10);
+      hits += 1;
+    }
+    this.showMessage(hits > 0 ? `CRYO FREEZE! ${hits} RIVAL${hits === 1 ? '' : 'S'} ICED!` : 'CRYO FREEZE!', 1.8);
+    return true;
+  }
+
+  /** Sand Blind: every rival in range has its steering scrambled by blowing sand. */
+  private activateSandBlind(): boolean {
+    if (!this.beginSignature()) return false;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    const radius = SIGNATURE_ABILITIES.sandBlind.range;
+    this.audio.playEggHatch();
+    this.shockwaves.spawn(st.x, gy, st.z, 0xe8c05a, radius, 0.75);
+    this.chase.shake(0.35);
+    this.triggerHaptic([30, 30, 40]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > radius) continue;
+      if (r.racer.absorbShield()) continue;
+      // Sand-blinded drivers correct the wrong way: their steering is inverted briefly.
+      r.racer.applyEggCreature(2.6);
+      this.burstSparks(rs.x, rs.y, rs.z, 0xe8c05a, 16, 9);
+      hits += 1;
+    }
+    this.showMessage(hits > 0 ? `SAND BLIND! ${hits} RIVAL${hits === 1 ? '' : 'S'} LOST THE LINE!` : 'SAND BLIND!', 1.8);
+    return true;
+  }
+
+  /** Tidal Pull: rivals nearby are dragged backwards along the track. */
+  private activateTidalPull(): boolean {
+    if (!this.beginSignature()) return false;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    const radius = SIGNATURE_ABILITIES.tidalPull.range;
+    this.audio.playBlackHole();
+    this.shockwaves.spawn(st.x, gy, st.z, 0x59f3ff, radius, 0.8);
+    this.chase.shake(0.4);
+    this.triggerHaptic([35, 25, 45]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > radius) continue;
+      if (r.racer.absorbShield()) continue;
+      r.racer.pullAlong(-22 / this.track.spacing, 0);
+      r.racer.bumpSpeed(-6);
+      this.burstSparks(rs.x, rs.y, rs.z, 0x59f3ff, 20, 11);
+      hits += 1;
+    }
+    this.showMessage(hits > 0 ? `TIDAL PULL! ${hits} RIVAL${hits === 1 ? '' : 'S'} DRAGGED BACK!` : 'TIDAL PULL!', 1.8);
+    return true;
+  }
+
+  /** Gravity Collapse: rivals nearby are slammed into the air and dropped. */
+  private activateGravityCollapse(): boolean {
+    if (!this.beginSignature()) return false;
+    const st = this.physics.state;
+    const gy = st.y - V.ride_height;
+    const radius = SIGNATURE_ABILITIES.gravityCollapse.range;
+    this.audio.playEmpNova();
+    this.shockwaves.spawn(st.x, gy, st.z, 0xc8a6ff, radius, 0.75);
+    this.chase.shake(0.5);
+    this.triggerHaptic([45, 35, 60]);
+    let hits = 0;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      if (Math.hypot(rs.x - st.x, rs.z - st.z) > radius) continue;
+      if (r.racer.absorbShield()) continue;
+      r.racer.applyGravityFlip();
+      this.burstSparks(rs.x, rs.y, rs.z, 0xc8a6ff, 22, 12);
+      this.spawnComic(4, rs.x, rs.y, rs.z);
+      hits += 1;
+    }
+    this.showMessage(hits > 0 ? `GRAVITY COLLAPSE! ${hits} RIVAL${hits === 1 ? '' : 'S'} SLAMMED!` : 'GRAVITY COLLAPSE!', 1.8);
+    return true;
+  }
+
+  /** Nearest AI rival within `range` metres (used by champion signatures). */
+  private nearestAiAhead(range: number): string | null {
+    const st = this.physics.state;
+    let best: { id: string; d: number } | null = null;
+    for (const r of this.allAiRacers()) {
+      const rs = r.racer.state;
+      const d = Math.hypot(rs.x - st.x, rs.z - st.z);
+      if (d > range) continue;
+      if (!best || d < best.d) best = { id: r.id, d };
+    }
+    return best?.id ?? null;
+  }
+
+  /**
+   * Boss signature ability. Every world champion repeats its own ability during the boss
+   * race with a fair cooldown and a loud callout, so the fight has a rhythm the player can
+   * read and dodge. The player's own signature stays once-per-race.
+   */
+  private updateBossSignature(dt: number, phase: string): void {
+    if (!this.bossActive || phase !== 'racing' || this.recovering) return;
+    const ability = this.raceDef.boss ? SIGNATURE_OF_STAGE(this.raceDef.stage) : null;
+    if (!ability) return;
+    this.bossAbilityCooldown = Math.max(0, this.bossAbilityCooldown - dt);
+    if (this.bossAbilityCooldown > 0) return;
+    if (this.session.raceTime < 6) return;
+    if (this.rival.isDeployingMine) return;
+    const st = this.physics.state;
+    const rs = this.rival.state;
+    if (Math.hypot(rs.x - st.x, rs.z - st.z) > ability.range * 1.35) return;
+    // Robot Territory keeps its bespoke once-per-race EMP Nova on top of this loop.
+    if (ability.id === 'empNova') return;
+    this.bossAbilityCooldown = ability.bossCooldown;
+    this.applySignatureToPlayer(ability.id, rs);
+    this.showMessage(`${this.bossName()}: ${ability.name.toUpperCase()}!`, 1.6);
+  }
+
+  /** Applies a boss signature to the player. */
+  private applySignatureToPlayer(id: SignatureAbilityId, from: { x: number; y: number; z: number }): void {
+    const st = this.physics.state;
+    this.spawnFlash(from.x, from.y + 0.6, from.z, 0xffffff, 7, 0.3);
+    switch (id) {
+      case 'eggCurse':
+        this.m8ApplyAlienEgg('player');
+        break;
+      case 'eruptionSlam':
+        this.shockwaves.spawn(st.x, rs0(this.groundAt, st.x, st.z) + 0.4, st.z, 0xff7a2e, 20, 0.7);
+        this.physics.applyRocketDisruption(2.4, 0.34, true);
+        this.spawnComic(1, st.x, st.y, st.z);
+        break;
+      case 'cryoFreeze':
+        this.physics.applyBlastDisruption(2.6, 0.5);
+        break;
+      case 'sandBlind':
+        this.physics.applyBlastDisruption(2.2, 0.42);
+        this.physics.applyReversalOnly(1.6);
+        break;
+      case 'tidalPull': {
+        const back = Math.round(20 / this.track.spacing);
+        const target = this.track.points[wrapIndex(this.kartIndex - back, this.track.count)];
+        this.physics.teleportTo(target.x, target.z, st.heading, Math.max(6, st.forwardSpeed * 0.5));
+        this.chase.shake(0.4);
+        break;
+      }
+      case 'gravityCollapse':
+        this.physics.applyGravityFlip();
+        this.spawnComic(4, st.x, st.y, st.z);
+        break;
+      default:
+        break;
+    }
+    this.impactFlashTimer = 0.3;
+    this.triggerHaptic([40, 30, 50]);
+  }
+
+  // ================================================================ ENVIRONMENTAL EVENTS
+
+  /** Advances the world's signature hazard and applies its speed cost fairly. */
+  private updateEnvironmentEvents(dt: number, driving: boolean): void {
+    const st = this.physics.state;
+    const lat = projectToTrack(this.track, st.x, st.z, this.kartIndex).lateral;
+    this.trackEvents.update(dt, {
+      racing: this.session.phase === 'racing',
+      playerSample: this.kartIndex,
+      playerLateral: lat,
+      groundAt: this.groundAt,
+    });
+    const hazardMul = this.trackEvents.speedMultiplierAt(this.kartIndex, lat);
+    if (driving && hazardMul < 1 && this.hazardCooldown <= 0) {
+      this.physics.capSpeed(Math.max(10, st.forwardSpeed * hazardMul));
+      this.chase.shake(0.25);
+      this.impactFlashTimer = 0.25;
+      this.burstSparks(st.x, st.y + 0.5, st.z, this.trackEvents.hudState().color, 12, 8);
+      this.hazardCooldown = 1.2;
+      this.showMessage(`${this.trackEvents.hudState().name.toUpperCase()}!`, 1.2);
+      this.triggerHaptic([25, 20]);
+    }
+    this.hazardCooldown = Math.max(0, this.hazardCooldown - dt);
+  }
+
+  // ================================================================ ELIMINATION RACE
+
+  /** Advances the elimination countdown and knocks out the last-place racer. */
+  private updateElimination(dt: number, driving: boolean): void {
+    if (this.raceDef.kind !== 'elimination') return;
+    const tick = this.elimination.update(dt, this.eliminationEntries(), { racing: driving, raceTime: this.session.raceTime });
+    for (const id of tick.eliminated) this.applyElimination(id);
+    if (tick.skipped === 'tie') {
+      this.eliminationStatusText = 'TOO CLOSE TO CALL — NOBODY OUT';
+      this.eliminationStatusTimer = 2;
+    }
+    if (tick.complete && this.session.phase === 'racing') {
+      const playerOut = this.eliminatedIds.has('player');
+      this.showMessage(playerOut ? 'ELIMINATED — RACE OVER' : 'FINAL THREE — YOU SURVIVED!', 2.5);
+      for (const e of this.session.finish(playerOut ? 'lose' : 'win')) this.handleEvent(e);
+    }
+    if (this.eliminationStatusTimer > 0) {
+      this.eliminationStatusTimer = Math.max(0, this.eliminationStatusTimer - dt);
+      if (this.eliminationStatusTimer === 0) this.eliminationStatusText = null;
+    }
+  }
+
+  /** Live elimination table (player + AI field), progress in centreline samples. */
+  private eliminationEntries(): Array<{ id: string; progress: number; eliminated: boolean; isPlayer: boolean }> {
+    const out: Array<{ id: string; progress: number; eliminated: boolean; isPlayer: boolean }> = [{
+      id: 'player',
+      progress: this.lapTracker?.getProgress() ?? 0,
+      eliminated: this.eliminatedIds.has('player'),
+      isPlayer: true,
+    }];
+    this.opponentField.entries.forEach((e, i) => {
+      out.push({ id: `opp-${i}`, progress: this.opponentField.progressOf(e), eliminated: this.eliminatedIds.has(`opp-${i}`), isPlayer: false });
+    });
+    if (this.bossActive && this.rivalLap) {
+      out.push({ id: 'boss', progress: this.rivalLap.getProgress(), eliminated: this.eliminatedIds.has('boss'), isPlayer: false });
+    }
+    return out;
+  }
+
+  /** Applies one elimination: drama, model parked off the racing line, standings updated. */
+  private applyElimination(id: string): void {
+    if (this.eliminatedIds.has(id)) return;
+    this.eliminatedIds.add(id);
+    if (id === 'player') {
+      this.physics.capSpeed(0);
+      this.showMessage('YOU ARE ELIMINATED!', 3);
+      this.audio.playDefeat();
+      this.triggerHaptic([120, 60, 120]);
+      this.impactFlashTimer = 0.5;
+      return;
+    }
+    let state: { x: number; y: number; z: number } | null = null;
+    if (id === 'boss') {
+      state = this.rival.state;
+      this.rival.setCruiseSpeed(0);
+      this.rivalKart.root.visible = false;
+    } else if (id.startsWith('opp-')) {
+      const idx = Number(id.slice(4));
+      const entry = this.opponentField.entries[idx];
+      if (entry) {
+        state = entry.racer.state;
+        entry.racer.setCruiseSpeed(0);
+        const model = this.opponentModels[idx];
+        if (model) model.root.visible = false;
+      }
+    }
+    if (state) {
+      this.burstSparks(state.x, state.y + 0.6, state.z, 0xff4054, 26, 14);
+      this.spawnFlash(state.x, state.y + 0.5, state.z, 0xff4054, 8, 0.35);
+      this.spawnComic(1, state.x, state.y, state.z);
+    }
+    this.audio.playCollision(14);
+    this.chase.shake(0.3);
+    this.eliminationStatusText = `${this.racerLabel(id)} ELIMINATED!`;
+    this.eliminationStatusTimer = 2.4;
+    this.showMessage(this.eliminationStatusText, 2.2);
+    this.triggerHaptic([40, 30, 60]);
+  }
+
+  /** Display name of a racer id ('player', 'opp-2', 'boss'). */
+  private racerLabel(id: string): string {
+    if (id === 'player') return this.heroName;
+    if (id === 'boss') return this.bossName();
+    if (id.startsWith('opp-')) {
+      const idx = Number(id.slice(4));
+      return this.opponentField.entries[idx]?.spec.name ?? 'RIVAL';
+    }
+    return 'RIVAL';
+  }
+
+  /**
+   * Near-miss rewards: squeezing past a rival at speed without touching charges a little
+   * boost and pops a callout. It rewards brave lines without changing the physics.
+   */
+  private updateNearMisses(dt: number): void {
+    if (this.session.phase !== 'racing') return;
+    const st = this.physics.state;
+    for (const r of this.allAiRacers()) {
+      const cd = this.nearMissCooldowns.get(r.id) ?? 0;
+      if (cd > 0) { this.nearMissCooldowns.set(r.id, cd - dt); continue; }
+      const rs = r.racer.state;
+      const d = Math.hypot(rs.x - st.x, rs.z - st.z);
+      if (d < 2.1 || d > 4.4) continue;
+      if (Math.abs(st.forwardSpeed - rs.forwardSpeed) < 5) continue;
+      this.nearMissCooldowns.set(r.id, 6);
+      this.stats.nearMisses += 1;
+      st.driftCharge = Math.min(1, st.driftCharge + 0.16);
+      this.showMessage('NEAR MISS! +BOOST CHARGE', 1.1);
+      this.burstSparks((st.x + rs.x) / 2, st.y + 0.6, (st.z + rs.z) / 2, 0xb6ff3b, 8, 5);
+    }
+  }
+
+  // ================================================================ PODIUM
+
+  /** Builds the three-position podium with the real finishers and starts the celebration. */
+  private startPodium(): void {
+    if (this.podiumActive) return;
+    const top = this.finalStandings().slice(0, 3);
+    if (!top.length) return;
+    const participants: PodiumParticipant[] = top.map((r, i) => ({
+      position: i + 1,
+      name: r.name,
+      racer: r.racerDef,
+      spec: r.spec,
+      accent: r.accent,
+      isPlayer: r.isPlayer,
+    }));
+    const st = this.physics.state;
+    const centre = new THREE.Vector3(st.x + Math.sin(st.heading) * 9, st.y - V.ride_height, st.z + Math.cos(st.heading) * 9);
+    this.podiumStage = new PodiumStage(this.scene, participants, centre, st.heading + Math.PI);
+    this.podiumActive = true;
+    this.podiumTime = 0;
+    this.podiumNames = top.map((r, i) => ({ position: i + 1, name: r.name, isPlayer: r.isPlayer }));
+    // The race karts step aside for the celebration stage.
+    this.kart.root.visible = false;
+    this.rivalKart.root.visible = false;
+    for (const m of this.opponentModels) m.root.visible = false;
+    this.shadow.visible = false;
+  }
+
+  /** Final classification (real finishers, by track progress). */
+  private finalStandings(): Array<{ id: string; name: string; isPlayer: boolean; racerDef?: RacerDef; spec?: import('./campaign/campaignData').OpponentSpec; accent: number }> {
+    type Row = { id: string; name: string; isPlayer: boolean; progress: number; racerDef?: RacerDef; spec?: import('./campaign/campaignData').OpponentSpec; accent: number };
+    const rows: Row[] = [{
+      id: 'player', name: this.heroName, isPlayer: true, progress: this.lapTracker?.getProgress() ?? 0,
+      racerDef: this.heroRacer, accent: this.heroRacer.palette.glow,
+    }];
+    this.opponentField.entries.forEach((e, i) => rows.push({
+      id: `opp-${i}`, name: e.spec.name, isPlayer: false, progress: this.opponentField.progressOf(e),
+      spec: e.spec, accent: e.spec.palette.glow,
+    }));
+    if (this.bossActive) rows.push({
+      id: 'boss', name: this.bossName(), isPlayer: false,
+      progress: this.rivalFinished ? this.track.count * this.raceDef.laps + 10 : this.rivalLap?.getProgress() ?? 0,
+      spec: this.raceDef.boss, accent: this.raceDef.boss?.palette.glow ?? 0xff4058,
+    });
+    rows.sort((a, b) => b.progress - a.progress);
+    return rows.map(({ id, name, isPlayer, racerDef, spec, accent }) => ({ id, name, isPlayer, racerDef, spec, accent }));
+  }
+
+  /** Advances the podium dance and drives its camera. */
+  private updatePodium(dt: number): void {
+    if (!this.podiumStage) return;
+    this.podiumTime += dt;
+    this.podiumStage.update(dt);
+    const pose = this.podiumStage.cameraPose(this.podiumTime);
+    const cam = this.chase.camera;
+    const k = 1 - Math.exp(-3.2 * dt);
+    cam.position.lerp(pose.position, k);
+    this.finishLook.lerp(pose.look, k);
+    cam.lookAt(this.finishLook);
+    cam.fov += (52 - cam.fov) * k;
+    cam.updateProjectionMatrix();
+  }
+
+  /** Removes the podium stage (restart / dispose). */
+  private disposePodium(): void {
+    this.podiumStage?.dispose();
+    this.podiumStage = null;
+    this.podiumActive = false;
+    this.podiumNames = [];
+    this.kart.root.visible = true;
+    this.rivalKart.root.visible = this.bossActive;
+    for (const m of this.opponentModels) m.root.visible = true;
+    this.shadow.visible = true;
+  }
+
+  // ================================================================ ATTRACT / SHOWCASE MODE
+
+  /** Landing-page showcase: the world races itself and fires every power in a loop. */
+  setAttractMode(enabled: boolean): void {
+    this.attractMode = enabled;
+    if (!enabled) return;
+    this.session.phase = 'racing';
+    this.session.introRemaining = 0;
+    this.session.countdownRemaining = 0;
+    this.attractTimer = 3.2;
+  }
+
+  isAttractMode(): boolean { return this.attractMode; }
+
+  /** The caption currently being showcased ('UNLEASH THE BOOST', ...). */
+  getShowcaseCaption(): string | null { return this.showcaseCaption; }
+
+  private setShowcaseCaption(text: string, seconds = 3.4): void {
+    this.showcaseCaption = text;
+    this.showcaseCaptionTimer = seconds;
+  }
+
+  /** Drives the showcase: autopilot + one scripted power demonstration at a time. */
+  private updateAttract(dt: number): void {
+    if (this.showcaseCaptionTimer > 0) {
+      this.showcaseCaptionTimer -= dt;
+      if (this.showcaseCaptionTimer <= 0) this.showcaseCaption = null;
+    }
+    this.attractTimer -= dt;
+    if (this.attractTimer > 0) return;
+    this.attractTimer = 5.4;
+    const power = this.attractScript[this.attractIndex % this.attractScript.length];
+    this.attractIndex += 1;
+    this.playerPowerUps.held = power;
+    const caption: Record<string, string> = {
+      voltSurge: 'UNLEASH THE BOOST',
+      pulseMine: 'WATCH YOUR BACK',
+      energyBlast: 'TAKE THE SHOT',
+      plasmaShield: 'SHIELD UP',
+      doubleStrike: 'DOUBLE STRIKE',
+      alienEgg: 'TURN THE RACE AROUND',
+      gravityFlip: 'UNLEASH EARTH SHOCKWAVE',
+    };
+    this.setShowcaseCaption(caption[power] ?? 'ALIEN RACING');
+    this.activatePowerUp();
   }
 
   // ---------------------------------------------------------------- recovery
@@ -3008,6 +3660,19 @@ export class GameWorld {
       }
     }
     if (phase === 'racing' || phase === 'countdown') this.updateStandings();
+    // Elimination race: countdown, last-place warnings and knockouts.
+    if (phase === 'racing' || phase === 'countdown') this.updateElimination(dt, phase === 'racing');
+    // Boss signature abilities repeat on a fair cooldown.
+    this.updateBossSignature(dt, phase);
+    // The stage's environmental event telegraphs and fires on its own schedule.
+    this.updateEnvironmentEvents(dt, phase === 'racing' && !this.recovering);
+    // World hazards slow the AI on exactly the same terms as the player (fairness).
+    for (const r of this.allAiRacers()) {
+      const entry = r.id === 'boss' ? null : this.opponentField.entries[Number(r.id.slice(4))];
+      const lateral = entry ? entry.racer.lateral : this.rival.lateral;
+      r.racer.hazardSpeedFactor = this.trackEvents.speedMultiplierAt(r.racer.index, lateral);
+    }
+    this.updateNearMisses(dt);
 
     if (!this.recovering) {
       const raw = this.input.read();
@@ -3032,6 +3697,13 @@ export class GameWorld {
         this.assistedDriftActive = false;
       }
       const input = { steer, autoDrift, brake };
+      // Attract mode: the showcase drives itself and demonstrates the powers.
+      if (this.attractMode) {
+        const auto = this.autoDriveSteer(st, this.kartIndex);
+        input.steer = auto.steer;
+        input.brake = auto.brake;
+        this.updateAttract(dt);
+      }
       this.advancePlayerSequences(dt);
       this.advanceM8Effects(dt);
       if (this.raceDef.kind === 'tutorial' && this.session.phase === 'racing') this.updateTutorial(st, input);
@@ -3522,6 +4194,7 @@ export class GameWorld {
     const speedFactor = Math.min(1, Math.abs(st.forwardSpeed) / V.maximum_speed);
     // The wheels stay on the road; the sprung body does the leaning (see kartModel).
     const lean = st.steer * 0.025 * speedFactor;
+    if (this.podiumActive) return;
     this.kart.root.position.set(st.x, st.y + st.hopOffset + st.launchOffset + st.gravityOffset + this.m8UfoLiftFor('player'), st.z);
     this.kart.root.scale.setScalar(this.m8ShrinkScaleFor(st.shrinkRemaining, st.shrinkDuration));
     this.kart.root.rotation.set(-Math.atan(slope) + st.bodyPitch - st.airPitch, st.heading, lean + st.launchSpin + (st.gravityRemaining > 0 ? Math.sin(st.gravitySpin) * 0.4 : 0), 'YXZ');
@@ -3672,7 +4345,9 @@ export class GameWorld {
       if (this.messageTimer <= 0) this.message = null;
     }
 
-    if (this.session.phase === 'intro') {
+    if (this.podiumActive) {
+      this.updatePodium(dt);
+    } else if (this.session.phase === 'intro') {
       this.updateIntroCamera();
     } else if (this.session.phase === 'finished') {
       this.updateFinishCamera(dt);

@@ -1,80 +1,138 @@
 import { useEffect, useRef, useState } from 'react';
-import { LandingBackdrop } from '../game/landing/landingBackdrop';
-import { PlayerSettings, STEERING_SENSITIVITY_RANGE } from '../game/config/playerSettings';
-import type { CameraMode } from '../game/config/raceSettings';
-import { formatTime } from '../game/racing/formatTime';
-import { isPulseMineUnlocked } from '../game/racing/progression';
+import { GameWorld } from '../game/GameWorld';
+import { RACE_BY_ID, defaultSave } from '../game/campaign/campaign';
+import { loadSettings, type PlayerSettings } from '../game/config/playerSettings';
+import { POWERUP_NAMES, type PlayerPowerUp } from '../game/powerups/powerupTypes';
 
-interface LandingPageProps {
-  settings: PlayerSettings;
-  bestLapMs: number | null;
-  onPlay: () => void;
-  onSettingsChange: (next: PlayerSettings) => void;
-}
+/**
+ * Live gameplay showcase for the landing page.
+ *
+ * This is NOT a video or a pre-rendered loop: it mounts the real GameWorld in attract
+ * mode on a real circuit, with real racers driving it, and fires the real power-up
+ * effects on a scripted cycle. Whenever a power goes off the caption strip changes, so a
+ * visitor sees the actual booster, Pulse Mine launch, Energy Blast missile, Plasma Shield,
+ * Volt Surge, Double Strike rockets, Earth Shockwave and the Alien Egg steering reversal
+ * exactly as they are in the game.
+ */
+const CAPTIONS: Array<{ power: PlayerPowerUp | null; text: string; sub: string }> = [
+  { power: 'voltSurge', text: 'UNLEASH THE BOOST', sub: 'Volt Surge — out-drag anyone on the straight' },
+  { power: 'pulseMine', text: 'DEPLOY THE MINE', sub: 'Pulse Mine — plant it, watch them fly' },
+  { power: 'pulseMine', text: 'WATCH YOUR BACK', sub: 'One mine is all it takes' },
+  { power: 'energyBlast', text: 'TAKE THE SHOT', sub: 'Energy Blast — a homing missile at the leader' },
+  { power: 'plasmaShield', text: 'SHIELD UP', sub: 'Plasma Shield — absorb the next hit' },
+  { power: 'doubleStrike', text: 'DOUBLE STRIKE', sub: 'Two rockets, one locked target' },
+  { power: 'alienEgg', text: 'TURN THE RACE AROUND', sub: 'Alien Egg — it reverses their steering' },
+  { power: 'gravityFlip', text: 'UNLEASH EARTH SHOCKWAVE', sub: 'The hero’s once-per-race signature slam' },
+];
 
-type Panel = 'none' | 'character' | 'settings';
-
-/** The first screen after the opening cinematic: animated 3D backdrop, logo and menu. */
-export function LandingPage({ settings, bestLapMs, onPlay, onSettingsChange }: LandingPageProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [panel, setPanel] = useState<Panel>('none');
+export function ShowcaseStage({ onReady }: { onReady?: () => void }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<GameWorld | null>(null);
+  const [caption, setCaption] = useState(0);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!canvasRef.current) return;
-    const backdrop = new LandingBackdrop(canvasRef.current);
-    return () => backdrop.dispose();
+    const host = hostRef.current;
+    if (!host) return;
+    let world: GameWorld | null = null;
+    try {
+      const settings: PlayerSettings = loadSettings();
+      // Race 2 of Robot Territory: a real qualifying field, so attacks have real targets.
+      const race = RACE_BY_ID.race2;
+      world = new GameWorld(host, settings, race, defaultSave());
+      world.setMuted(true);
+      world.setMusicMuted(true);
+      world.setAttractMode(true);
+      world.start();
+      worldRef.current = world;
+      onReady?.();
+    } catch {
+      setFailed(true);
+      return;
+    }
+    // Captions follow the showcase's own power cycle (one beat every ~5.4 s).
+    const cycle = window.setInterval(() => setCaption((c) => (c + 1) % CAPTIONS.length), 5400);
+    return () => {
+      window.clearInterval(cycle);
+      worldRef.current = null;
+      world?.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const current = CAPTIONS[caption];
+
   return (
-    <div className="fixed inset-0 select-none overflow-hidden bg-[#2a0f5c]">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
-      <div className="landing">
-        {panel === 'none' && <h1 className="logo">Alien<br /><span>Racing</span></h1>}
-        {panel === 'none' && (
-          <nav className="landing-menu">
-            <button type="button" className="btn-main play" onClick={onPlay}>Play</button>
-            <button type="button" className="btn-side" onClick={() => setPanel('character')}>Character</button>
-            <button type="button" className="btn-side" onClick={() => setPanel('settings')}>Settings</button>
-            <p>Best lap <b>{formatTime(bestLapMs)}</b></p>
-          </nav>
-        )}
-        {panel === 'character' && (
-          <div className="sheet landing-sheet">
-            <h2>Marcus Vale</h2>
-            <p>A street racer from Earth. When Zarnok's fleet arrived, he was the only one who said yes to the race.</p>
-            <p>He drives Vanguard-1, a kart he built in his own workshop.</p>
-            <p style={{ color: isPulseMineUnlocked() ? '#ff8a9a' : undefined }}>Pulse Mine: {isPulseMineUnlocked() ? 'UNLOCKED' : 'Defeat Zarnok to unlock'}</p>
-            <button type="button" className="btn-main" onClick={() => setPanel('none')}>Back</button>
-          </div>
-        )}
-        {panel === 'settings' && <SettingsPanel settings={settings} onChange={onSettingsChange} onBack={() => setPanel('none')} />}
+    <>
+      <div ref={hostRef} className="showcase-canvas absolute inset-0" aria-hidden="true" />
+      {failed && (
+        <div className="absolute inset-0 grid place-items-center bg-[#160633] text-center text-white/80">
+          <p className="max-w-sm px-6 text-sm">Live gameplay preview could not start on this device (WebGL unavailable). The game itself still runs in the same engine — press PLAY NOW.</p>
+        </div>
+      )}
+      <div className="showcase-caption" key={current.text} aria-hidden="true">
+        <div className="showcase-caption-inner">
+          <b>{current.text}</b>
+          <span>{current.sub}</span>
+        </div>
       </div>
-    </div>
+    </>
   );
 }
 
-/** Settings: steering sensitivity, sound toggles and default camera. Saved on the device. */
-function SettingsPanel({ settings, onChange, onBack }: { settings: PlayerSettings; onChange: (next: PlayerSettings) => void; onBack: () => void }) {
-  const cameras: CameraMode[] = ['close', 'normal', 'far'];
-  const { min, max, step } = STEERING_SENSITIVITY_RANGE;
+/** The landing page: real gameplay behind the logo, power-up captions and PLAY NOW. */
+export function LandingPage({
+  onPlay,
+  onIntro,
+  onSettings,
+  save,
+}: {
+  onPlay: () => void;
+  onIntro: () => void;
+  onSettings: () => void;
+  save: { characters: string[]; techParts: number; styleTokens: number };
+}) {
+  const [showcase, setShowcase] = useState(true);
+  const champions = save.characters.filter((c) => c !== 'hero').length;
+  const powers = Array.from(new Set(CAPTIONS.map((c) => c.power).filter(Boolean))) as PlayerPowerUp[];
+
   return (
-    <div className="sheet landing-sheet">
-      <h2>Settings</h2>
-      <label className="field">
-        <span>Steering sensitivity <b>{settings.steeringSensitivity.toFixed(2)}</b></span>
-        <input type="range" min={min} max={max} step={step} value={settings.steeringSensitivity} aria-label="Steering sensitivity" onChange={(e) => onChange({ ...settings, steeringSensitivity: Number(e.target.value) })} />
-      </label>
-      <div className="row">
-        <button type="button" className="btn-side" aria-pressed={!settings.sfxMuted} onClick={() => onChange({ ...settings, sfxMuted: !settings.sfxMuted })}>Sound {settings.sfxMuted ? 'off' : 'on'}</button>
-        <button type="button" className="btn-side" aria-pressed={!settings.musicMuted} onClick={() => onChange({ ...settings, musicMuted: !settings.musicMuted })}>Music {settings.musicMuted ? 'off' : 'on'}</button>
-      </div>
-      <div className="field">
-        <span>Camera</span>
-        <div className="row">
-          {cameras.map((m) => <button key={m} type="button" className="btn-side" aria-pressed={settings.cameraMode === m} onClick={() => onChange({ ...settings, cameraMode: m })}>{m[0].toUpperCase() + m.slice(1)}</button>)}
+    <div className="fixed inset-0 select-none overflow-hidden bg-[#160633]">
+      {showcase && <ShowcaseStage />}
+      <div className="landing-shade pointer-events-none absolute inset-0" />
+
+      <div className="landing-hero">
+        <header className="landing-top">
+          <b>ALIEN RACING</b>
+          <span>7 worlds · 7 champions · 36 races</span>
+        </header>
+
+        <div className="landing-copy">
+          <h1 className="logo">Alien<br /><span>Racing</span></h1>
+          <p className="landing-tag">Seven worlds. Seven champions. Every power-up named on this page is a real move you can pull off in the race playing behind it.</p>
+          <button type="button" className="btn-main play-now" onClick={onPlay}>PLAY NOW</button>
+          <div className="landing-secondary">
+            <button type="button" className="btn-side" onClick={onIntro}>Watch the opening</button>
+            <button type="button" className="btn-side" onClick={onSettings}>Campaign &amp; settings</button>
+            <button type="button" className="btn-side" aria-pressed={showcase} onClick={() => setShowcase((s) => !s)}>
+              {showcase ? 'Pause preview' : 'Live preview'}
+            </button>
+          </div>
+          <p className="landing-progress">
+            {champions > 0 ? `${champions} champion${champions === 1 ? '' : 's'} unlocked` : 'Start with Marcus Vale and Vanguard-1'}
+            {' · '}⚙ {save.techParts} · ◆ {save.styleTokens}
+          </p>
         </div>
+
+        <ul className="landing-powers" aria-label="Power-ups in the game">
+          {powers.map((p) => (
+            <li key={p}>
+              <i />
+              <b>{POWERUP_NAMES[p]}</b>
+            </li>
+          ))}
+        </ul>
       </div>
-      <button type="button" className="btn-main" onClick={onBack}>Done</button>
     </div>
   );
 }

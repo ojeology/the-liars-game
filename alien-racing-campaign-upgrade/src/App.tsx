@@ -1,20 +1,22 @@
 import { useCallback, useState } from 'react';
 import { CinematicView } from './components/CinematicView';
+import { LandingPage } from './components/LandingPage';
 import { CampaignHub } from './components/CampaignHub';
 import { RaceView } from './components/RaceView';
 import { loadSettings, PlayerSettings, saveSettings } from './game/config/playerSettings';
 import { loadCampaign, RACE_BY_ID, saveCampaign, type CampaignSave, type RaceId } from './game/campaign/campaign';
 import { TRAINING_RACE_DEF } from './game/campaign/campaignData';
 
-type Screen = 'cinematic' | 'hub' | 'race';
+type Screen = 'landing' | 'cinematic' | 'hub' | 'race';
 
 /**
  * ALIEN RACING - application shell.
- * Flow: opening cinematic -> Robot Territory campaign hub -> race -> results -> hub.
+ * Flow: landing page (live gameplay showcase + PLAY NOW) -> [opening cinematic] ->
+ * campaign hub (7 worlds, garage, pilots) -> race -> results -> hub.
  * Campaign progress is stored in localStorage and survives restarts.
  */
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('cinematic');
+  const [screen, setScreen] = useState<Screen>('landing');
   const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings());
   const [save, setSave] = useState<CampaignSave>(() => loadCampaign());
   const [raceId, setRaceId] = useState<RaceId | 'training' | null>(null);
@@ -23,6 +25,8 @@ export default function App() {
     setSettings(next);
     saveSettings(next);
   }, []);
+
+  const startCinematic = useCallback(() => setScreen('cinematic'), []);
 
   const onCinematicEnd = useCallback(() => {
     setSave(loadCampaign());
@@ -52,6 +56,15 @@ export default function App() {
 
   return (
     <>
+      {screen === 'landing' && (
+        <LandingPage
+          save={save}
+          onPlay={() => { setSave(loadCampaign()); setScreen('hub'); }}
+          onIntro={startCinematic}
+          onSettings={() => { setSave(loadCampaign()); setScreen('hub'); }}
+        />
+      )}
+
       {screen === 'cinematic' && <CinematicView onFinished={onCinematicEnd} />}
 
       {screen === 'hub' && (

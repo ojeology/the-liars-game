@@ -1,7 +1,7 @@
 import type { HudSnapshot } from '../game/GameWorld';
 import { ordinal } from '../game/GameWorld';
 import type { CampaignSave, RaceDef, RacePerformance, RewardGrant } from '../game/campaign/campaign';
-import { CHARACTER_DEFS, NEXT_TERRITORY_PREVIEW, starsFor } from '../game/campaign/campaign';
+import { CHARACTER_DEFS, RACER_BY_ID, stageProgress, starsFor, totalStars } from '../game/campaign/campaign';
 import { formatTime } from '../game/racing/formatTime';
 
 export interface RaceOutcome {
@@ -34,7 +34,8 @@ function Stars({ total, earned }: { total: number; earned: number }) {
 
 /**
  * Campaign race result: position, stars earned with their conditions, the exact reward grant
- * (first-time / improvement only) and the next step. Winning the boss unlocks R0-Z1K here.
+ * (first-time / improvement only) and the next step. Winning a boss race unlocks that world's
+ * champion AND their vehicle here — the same grant that puts them in the garage.
  */
 export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) {
   const { perf, grant, save } = outcome;
@@ -46,13 +47,22 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
   const bossLost = isBoss && !won;
   const totalTime = hud.finishTotalMs ?? hud.totalMs;
   const fastest = hud.lapTimes.length ? Math.min(...hud.lapTimes) : null;
+  const unlockedRacers = (grant.unlockedRacers ?? []).filter((id) => CHARACTER_DEFS[id]);
+  const stages = stageProgress(save);
+  const stageDone = stages.find((s) => s.stage.id === race.stage);
+  const nextStage = stageDone ? stages.find((s) => s.stage.order === stageDone.stage.order + 1) : undefined;
+  const stars = totalStars(save);
 
   let kicker = race.subtitle;
   let title = '';
+  const championName = race.boss?.name ?? 'the champion';
   if (isTutorial) { kicker = 'Tutorial complete'; title = 'First Contact cleared'; }
-  else if (bossWon) { kicker = 'Robot Champion defeated'; title = 'Territory conquered!'; }
-  else if (bossLost) { kicker = 'Robot Showdown'; title = `${race.boss?.name ?? 'R0-Z1K'} wins this one`; }
-  else { kicker = `Qualifier complete · ${race.name}`; title = won ? 'Winner!' : `Finished ${ordinal(perf.position)}`; }
+  else if (bossWon) { kicker = `${championName} defeated`; title = 'Territory conquered!'; }
+  else if (bossLost) { kicker = 'Champion showdown'; title = `${championName} wins this one`; }
+  else if (race.kind === 'elimination') {
+    kicker = 'Elimination race';
+    title = perf.position === 1 ? 'Last one standing!' : `Survived to ${ordinal(perf.position)}`;
+  } else { kicker = `${race.subtitle} · ${race.name}`; title = won ? 'Winner!' : `Finished ${ordinal(perf.position)}`; }
 
   return (
     <div className="result race-result" data-won={won} role="dialog" aria-label="Race results">
@@ -63,14 +73,14 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
         {!isTutorial && (
           <p className="lead">
             {bossLost
-              ? 'You must finish ahead of the Robot Champion. Nothing was lost — everything you earned before is safe.'
+              ? `You must finish ahead of ${championName}. Nothing was lost — everything you earned before is safe.`
               : won
                 ? `${hud.totalRacers} racers started. You beat every one of them to the line.`
                 : `${hud.totalRacers} racers started. You finished ${ordinal(perf.position)}${perf.position <= 3 ? ' — on the podium!' : '. A top-three finish earns the second star.'}`}
           </p>
         )}
 
-        {!isBoss && (
+        {!isBoss && !isTutorial && (
           <div className="result-stars-row">
             <Stars total={isTutorial ? 1 : 3} earned={starRes.total} />
             <div className="star-conditions">
@@ -93,22 +103,33 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
           </div>
         )}
 
-        {bossWon && grant.unlockedCharacter === 'robot' && (
-          <div className="unlock-card robot-unlock">
-            <div className="robot-badge" aria-hidden="true">R0</div>
-            <div>
-              <div className="uk">NEW RACER UNLOCKED</div>
-              <h3>{CHARACTER_DEFS.robot.name} · {CHARACTER_DEFS.robot.title}</h3>
-              <p>{CHARACTER_DEFS.robot.abilityName}: {CHARACTER_DEFS.robot.abilityDescription}</p>
+        {unlockedRacers.map((id) => {
+          const racer = RACER_BY_ID[id];
+          if (!racer) return null;
+          const def = CHARACTER_DEFS[id];
+          return (
+            <div key={id} className="unlock-card robot-unlock">
+              <div className="robot-badge" aria-hidden="true" style={{ background: `linear-gradient(160deg, #${racer.palette.body.toString(16).padStart(6, '0')}, #${racer.palette.glow.toString(16).padStart(6, '0')})` }}>
+                {racer.name.split(/[\s-]+/).slice(0, 1).map((w) => w[0]).join('')}
+              </div>
+              <div>
+                <div className="uk">NEW RACER + VEHICLE UNLOCKED</div>
+                <h3>{def?.name ?? racer.name}</h3>
+                <p>{racer.vehicleLabel} is now in your garage — select {def?.name ?? racer.name} to race it. {def?.abilityName ?? racer.ability.name}: {def?.abilityDescription ?? racer.ability.description}</p>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })}
 
-        {bossWon && grant.stageCompleted && (
+        {grant.completedStage && (
           <div className="stage-preview">
-            <div className="uk">CURRENTLY COMPLETE</div>
-            <b>Stage 1 · Robot Territory</b>
-            <span>{NEXT_TERRITORY_PREVIEW.tagline}: {NEXT_TERRITORY_PREVIEW.name} — {NEXT_TERRITORY_PREVIEW.description}</span>
+            <div className="uk">TERRITORY COMPLETE</div>
+            <b>Stage {stageDone?.stage.order ?? hud.stageOrder} · {hud.stageName || stageDone?.stage.name}</b>
+            <span>
+              {nextStage
+                ? `Next: ${nextStage.stage.name} — needs ${nextStage.requirement}★ total, you have ${stars}★.`
+                : 'Every territory conquered. The Cosmic Frontier champion is beaten — you are the champion of the galaxy.'}
+            </span>
           </div>
         )}
 
@@ -119,12 +140,13 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
             <div className="reward-totals">
               <b>Tech Parts {save.techParts}</b>
               <b>Style Tokens {save.styleTokens}</b>
+              <b>★ {totalStars(save)} total</b>
             </div>
           </div>
         )}
         {grant.lines.length === 0 && !bossLost && (
           <div className="reward-box quiet">
-            <span>{isBoss ? 'The Robot Champion is already defeated — no duplicate reward.' : 'No new rewards this time. Improve your stars or position to earn more.'}</span>
+            <span>{isBoss ? `${championName} is already defeated — no duplicate reward, and no second unlock.` : 'No new rewards this time. Improve your stars or position to earn more.'}</span>
           </div>
         )}
 

@@ -76,6 +76,67 @@ function SpeedNitro({ hud }: { hud: HudSnapshot }) {
   );
 }
 
+/** Elimination race: how many racers are left, when the next cut happens and who is doomed. */
+function EliminationBanner({ hud }: { hud: HudSnapshot }) {
+  if (!hud.eliminationActive || hud.phase === 'intro') return null;
+  return (
+    <div className="elim-banner" role="status" aria-live="polite">
+      <div className="elim-top">
+        <b>ELIMINATION</b>
+        <span>{hud.eliminationRacersLeft} left · finale {hud.eliminationFinalists}</span>
+      </div>
+      {hud.eliminationComplete
+        ? <div className="elim-count">FINALE</div>
+        : <div className="elim-count">{Math.round(hud.eliminationCountdown)}<small>s</small></div>}
+      <div className="elim-last">
+        {hud.eliminationLastPlace ? <>LAST: <b>{hud.eliminationLastPlace}</b></> : 'CLEAR OF THE CUT'}
+      </div>
+      {hud.eliminationStatus && <div className="elim-flash">{hud.eliminationStatus}</div>}
+    </div>
+  );
+}
+
+/** Alien Egg parasite: unmistakable warning that steering is reversed right now. */
+function ReversedWarning({ hud }: { hud: HudSnapshot }) {
+  if (!hud.controlsReversed) return null;
+  return (
+    <div className="reversed-warning" role="alert">
+      <b>CONTROLS REVERSED</b>
+      <span>Alien Egg parasite · {hud.controlsReversedRemaining.toFixed(1)}s · steer the opposite way</span>
+    </div>
+  );
+}
+
+/** World event: telegraphed warning, then the hazard's active state. */
+function EventBanner({ hud }: { hud: HudSnapshot }) {
+  if (hud.phase === 'intro' || !hud.eventName) return null;
+  if (hud.eventWarnIn === null && !hud.eventInHazard) return null;
+  return (
+    <div className={`event-banner ${hud.eventInHazard ? 'is-active' : 'is-warning'}`} role="status" aria-live="polite">
+      <b>{hud.eventName}</b>
+      <span>{hud.eventInHazard ? 'HAZARD ACTIVE' : hud.eventWarnIn !== null ? `IN ${Math.ceil(hud.eventWarnIn)}s` : ''}</span>
+    </div>
+  );
+}
+
+/** The selected racer's once-per-race signature ability (button + state). */
+function SignatureButton({ hud, world }: { hud: HudSnapshot; world: GameWorld }) {
+  if (hud.phase !== 'racing' || hud.paused) return null;
+  return (
+    <button
+      type="button"
+      className="signature-btn"
+      data-used={hud.signatureUsed}
+      disabled={hud.signatureUsed}
+      aria-label={`${hud.signatureName} — ${hud.signatureUsed ? 'already used this race' : 'ready, once per race'}`}
+      onClick={() => { world.playUiClick(); world.activateSignature(); }}
+    >
+      <b>{hud.signatureName}</b>
+      <small>{hud.signatureUsed ? 'USED' : 'READY · R'}</small>
+    </button>
+  );
+}
+
 /** Grid introduction: which race this is and who is on the grid. */
 function IntroCard({ hud }: { hud: HudSnapshot }) {
   return (
@@ -86,12 +147,16 @@ function IntroCard({ hud }: { hud: HudSnapshot }) {
           <strong className="rival boss">{hud.rivalName}</strong>
           <em>vs</em>
           <strong>{hud.heroName}</strong>
-          <p>{hud.raceTitle} · {hud.raceLaps} laps · beat the Robot Champion</p>
+          <p>{hud.raceTitle} · {hud.raceLaps} laps · beat the {(hud.stageName || 'world').toLowerCase()} champion</p>
         </>
       ) : (
         <>
           <strong>{hud.raceTitle}</strong>
-          <p>{hud.totalRacers === 1 ? `Solo run · ${hud.raceLaps} laps · learn the controls` : `${hud.totalRacers} racers · ${hud.raceLaps} laps · you start at the back`}</p>
+          <p>
+            {hud.totalRacers === 1 ? `Solo run · ${hud.raceLaps} laps · learn the controls`
+              : hud.raceKind === 'elimination' ? `${hud.totalRacers} racers · last place is out at every checkpoint · survive to ${hud.eliminationFinalists}`
+                : `${hud.totalRacers} racers · ${hud.raceLaps} laps · ${hud.stageName} · you start at the back`}
+          </p>
         </>
       )}
     </div>
@@ -184,7 +249,7 @@ function TrainingPicker({ hud, world }: { hud: HudSnapshot; world: GameWorld }) 
           <button
             type="button"
             style={btn}
-            title={hud.empNovaAvailable ? 'Re-arm EMP Nova' : 'Re-arm Earth Shockwave'}
+            title="Re-arm signature ability"
             aria-label="Re-arm once-per-race special"
             onClick={() => { world.playUiClick(); world.resetTrainingSpecial(); setOpen(false); }}
           >
@@ -211,18 +276,24 @@ export function RaceHud(props: RaceHudProps) {
             <RaceMap world={world} hud={hud} />
           </div>
           <div className="hud-bottom"><SpeedNitro hud={hud} /></div>
-          <div className="hud-powerup"><PowerUpSlot hud={hud} world={world} /></div>
+          <div className="hud-powerup">
+            <PowerUpSlot hud={hud} world={world} />
+            <SignatureButton hud={hud} world={world} />
+          </div>
           {hud.training && <TrainingPicker hud={hud} world={world} />}
           <div className="speed-lines" aria-hidden="true" style={{ opacity: hud.nitroState === 'active' ? 0.55 : hud.speedKph >= 135 ? 0.28 : 0, boxShadow: hud.nitroState === 'active' ? 'inset 0 0 150px rgba(255,190,60,0.35)' : undefined }} />
         </>
       )}
       {intro && <IntroCard hud={hud} />}
+      <EliminationBanner hud={hud} />
+      <EventBanner hud={hud} />
+      <ReversedWarning hud={hud} />
       <TutorialCue hud={hud} />
       {hud.message && <div className="toast" key={hud.message} role="status">{hud.message}</div>}
       {hud.phase === 'countdown' && (
         <div className="count" key={hud.countdown}>
           {hud.countdown > 0 ? hud.countdown : 'GO!'}
-          {hud.bossActive && hud.countdown === 2 && <span className="cheat-flash">CHEAT!</span>}
+          {hud.bossActive && hud.countdown === 2 && <span className="cheat-flash">CHAMPION!</span>}
         </div>
       )}
       {hud.paused && <PauseMenu {...props} />}
