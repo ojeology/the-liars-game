@@ -70,6 +70,16 @@ with sync_playwright() as p:
     check("garage lists all eight racers", cards.count() == 8, str(cards.count()))
     check("locked champions show unlock instructions", pg.locator(".racer-card[data-locked='true'] .pilot-lock").count() >= 6)
     check("unlocked racer can be selected", pg.locator("[data-testid='racer-hero']").inner_text().lower().find("selected") >= 0)
+    # The full garage: a real 3D turntable plus specs for every machine, locked or not.
+    check("garage renders the real machine on a 3D turntable", pg.locator(".garage-stage canvas").count() == 1)
+    check("garage shows machine specs", pg.locator(".spec-row").count() >= 4, str(pg.locator(".spec-row").count()))
+    check("garage shows specs on locked machines too", pg.locator(".racer-card[data-locked='true'] .mini-specs").count() >= 6, str(pg.locator(".racer-card[data-locked='true'] .mini-specs").count()))
+    pg.locator("[data-testid='racer-cosmic']").click()
+    time.sleep(1.2)
+    profile = pg.locator(".garage-hero-info").inner_text().upper()
+    check("clicking a locked champion previews its real machine", "ASTRA VORN" in profile and "LOCKED" in profile, profile[:120])
+    check("the locked preview shows the real car name", "SOVEREIGN STAR-FRAME" in profile, profile[:160])
+    check("the locked preview explains how to unlock", "HOW TO UNLOCK" in pg.locator(".garage-unlock").inner_text().upper())
     shot(pg, "seven_03_garage.jpg")
 
     # ---------------- start the first race

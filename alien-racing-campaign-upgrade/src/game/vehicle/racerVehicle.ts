@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { createKartModel, type RaceResult } from './kartModel';
 import { createAlienVehicle } from './alienVehicles';
-import type { OpponentSpec, RacerDef } from '../campaign/worldData';
+import { specsForRacer, type OpponentSpec, type RacerDef } from '../campaign/worldData';
 import type { KartState } from './kartPhysics';
 import type { DeployFrame, DriverRig, WeaponFrame } from '../characters/driverRig';
 
@@ -39,7 +39,15 @@ export function championSpecFor(racer: RacerDef): OpponentSpec {
     weakness: '',
     palette: racer.palette,
     driverPalette: racer.driverPalette,
-    stats: { topSpeed: 46, cornerGrip: 52, awareness: 0.95, maxClean: 15 },
+    // Display specs are 0-100; the AI/handling range is ~44-48 m/s and ~48-56 grip.
+    // Mapping keeps every champion inside the existing difficulty band while making the
+    // machine the garage advertises the machine you actually drive.
+    stats: {
+      topSpeed: 40 + specsForRacer(racer.id).speed * 0.08,
+      cornerGrip: 30 + specsForRacer(racer.id).grip * 0.3,
+      awareness: 0.95,
+      maxClean: 15,
+    },
     scale: racer.scale,
     crest: racer.crest,
     build: racer.build,

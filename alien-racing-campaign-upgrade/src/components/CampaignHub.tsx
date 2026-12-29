@@ -10,6 +10,9 @@ import {
   type CampaignSave, type CosmeticSlot, type RaceId, type StageId,
 } from '../game/campaign/campaign';
 import { COSMETIC_SLOT_LABEL } from '../game/campaign/campaignData';
+import { SPEC_LABELS, specsForRacer, type RacerSpecs } from '../game/campaign/worldData';
+import { GaragePreview } from './GaragePreview';
+import { VEHICLE_CLASS } from '../game/vehicle/vehicleClass';
 import { formatTime } from '../game/racing/formatTime';
 
 interface CampaignHubProps {
@@ -51,6 +54,7 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
   });
   const [sel, setSel] = useState<RaceId>(() => nextOpenRace(save) ?? 'race1');
   const [garageTab, setGarageTab] = useState<GarageTab>('racers');
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const [shopSlot, setShopSlot] = useState<CosmeticSlot>('paint');
   const [note, setNote] = useState<string | null>(null);
   const [unlockedBurst, setUnlockedBurst] = useState<string | null>(null);
@@ -65,6 +69,16 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
   const selectedState = progress.find((p) => p.race.id === sel) ?? stage.races[0];
   const eff = upgradeEffects(save);
   const roster = useMemo(() => garageRoster(save), [save]);
+  // The garage turntable always has a machine on it: the one you are pointing at, or the
+  // one you are racing.
+  const preview = useMemo(() => {
+    const entry = roster.find((r) => r.racer.id === (previewId ?? save.selectedCharacter)) ?? roster[0];
+    const specs: RacerSpecs = specsForRacer(entry.racer.id);
+    const specRows = (Object.keys(SPEC_LABELS) as Array<keyof RacerSpecs>).map((key) => ({
+      key, label: SPEC_LABELS[key], value: specs[key],
+    }));
+    return { ...entry, specs, specRows };
+  }, [roster, previewId, save.selectedCharacter]);
   const stageChampion = CHARACTER_DEFS[stage.stage.rewardRacerId];
 
   const apply = (next: CampaignSave, message?: string) => {
@@ -305,42 +319,100 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
 
             {garageTab === 'racers' && (
               <>
-                <div className="racer-grid">
-                  {roster.map(({ racer, unlocked, isNew, selected: selectedNow, unlockHint, vehicles }) => (
-                    <div key={racer.id} className="racer-card" data-locked={!unlocked} data-selected={selectedNow} data-new={isNew} data-testid={`racer-${racer.id}`}>
-                      <div className="racer-swatch" style={{ background: `linear-gradient(150deg, ${hex(racer.palette.body)}, ${hex(racer.palette.glow)})` }}>
-                        <span>{initials(racer.name)}</span>
-                      </div>
-                      <div className="racer-info">
-                        <span className="kicker">{unlocked ? racer.species : 'Locked champion'}</span>
-                        <h3>{racer.name}</h3>
-                        <small><b>{racer.ability.name}</b> · {racer.vehicleLabel}</small>
-                        <em>{unlocked ? vehicles.map((v) => v.label).join(' · ') : unlockHint}</em>
-                      </div>
-                      {unlocked ? (
+                <div className="garage-full">
+                  <div className="garage-hero">
+                    <GaragePreview
+                      racer={preview.racer}
+                      locked={!preview.unlocked}
+                      save={save}
+                      label={`${preview.racer.name} and the ${preview.racer.vehicleLabel}`}
+                    />
+                    <div className="garage-hero-info">
+                      <span className="kicker">{preview.unlocked ? preview.racer.species : 'Locked champion'}</span>
+                      <h3>{preview.racer.name}</h3>
+                      <p className="garage-title">{preview.racer.title}</p>
+                      <p className="garage-desc">{preview.racer.description}</p>
+                      <dl className="garage-facts">
+                        <div><dt>Machine</dt><dd>{preview.racer.vehicleLabel}</dd></div>
+                        <div><dt>Class</dt><dd>{VEHICLE_CLASS[preview.racer.vehicle] ?? preview.racer.vehicle}</dd></div>
+                        <div><dt>Signature</dt><dd>{preview.racer.ability.name}</dd></div>
+                        <div><dt>Status</dt><dd>{preview.unlocked ? (preview.selected ? 'In your garage · racing now' : 'In your garage') : 'Locked'}</dd></div>
+                      </dl>
+                      <p className="garage-tagline">{preview.racer.vehicleTagline}</p>
+                      {preview.unlocked ? (
                         <button
                           type="button"
-                          className={selectedNow ? 'btn-side btn-small' : 'btn-main btn-small'}
-                          disabled={selectedNow}
+                          className={preview.selected ? 'btn-side' : 'btn-main'}
+                          disabled={preview.selected}
                           onClick={() => {
-                            const r = selectCharacter(save, racer.id);
+                            const r = selectCharacter(save, preview.racer.id);
                             if (r.ok) {
-                              setUnlockedBurst(racer.id);
-                              apply(markRacerSeen(r.save, racer.id), `${racer.name} selected — the ${racer.vehicleLabel} is in your next race`);
+                              setUnlockedBurst(preview.racer.id);
+                              apply(markRacerSeen(r.save, preview.racer.id), `${preview.racer.name} selected — the ${preview.racer.vehicleLabel} is in your next race`);
                             }
                           }}
                         >
-                          {selectedNow ? 'Selected' : 'Select'}
+                          {preview.selected ? 'Racing this machine' : `Race the ${preview.racer.vehicleLabel}`}
                         </button>
                       ) : (
-                        <span className="pilot-lock">LOCKED · {unlockHint}</span>
+                        <p className="garage-unlock"><b>How to unlock</b> {preview.unlockHint}</p>
                       )}
                     </div>
-                  ))}
+                  </div>
+
+                  <div className="garage-specs">
+                    <h4>Machine spec</h4>
+                    <p className="garage-specs-sub">Every machine in the game, unlocked or not. Numbers are the ones the race uses.</p>
+                    {preview.specRows.map((row) => (
+                      <div className="spec-row" key={row.key}>
+                        <span>{row.label}</span>
+                        <div className="spec-bar" aria-hidden="true"><i style={{ width: `${row.value}%` }} /></div>
+                        <b>{row.value}</b>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="racer-grid garage-roster">
+                  {roster.map(({ racer, unlocked, isNew, selected: selectedNow, unlockHint }) => {
+                    const specs = specsForRacer(racer.id);
+                    return (
+                      <button
+                        key={racer.id}
+                        type="button"
+                        className="racer-card"
+                        data-locked={!unlocked}
+                        data-selected={selectedNow}
+                        data-preview={preview.racer.id === racer.id}
+                        data-new={isNew}
+                        data-testid={`racer-${racer.id}`}
+                        onClick={() => setPreviewId(racer.id)}
+                      >
+                        <div className="racer-swatch" style={{ background: `linear-gradient(150deg, ${hex(racer.palette.body)}, ${hex(racer.palette.glow)})` }}>
+                          <span>{initials(racer.name)}</span>
+                        </div>
+                        <div className="racer-info">
+                          <span className="kicker">{unlocked ? racer.species : 'Locked champion'}</span>
+                          <h3>{racer.name}</h3>
+                          <small><b>{racer.ability.name}</b> · {racer.vehicleLabel}</small>
+                          <div className="mini-specs" aria-hidden="true">
+                            <span title={`Top speed ${specs.speed}`}><i style={{ height: `${specs.speed}%` }} /></span>
+                            <span title={`Acceleration ${specs.accel}`}><i style={{ height: `${specs.accel}%` }} /></span>
+                            <span title={`Cornering ${specs.grip}`}><i style={{ height: `${specs.grip}%` }} /></span>
+                            <span title={`Weight ${specs.weight}`}><i style={{ height: `${specs.weight}%` }} /></span>
+                          </div>
+                          <em className={unlocked ? undefined : 'pilot-lock'}>
+                            {unlocked ? `${specs.speed} speed · ${specs.grip} grip${selectedNow ? ' · selected' : ''}` : `LOCKED · ${unlockHint}`}
+                          </em>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
                 <div className="garage-live">
                   <b>Selected:</b> {CHARACTER_DEFS[save.selectedCharacter]?.name ?? 'Marcus Vale'} · {CHARACTER_DEFS[save.selectedCharacter]?.abilityName}: {CHARACTER_DEFS[save.selectedCharacter]?.abilityDescription}
                   {' '}— champions unlock by beating them in their territory's boss race, and their machine becomes yours to race.
+                  {' '}<span className="pilot-lock">LOCKED machines are shown with their real spec so you can plan.</span>
                 </div>
                 {unlockedBurst && <div className="unlock-burst" aria-hidden="true" onAnimationEnd={() => setUnlockedBurst(null)} />}
               </>

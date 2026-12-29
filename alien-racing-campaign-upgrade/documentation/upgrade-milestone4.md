@@ -92,3 +92,24 @@ race → signature ability → elimination race, with zero JavaScript errors.
   environment. Race *logic* is covered by the elimination, hazard, star and
   unlock tests; subjective feel (difficulty curve, camera, dance timing) still
   needs a device pass.
+
+## Milestone 4b — reported issues from play
+
+| Report | Cause | Fix |
+|---|---|---|
+| "The canopy level is glitching, I keep getting stuck underground and missing my way" | **ALIEN JUNGLE's circuit folded back over itself.** Two parts of the lap came within **0.5 m** of each other at different heights, so the terrain mesh (which follows the nearest centreline) was built on top of the lower deck: the road was buried and the kart drove inside the hill. VOLCANIC PLANET had the same defect (0.3 m). | Both circuits rebuilt as clean single loops (jungle 1,056 m / volcano 1,007 m, tightest radius 29 m / 13 m, closest separate section 63 m / 49 m). New regression test: *"no part of the lap folds into another"* for all seven worlds (fails at anything under 2× wall half-width + 4 m). |
+| "The garage advertises character and car cards instead of the real characters and their cars" | The garage was drawing a colour swatch with the racer's initials. | New `garageStage.ts` + `GaragePreview.tsx`: a real WebGL turntable rendering the **actual** machine through the same `createPlayerVehicle` factory the race uses — Vanguard-1 with your equipped paint, every champion's own vehicle and driver rig. Drag to spin; the camera auto-frames karts, haulers and the star-frame differently. |
+| "The garage should show car speed and all, even cars that are yet to be unlocked" | There were no per-racer specs in the data at all; `championSpecFor` gave every racer identical stats. | `RACER_SPECS` in `worldData.ts`: speed / acceleration / cornering / weight for all eight machines, shown as bars for the selected machine **and** as mini-bars on every roster card including locked ones. |
+| "I propose a full garage" | — | Garage is now three columns: 3D turntable, full character + machine dossier (species, title, description, machine, class, signature, status, unlock route, select button), and the spec sheet — then the eight-machine roster, then the live "what you are racing" line. Locked champions preview as holograms of their real model. |
+
+`championSpecFor` now derives the machine's stats from `RACER_SPECS` (mapped into the
+existing AI band, 43–47 u/s), so the machine the garage advertises is the machine that
+actually races. Verified: the tests assert no two machines share a spec sheet, that specs
+exist for locked racers, and that champion speeds stay inside the fair band.
+
+### Verification for 4b
+
+- Seven-world logic: **337/337 pass** (added a No-folded-lap test for all seven worlds and a garage/spec section)
+- Campaign logic: **116/116 pass**
+- Browser suite on the built game: **29/29 pass** (added real-turntable, spec, locked-spec and locked-preview checks)
+- `tsc --noEmit` 0 errors, bundle 2,852 kB / 1,099 kB gzip

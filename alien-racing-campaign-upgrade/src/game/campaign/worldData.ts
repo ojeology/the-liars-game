@@ -1023,6 +1023,45 @@ export interface CampaignSaveShape {
 }
 
 /** The machine(s) a racer brings to the garage. Every world champion has their own. */
+/**
+ * Garage specs for every racer, 0-100, shown in the garage so players can compare
+ * machines before unlocking them. These are the same numbers the AI champion uses
+ * (they feed `championSpecFor`), so what the garage advertises is what races.
+ */
+export interface RacerSpecs {
+  /** Top speed (0-100). */
+  speed: number;
+  /** Acceleration out of corners (0-100). */
+  accel: number;
+  /** Cornering grip (0-100). */
+  grip: number;
+  /** Mass: heavy machines resist contact but turn in later (0-100). */
+  weight: number;
+}
+
+export const RACER_SPECS: Record<string, RacerSpecs> = {
+  hero: { speed: 64, accel: 70, grip: 66, weight: 55 },
+  robot: { speed: 58, accel: 52, grip: 78, weight: 88 },
+  jungle: { speed: 66, accel: 74, grip: 62, weight: 54 },
+  volcano: { speed: 70, accel: 58, grip: 60, weight: 94 },
+  ice: { speed: 62, accel: 66, grip: 86, weight: 80 },
+  desert: { speed: 84, accel: 78, grip: 58, weight: 40 },
+  ocean: { speed: 78, accel: 72, grip: 74, weight: 34 },
+  cosmic: { speed: 88, accel: 86, grip: 82, weight: 62 },
+};
+
+export const SPEC_LABELS: Record<keyof RacerSpecs, string> = {
+  speed: 'Top speed',
+  accel: 'Acceleration',
+  grip: 'Cornering',
+  weight: 'Weight',
+};
+
+/** Specs for any racer id, falling back to a neutral machine. */
+export function specsForRacer(racerId: string): RacerSpecs {
+  return RACER_SPECS[racerId] ?? { speed: 60, accel: 60, grip: 60, weight: 60 };
+}
+
 export function vehiclesForRacer(racerId: string): Array<{ id: string; kind: VehicleKind; label: string; racerId: string; tagline: string }> {
   const racer = RACERS.find((r) => r.id === racerId);
   if (!racer) return [];

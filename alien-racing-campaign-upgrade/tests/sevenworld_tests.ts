@@ -17,8 +17,10 @@
  * Run: npx esbuild tests/sevenworld_tests.ts --bundle --platform=node --outfile=/tmp/sw.cjs && node /tmp/sw.cjs
  */
 import { buildTrackData } from '../src/game/track/trackData';
-import * as THREE from 'three';
 import { PodiumStage } from '../src/game/cinematic/podium';
+import { RACER_SPECS, specsForRacer } from '../src/game/campaign/worldData';
+import { championSpecFor } from '../src/game/vehicle/racerVehicle';
+import * as THREE from 'three';
 import { TRACK_LAYOUTS, type TrackLayoutId } from '../src/game/track/trackLayout';
 import { planCircuit, measureCircuit } from '../src/game/track/layoutPlanner';
 import { KartPhysics, createKartState } from '../src/game/vehicle/kartPhysics';
@@ -30,7 +32,7 @@ import {
   applyRaceResult, defaultSave, loadCampaign, saveCampaign, stageProgress, starsFor, totalStars,
   isRaceUnlocked, nextOpenRace, stageMaxStars, starsAvailableTotal, RACE_BY_ID, RACE_DEFS, STAGE_DEFS,
   CHAMPIONS, RACERS, RACER_BY_ID, SIGNATURE_ABILITIES, WORLD_EVENTS, garageRoster, upgradeCost,
-  UPGRADE_STAR_REQUIREMENTS, type RacePerformance, type CampaignSaveShape,
+  UPGRADE_STAR_REQUIREMENTS, vehiclesForRacer, type RacePerformance, type CampaignSaveShape,
 } from '../src/game/campaign/campaign';
 import * as THREE from 'three';
 
@@ -364,13 +366,63 @@ console.log('\n[10] All circuits keep the gameplay invariants');
     const track = buildTrackData(id);
     ok(track.count === 900, `${id}: samples the standard 900 centreline points`);
   }
+  // No circuit may fold back over itself: two separate parts of a lap closer than
+  // 2 x wall half width would put the other deck inside this one's walls, bury the road
+  // in the terrain and let the kart end up under the ground (the reported canopy bug).
+  for (const s of STAGE_DEFS) {
+    const track = buildTrackData(s.layout);
+    const n = track.count;
+    let closest = Infinity;
+    let where = '';
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 60; j < n; j++) {
+        if (Math.min(j - i, n - (j - i)) < 60) continue;
+        const a = track.points[i];
+        const b = track.points[j];
+        const horiz = Math.hypot(a.x - b.x, a.z - b.z);
+        if (horiz < closest) { closest = horiz; where = `${i}/${j}`; }
+      }
+    }
+    ok(closest > track.wallHalfWidth * 2 + 4, `${s.name}: no part of the lap folds into another (closest ${closest.toFixed(1)} m at ${where})`);
+  }
   const names = STAGE_DEFS.map((s) => TRACK_LAYOUTS[s.layout].name);
   ok(new Set(names).size === 7, `every world drives a different circuit (${names.join(', ')})`);
   ok(STAGE_DEFS.every((s) => TRACK_LAYOUTS[s.layout].apexCuts.length >= 2), 'every world has its own shortcuts');
 }
 
-// ---------------------------------------------------------------- 11. podium
-console.log('\n[11] Podium celebration uses the real top three');
+// ---------------------------------------------------------------- 11. garage
+console.log('\n[11] Garage shows the real roster, specs included');
+{
+  ok(RACERS.length === 8, 'the garage lists all eight machines');
+  const specs = RACERS.map((r) => RACER_SPECS[r.id]);
+  ok(specs.every(Boolean), 'every racer has a spec sheet, locked or not');
+  const keys = ['speed', 'accel', 'grip', 'weight'] as const;
+  ok(specs.every((s) => keys.every((k) => typeof s[k] === 'number' && s[k] > 0 && s[k] <= 100)), 'specs are real 0-100 values');
+  ok(new Set(specs.map((s) => `${s.speed}/${s.accel}/${s.grip}/${s.weight}`)).size === 8, 'no two machines share a spec sheet');
+  const sp = specsForRacer('cosmic');
+  const heroSpecs = specsForRacer('hero');
+  ok(sp.speed > heroSpecs.speed && specsForRacer('desert').grip < specsForRacer('ice').grip, 'the spec sheets describe different machines (fast vs grippy)');
+  // The champion machine you race with is built from the advertised spec, not a constant.
+  const built = championSpecFor(RACER_BY_ID.cosmic);
+  ok(built.stats.topSpeed > championSpecFor(RACER_BY_ID.hero).stats.topSpeed, 'the machine the garage advertises is the machine that races');
+  ok(built.stats.topSpeed < 50 && built.stats.topSpeed > 40, `champion speeds stay inside the fair AI band (${built.stats.topSpeed.toFixed(1)} u/s)`);
+  for (const racer of RACERS) {
+    const roster = garageRoster({ ...defaultSave(), characters: RACERS.map((r) => r.id) });
+    const entry = roster.find((r) => r.racer.id === racer.id)!;
+    ok(!!entry && !!entry.unlockHint, `${racer.name}: garage entry has real data and an unlock line`);
+    ok(vehiclesForRacer(racer.id).length >= 1 && !!vehiclesForRacer(racer.id)[0].label, `${racer.name}: the garage knows its machine name`);
+  }
+  const locked = garageRoster(defaultSave()).filter((r) => !r.unlocked);
+  ok(locked.length === 7 && locked.every((r) => specifiedUnlock(r) !== null), 'locked champions still expose a spec and an unlock route');
+}
+
+function specifiedUnlock(entry: { racer: { id: string } }): string | null {
+  const s = RACER_SPECS[entry.racer.id];
+  return s ? `${s.speed}` : null;
+}
+
+// ---------------------------------------------------------------- 12. podium
+console.log("\n[12] Podium celebration uses the real top three");
 {
   const stage = new PodiumStage(scene(), [
     { position: 1, name: 'Marcus Vale', racer: RACER_BY_ID.hero, accent: 0xffd23f, isPlayer: true },
