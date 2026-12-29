@@ -6,12 +6,13 @@ import {
   buyCosmetic, buyUpgrade, COSMETICS, COSMETIC_SLOTS, defaultSave, equipCosmetic, garageRoster,
   markRacerSeen, nextOpenRace, raceProgress, saveCampaign, selectCharacter, stageProgress, starsAvailableTotal,
   totalStars, unequipCosmetic, upgradeCost, upgradeEffects, UPGRADE_STAR_REQUIREMENTS,
-  CHARACTER_DEFS, NEXT_TERRITORY_PREVIEW, RACE_BY_ID, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS,
+  CHARACTER_DEFS, RACE_BY_ID, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS,
   type CampaignSave, type CosmeticSlot, type RaceId, type StageId,
 } from '../game/campaign/campaign';
 import { COSMETIC_SLOT_LABEL } from '../game/campaign/campaignData';
-import { SPEC_LABELS, specsForRacer, type RacerSpecs } from '../game/campaign/worldData';
+import { RACER_BY_ID, SPEC_LABELS, specsForRacer, type RacerSpecs } from '../game/campaign/worldData';
 import { GaragePreview } from './GaragePreview';
+import { renderRacerThumbnail } from '../game/garage/portraits';
 import { VEHICLE_CLASS } from '../game/vehicle/vehicleClass';
 import { formatTime } from '../game/racing/formatTime';
 
@@ -72,6 +73,33 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
   // The garage turntable always has a machine on it: the one you are pointing at, or the
   // one you are racing.
   const nextUp = useMemo(() => nextOpenRace(save), [save]);
+  const nextStageGate = useMemo(() => {
+    const idx = stages.findIndex((x) => x.stage.id === stageId);
+    return idx >= 0 && idx + 1 < stages.length ? stages[idx + 1].requirement : null;
+  }, [stages, stageId]);
+  const briefPercent = nextStageGate === null ? 100 : Math.max(0, Math.min(100, (stars / Math.max(1, nextStageGate)) * 100));
+  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  const champRacer = RACER_BY_ID[stage.stage.rewardRacerId];
+  const stageUnlockedNow = stage.completed;
+  const champThumb = thumbs[champRacer.id];
+  // Real renders of every machine, so the roster shows characters instead of initials.
+  useEffect(() => {
+    if (view !== 'garage' && view !== 'map') return;
+    if (view === 'garage' && garageTab !== 'racers') return;
+    let cancelled = false;
+    const champion = RACER_BY_ID[stage.stage.rewardRacerId];
+    const queue = view === 'garage' ? roster.map((r) => r.racer) : [champion];
+    const step = () => {
+      const racer = queue.shift();
+      if (!racer || cancelled) return;
+      const url = renderRacerThumbnail(racer, save);
+      if (url) setThumbs((prev) => (prev[racer.id] ? prev : { ...prev, [racer.id]: url }));
+      if (queue.length) setTimeout(step, 0);
+    };
+    const id = setTimeout(step, 0);
+    return () => { cancelled = true; clearTimeout(id); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, garageTab, roster]);
   const preview = useMemo(() => {
     const entry = roster.find((r) => r.racer.id === (previewId ?? save.selectedCharacter)) ?? roster[0];
     const specs: RacerSpecs = specsForRacer(entry.racer.id);
@@ -80,7 +108,6 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
     }));
     return { ...entry, specs, specRows };
   }, [roster, previewId, save.selectedCharacter]);
-  const stageChampion = CHARACTER_DEFS[stage.stage.rewardRacerId];
 
   const apply = (next: CampaignSave, message?: string) => {
     saveCampaign(next);
@@ -112,7 +139,8 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
 
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-[#2a0f5c]">
-      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
+      <canvas ref={canvasRef} className="hub-backdrop absolute inset-0 h-full w-full" aria-hidden="true" />
+      <div className="hub-scrim" aria-hidden="true" />
       <div className="hub-shade" />
 
       <div className="hub">
@@ -136,199 +164,148 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
         {note && <div className="hub-note" role="status">{note}</div>}
 
         {view === 'map' && (
-          <div className="hub-next" aria-label="Next race">
-            <div className="hub-next-copy">
-              <span className="kicker">CONTINUE CAMPAIGN</span>
-              <b>{nextUp ? RACE_BY_ID[nextUp].name : 'Every race cleared'}</b>
-              <small>
-                {nextUp
-                  ? `${stages.find((x) => x.stage.id === RACE_BY_ID[nextUp].stage)?.stage.name ?? ''} · ${RACE_BY_ID[nextUp].kind === 'boss' ? 'champion race' : RACE_BY_ID[nextUp].kind === 'elimination' ? 'elimination race' : `${RACE_BY_ID[nextUp].laps} laps`}`
-                  : 'Replay any race to earn the stars you are missing.'}
-              </small>
+          <div className="hub-campaign">
+            {/* World chips: every territory in one short line. */}
+            <div className="world-strip" role="tablist" aria-label="Worlds">
+              {stages.map((s) => (
+                <button
+                  key={s.stage.id}
+                  type="button"
+                  role="tab"
+                  className="world-tab"
+                  aria-pressed={stageId === s.stage.id}
+                  data-locked={!s.unlocked}
+                  data-done={s.completed}
+                  onClick={() => chooseStage(s.stage.id)}
+                  title={s.unlocked ? s.stage.tagline : `Needs ${s.requirement}★ (${s.starsBefore}/${s.requirement})`}
+                >
+                  <i style={{ background: hex(s.stage.accent) }} />
+                  <b>{shortWorld(s.stage.name)}</b>
+                  <small>{s.unlocked ? `${s.stars}/${s.maxStars}★` : `🔒${s.requirement}★`}</small>
+                </button>
+              ))}
             </div>
-            {nextUp && (
-              <button type="button" className="btn-main hub-next-go" onClick={() => onStartRace(nextUp)}>
-                RACE NOW ▶
-              </button>
-            )}
-            <ol className="hub-next-steps">
-              <li>1 · pick a world</li>
-              <li>2 · pick an event</li>
-              <li>3 · race</li>
-            </ol>
-          </div>
-        )}
 
-        {view === 'map' && (
-          <div className="hub-map">
-            <section className="hub-races" aria-label="Race list">
-              <p className="hub-label">Step 1 — choose a world</p>
-              <div className="world-rail" role="tablist" aria-label="Worlds">
-                {stages.map((s) => (
+            {/* Hero: the one thing to do next, the way a racing game fronts its season. */}
+            <div className="hero-row">
+              <div className="hero-copy">
+                <span className="kicker">WORLD {stage.stage.order} · {stage.stage.name.toUpperCase()} · {WORLD_EVENTS[stage.stage.event].name}</span>
+                <h1>{nextUp ? RACE_BY_ID[nextUp].name : 'Season complete'}</h1>
+                <small>
+                  {nextUp
+                    ? `${RACE_BY_ID[nextUp].kind === 'boss' ? 'Champion race' : RACE_BY_ID[nextUp].kind === 'elimination' ? 'Elimination · survive the cuts' : RACE_BY_ID[nextUp].kind === 'tutorial' ? 'Solo tutorial' : `${RACE_BY_ID[nextUp].laps} laps`} · ${stage.stars}/${stage.maxStars}★ here`
+                    : `Every race cleared. ${stars}/${starPool}★ collected.`}
+                </small>
+              </div>
+              {nextUp && (
+                <button type="button" className="btn-main hub-next-go" onClick={() => onStartRace(nextUp)}>
+                  RACE NOW ▶
+                </button>
+              )}
+            </div>
+
+            {/* Event cards: poster tiles, one row. */}
+            <div className="event-row">
+              {stage.races.map((p) => {
+                const r = p.race;
+                const state = !p.unlocked ? 'locked' : p.completed ? 'done' : 'ready';
+                const kind = r.kind === 'tutorial' ? 'Tutorial'
+                  : r.kind === 'elimination' ? 'Elimination'
+                    : r.kind === 'boss' ? 'Champion' : 'Qualifier';
+                const starMax = r.kind === 'tutorial' || r.kind === 'boss' ? 1 : 3;
+                return (
                   <button
-                    key={s.stage.id}
+                    key={r.id}
                     type="button"
-                    role="tab"
-                    className="world-tab"
-                    aria-pressed={stageId === s.stage.id}
-                    data-locked={!s.unlocked}
-                    data-done={s.completed}
-                    onClick={() => chooseStage(s.stage.id)}
-                    title={s.unlocked ? s.stage.tagline : `Needs ${s.requirement}★ (${s.starsBefore}/${s.requirement})`}
+                    className="race-card"
+                    data-state={state}
+                    data-selected={sel === r.id}
+                    data-next={nextId === r.id}
+                    data-kind={r.kind}
+                    onClick={() => { setNote(null); setSel(r.id); }}
+                    title={p.unlocked ? r.description : p.lockReason ?? 'Locked'}
                   >
-                    <i style={{ background: hex(s.stage.accent) }} />
-                    <b>{shortWorld(s.stage.name)}</b>
-                    <small>{s.unlocked ? `${s.stars}/${s.maxStars}★` : `🔒 ${s.requirement}★`}</small>
-                    {s.completed && <em aria-label="completed">✔</em>}
+                    <span className="race-band" style={{ background: `linear-gradient(135deg, ${hex(stage.stage.accent)}, ${hex(r.boss?.palette.body ?? stage.stage.accent)})` }} />
+                    <span className="race-top">
+                      <span className="race-kind">{r.kind === 'boss' ? '🏆 ' : r.kind === 'elimination' ? '✖ ' : ''}{kind}</span>
+                      <span className="mini-stars" aria-label={`${p.stars} of ${starMax} stars`}>
+                        {Array.from({ length: starMax }, (_, i) => <i key={i} data-on={i < p.stars}>★</i>)}
+                      </span>
+                    </span>
+                    <b className="race-name">{r.name}</b>
+                    <span className="race-meta">
+                      {!p.unlocked ? 'LOCKED' : p.completed ? 'CLEARED' : nextId === r.id ? 'NEXT UP' : 'READY'}
+                      {p.unlocked && r.kind !== 'boss' && r.kind !== 'tutorial' ? ` · ${r.opponents.length} rivals` : ''}
+                    </span>
                   </button>
-                ))}
+                );
+              })}
+            </div>
+
+            {/* Selected event: one slim strip with the essentials and the go button. */}
+            <div className="event-foot">
+              <div className="foot-copy">
+                <b>{selected.name}</b>
+                <span>
+                  {selected.kind === 'elimination' ? `Last out every ${ELIMINATION_SECONDS}s · final ${selected.finalists ?? 3}`
+                    : selected.kind === 'boss' ? `vs ${selected.boss?.name ?? 'the champion'}`
+                      : selected.kind === 'tutorial' ? 'Solo · 2 laps'
+                        : `${selected.opponents.length} rivals · ${selected.laps} laps`}
+                  {selectedState.bestTimeMs !== null && ` · best ${formatTime(selectedState.bestTimeMs)}`}
+                </span>
+                <em>
+                  {selected.kind === 'boss'
+                    ? `★ Beat ${selected.boss?.name ?? 'the champion'} to unlock the world champion`
+                    : selected.kind === 'elimination'
+                      ? '★ survive · ★★ never last · ★★★ win'
+                      : selected.kind === 'tutorial'
+                        ? '★ cross the finish line'
+                        : `★ finish · ★★ top 3 · ★★★ ${selected.challenge?.label ?? 'challenge'}`}
+                </em>
               </div>
-
-              <p className="hub-label">Step 2 — choose an event</p>
-              <div className="stage-line">
-                <strong>STAGE {stage.stage.order} · {stage.stage.name.toUpperCase()}</strong>
-                <span>{stage.unlocked
-                  ? `${stage.stars}/${stage.maxStars}★ · ${WORLD_EVENTS[stage.stage.event].name}`
-                  : `Needs ${stage.requirement}★ total — you have ${stage.starsBefore}★`}</span>
-              </div>
-
-              <div className="race-grid">
-                {stage.races.map((p) => {
-                  const r = p.race;
-                  const state = !p.unlocked ? 'locked' : p.completed ? 'done' : 'ready';
-                  const kindLabel = r.kind === 'tutorial' ? 'Solo tutorial'
-                    : r.kind === 'elimination' ? `Elimination · last out every ${ELIMINATION_SECONDS}s`
-                      : r.kind === 'boss' ? 'Champion boss race' : `${r.opponents.length} rivals · ${r.laps} laps`;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      className="race-card"
-                      data-state={state}
-                      data-selected={sel === r.id}
-                      data-next={nextId === r.id}
-                      onClick={() => { setNote(null); setSel(r.id); }}
-                    >
-                      <span className="race-num">{r.kind === 'boss' ? '★' : r.kind === 'elimination' ? '✖' : r.stageOrder}</span>
-                      <span className="race-body">
-                        <b>{r.name}</b>
-                        <small>{kindLabel}</small>
-                        <em data-state={state}>{!p.unlocked ? 'LOCKED' : p.completed ? 'CLEARED' : nextId === r.id ? 'NEXT UP' : 'READY'}</em>
-                      </span>
-                      <span className="race-mark">
-                        {r.kind === 'boss' ? (
-                          <i className={p.completed ? 'trophy on' : 'trophy'} title={`${stageChampion?.name ?? 'Champion'} showdown`}>🏆</i>
-                        ) : (
-                          <span className="mini-stars" aria-label={`${p.stars} of ${r.kind === 'tutorial' ? 1 : 3} stars`}>
-                            {Array.from({ length: r.kind === 'tutorial' ? 1 : 3 }, (_, i) => <i key={i} data-on={i < p.stars}>★</i>)}
-                          </span>
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button type="button" className="btn-main" onClick={onStartTraining} style={{ width: '100%', marginTop: 10 }}>
-                🎯 TRAINING GROUNDS — test every power freely (no rewards)
-              </button>
-              {stage.completed && (
-                <div className="territory-preview">
-                  <b>{NEXT_TERRITORY_PREVIEW.tagline}</b>
-                  <span>{NEXT_TERRITORY_PREVIEW.name} — {NEXT_TERRITORY_PREVIEW.description}</span>
-                </div>
-              )}
-            </section>
-
-            <section className="hub-detail" aria-label={`${selected.name} details`}>
-              <div className="detail-head">
-                <div>
-                  <span className="kicker">{selected.subtitle}</span>
-                  <h2>{selected.name}</h2>
-                </div>
-                <span className="reward-pill">+{selected.techReward} Tech{selected.styleReward ? ` · +${selected.styleReward} Style` : ''}</span>
-              </div>
-              <p className="detail-desc">{selected.description}</p>
-
-              {selected.kind === 'elimination' && (
-                <div className="boss-card" style={{ borderColor: 'rgba(255,210,63,0.6)', background: 'rgba(255,210,63,0.1)' }}>
-                  <span className="opp-dot" style={{ background: '#ffd23f' }} />
-                  <div>
-                    <b>ELIMINATION RACE</b>
-                    <small>Last place is knocked out at every {ELIMINATION_SECONDS}s checkpoint</small>
-                    <em>Survive down to the final {selected.finalists ?? 3}, then the champion unlocks</em>
-                  </div>
-                </div>
-              )}
-
-              {selected.boss && (
-                <div className="boss-card">
-                  <span className="opp-dot" style={{ background: hex(selected.boss.palette.body) }} />
-                  <div>
-                    <b>{selected.boss.name} · {selected.boss.species}</b>
-                    <small>{selected.boss.vehicleLabel}</small>
-                    <em>{selected.boss.strength}</em>
-                  </div>
-                </div>
-              )}
-              {selected.opponents.length > 0 && (
-                <div className="opp-list" aria-label="Opponents">
-                  {selected.opponents.map((o) => (
-                    <div key={o.id} className="opp-chip">
-                      <span className="opp-dot" style={{ background: hex(o.palette.body) }} />
-                      <div>
-                        <b>{o.name}</b>
-                        <small>{o.vehicleLabel}</small>
-                        <em>{o.personality} · {o.strength}</em>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="detail-stars">
-                {selected.kind === 'tutorial' && <span className="star-req on">★ Cross the finish line — no position, time or rivals required</span>}
-                {selected.kind === 'qualifier' && (
-                  <>
-                    <span className="star-req on">★ Finish the race</span>
-                    <span className="star-req">★★ Finish in the top three</span>
-                    <span className="star-req">★★★ {selected.challenge?.label ?? 'Complete the challenge'}</span>
-                  </>
-                )}
-                {selected.kind === 'elimination' && (
-                  <>
-                    <span className="star-req on">★ Survive the elimination</span>
-                    <span className="star-req">★★ Never be last at a checkpoint</span>
-                    <span className="star-req">★★★ {selected.challenge?.label ?? 'Win the elimination'}</span>
-                  </>
-                )}
-                {selected.kind === 'boss' && (
-                  <span className="star-req on">★ Beat {selected.boss?.name ?? 'the champion'} to conquer {stage.stage.name} and unlock the champion</span>
-                )}
-              </div>
-
-              <div className="detail-actions">
+              <div className="foot-actions">
                 {selectedState.unlocked ? (
                   <button type="button" className="btn-main start-race" onClick={() => onStartRace(sel)}>
-                    {selected.kind === 'boss' ? 'Challenge the Champion' : selected.kind === 'elimination' ? 'Enter the elimination' : selectedState.completed ? 'Race again' : 'Start race'}
+                    {selectedState.completed ? 'Race again' : 'Start race'}
                   </button>
                 ) : (
-                  <button type="button" className="btn-side" disabled aria-disabled="true">Locked</button>
-                )}
-                {!selectedState.unlocked && <span className="lock-reason">{selectedState.lockReason ?? 'Locked'}</span>}
-                {selectedState.unlocked && !selectedState.completed && (
-                  <span className="friendly-note">
-                    {selected.kind === 'tutorial' ? 'Solo run · 2 laps'
-                      : selected.kind === 'boss' ? 'Champion ability repeats on a cooldown — yours is once per race'
-                        : selected.kind === 'elimination' ? 'Grid start · stay off last place'
-                          : `${selected.laps} laps · rivals start ahead of you`}
-                  </span>
-                )}
-                {selectedState.bestPosition !== null && selectedState.bestTimeMs !== null && selectedState.unlocked && (
-                  <span className="friendly-note">Best: P{selectedState.bestPosition} · {formatTime(selectedState.bestTimeMs)}</span>
+                  <button type="button" className="btn-side" disabled aria-disabled="true" title={selectedState.lockReason ?? 'Locked'}>
+                    Locked
+                  </button>
                 )}
               </div>
-            </section>
+            </div>
+            {!selectedState.unlocked && <p className="lock-reason">{selectedState.lockReason ?? 'Locked'}</p>}
+
+            {/* World brief: what this territory is, and how far the next one is. */}
+            <div className="world-brief">
+              <div className="brief-copy">
+                <b>{stage.stage.name}</b>
+                <span>{stage.stage.tagline}</span>
+              </div>
+              <div className="brief-meter">
+                <span>
+                  {nextStageGate !== null
+                    ? `${Math.max(0, nextStageGate - stars)}★ to unlock the next world`
+                    : 'Final world — every champion beaten'}
+                </span>
+                <div className="spec-bar" aria-hidden="true"><i style={{ width: `${briefPercent}%` }} /></div>
+              </div>
+              <button type="button" className="btn-side foot-train" onClick={onStartTraining}>Training grounds</button>
+            </div>
+
+            {/* Champion showcase: the wall you are climbing towards, rendered from their own model. */}
+            <div className="champion-brief" data-unlocked={stageUnlockedNow}>
+              {champThumb
+                ? <img className="champ-thumb" src={champThumb} alt={`${champRacer.name} and the ${champRacer.vehicleLabel}`} />
+                : <span className="champ-thumb champ-thumb-empty" style={{ background: `linear-gradient(150deg, ${hex(champRacer.palette.body)}, ${hex(champRacer.palette.glow)})` }} />}
+              <div className="champ-copy">
+                <span className="kicker">{stageUnlockedNow ? 'CHAMPION IN YOUR GARAGE' : 'WORLD CHAMPION'}</span>
+                <b>{champRacer.name}</b>
+                <span>{champRacer.title} · {champRacer.vehicleLabel} · {champRacer.ability.name}</span>
+                <em>{stageUnlockedNow ? 'Select them in the garage to race their machine.' : `Beat them in the ${champRacer.name} showdown at the end of this world to unlock them.`}</em>
+              </div>
+            </div>
           </div>
         )}
 
@@ -415,9 +392,13 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
                         data-testid={`racer-${racer.id}`}
                         onClick={() => setPreviewId(racer.id)}
                       >
-                        <div className="racer-swatch" style={{ background: `linear-gradient(150deg, ${hex(racer.palette.body)}, ${hex(racer.palette.glow)})` }}>
-                          <span>{initials(racer.name)}</span>
-                        </div>
+                        {thumbs[racer.id] ? (
+                          <img className="racer-thumb" src={thumbs[racer.id]} alt={`${racer.name} and the ${racer.vehicleLabel}`} />
+                        ) : (
+                          <div className="racer-swatch" style={{ background: `linear-gradient(150deg, ${hex(racer.palette.body)}, ${hex(racer.palette.glow)})` }}>
+                            <span>{initials(racer.name)}</span>
+                          </div>
+                        )}
                         <div className="racer-info">
                           <span className="kicker">{unlocked ? racer.species : 'Locked champion'}</span>
                           <h3>{racer.name}</h3>

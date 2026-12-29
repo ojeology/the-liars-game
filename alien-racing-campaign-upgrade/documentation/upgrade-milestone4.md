@@ -131,3 +131,28 @@ exist for locked racers, and that champion speeds stay inside the fair band.
 
 Final state for this pass: seven-world logic **341/341**, campaign logic **116/116**,
 browser suite on the built game **31/31**, `tsc` clean, bundle 2,855 kB (1,100 kB gzip).
+
+## Milestone 4d — hub redesign and character artwork
+
+**Hub.** The campaign screen was a two-column wall of dense panels. It is now a compact
+season dashboard, the way arcade racers front a career:
+
+- one pill row of the seven worlds (no scrolling, no hidden territories),
+- a hero bar: `WORLD n · TERRITORY · EVENT` + the next race's name + **RACE NOW**,
+- six poster tiles for the events of the selected world (kind, stars, status, accent band),
+- a slim strip for the selected event (type, rivals/laps, best time, star conditions, Start),
+- a world brief with the star gate to the next territory,
+- a champion showcase with a **real render** of that world's champion and their machine.
+
+The whole screen now fits in roughly the top half of an iPad-landscape window instead of
+overflowing. The animated hub backdrop is dimmed behind a scrim so panels read cleanly.
+
+**Garage cards are characters, not swatches.** `src/game/garage/portraits.ts` renders each
+racer once into a cached JPEG using the same `createPlayerVehicle` factory as the race
+(three-quarter view, hero cosmetics applied), and the roster cards use those renders as their
+artwork. All eight machines — including locked champions — show their real character and car;
+the colour chip is only a fallback when WebGL is unavailable.
+
+Verification for 4d: seven-world logic **341/341**, campaign logic **116/116**, browser suite on
+the built game **34/34** (added checks for the compact world strip, the champion showcase, and
+real character art on the garage cards), `tsc` clean, bundle 2,860 kB (1,101 kB gzip).

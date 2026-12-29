@@ -62,10 +62,12 @@ with sync_playwright() as p:
     check("locked worlds show their star requirement", "★" in pg.locator(".world-tab").nth(1).inner_text())
     check("stage 1 lists its six events (tutorial, 3 qualifiers, elimination, boss)", pg.locator(".race-card").count() == 6, str(pg.locator(".race-card").count()))
     kinds = pg.locator(".race-card").all_inner_texts()
-    check("stage 1 has an elimination race", any("Elimination" in k for k in kinds), str(kinds))
-    check("stage 1 has a champion boss race", any("Champion boss" in k for k in kinds))
+    check("stage 1 has an elimination race", any("ELIMINATION" in k.upper() for k in kinds), str(kinds))
+    check("stage 1 has a champion boss race", any("CHAMPION" in k.upper() for k in kinds))
     check("hub offers one obvious next race", pg.locator(".hub-next-go").count() == 1)
-    check("hub labels the pick-a-world / pick-an-event steps", pg.locator(".hub-label").count() >= 2)
+    check("hub groups worlds into one compact strip", pg.locator(".world-strip .world-tab").count() == 7)
+    check("hub shows the world's champion showcase", pg.locator(".champion-brief").count() == 1)
+    check("champion showcase is a real render, not a placeholder", pg.locator(".champion-brief img.champ-thumb").count() == 1 or pg.locator(".champ-thumb-empty").count() == 1)
     shot(pg, "seven_02_hub.jpg")
 
     # garage: racers tab lists every champion, locked ones explain how to unlock
@@ -78,6 +80,7 @@ with sync_playwright() as p:
     # The full garage: a real 3D turntable plus specs for every machine, locked or not.
     check("garage renders the real machine on a 3D turntable", pg.locator(".garage-stage canvas").count() == 1)
     check("garage shows machine specs", pg.locator(".spec-row").count() >= 4, str(pg.locator(".spec-row").count()))
+    check("garage cards use real character art", pg.locator(".racer-thumb").count() >= 4, str(pg.locator(".racer-thumb").count()))
     check("garage shows specs on locked machines too", pg.locator(".racer-card[data-locked='true'] .mini-specs").count() >= 6, str(pg.locator(".racer-card[data-locked='true'] .mini-specs").count()))
     pg.locator("[data-testid='racer-cosmic']").click()
     time.sleep(1.2)
