@@ -47,6 +47,7 @@ import {
 import { TrackEventDirector } from './environment/trackEvents';
 import { addWorldScenery } from './environment/worldScenery';
 import { EliminationDirector } from './racing/elimination';
+import { buildStandings, positionOf, type StandingInput, type StandingRow } from './racing/standings';
 import { PodiumStage, type PodiumParticipant } from './cinematic/podium';
 import { OpponentField, QUALIFIER_HERO_GRID_OFFSET } from './racing/opponentField';
 import { createAlienVehicle, VehicleModel } from './vehicle/alienVehicles';
@@ -237,6 +238,10 @@ export interface HudSnapshot {
   eliminationLastVictim: string | null;
   eliminationComplete: boolean;
   eliminationStatus: string | null;
+  /** The player was cut from an elimination race (a loss, never a win). */
+  playerEliminated: boolean;
+  /** Full classification: who came first, times, gaps and knockouts. */
+  standings: StandingRow[];
   /** World event (meteor/lava/lightning...) state for the banner. */
   eventName: string;
   eventWarnIn: number | null;
@@ -311,6 +316,9 @@ export class GameWorld {
   private lastPlaceForOvertakes = 1;
   private finalPosition = 1;
   private rivalFinished = false;
+  private rivalFinishTime: number | null = null;
+  /** Seconds left before an eliminated player's race is closed out. */
+  private playerOutTimer = 0;
   private overtakes = 0;
   private tutorialSteered = false;
   private tutorialDrifted = false;
@@ -938,6 +946,8 @@ export class GameWorld {
       eliminationLastVictim: this.elimination.lastEliminated ? this.racerLabel(this.elimination.lastEliminated.id) : null,
       eliminationComplete: this.elimination.complete,
       eliminationStatus: this.eliminationStatusText,
+      playerEliminated: this.eliminatedIds.has('player'),
+      standings: this.classification,
       // Environmental event banner.
       eventName: this.trackEvents.hudState().name,
       eventWarnIn: this.trackEvents.hudState().warnIn,
@@ -2682,6 +2692,8 @@ export class GameWorld {
     this.rivalLap = null;
     this.rivalLaps = 0;
     this.rivalFinished = false;
+    this.rivalFinishTime = null;
+    this.playerOutTimer = 0;
     if (this.bossActive) {
       const rivalStart = wrapIndex(grid - RIVAL_GRID_OFFSET, this.track.count);
       this.rival.reset(rivalStart);
@@ -2842,6 +2854,68 @@ export class GameWorld {
     return arr;
   }
 
+  /**
+   * Every racer as the classification sees it (identity data included so the podium can
+   * reuse the exact same order the results table shows).
+   */
+  private racerRecords(): Array<StandingInput & { racerDef?: RacerDef; spec?: import('./campaign/campaignData').OpponentSpec; accent: number }> {
+    const cutOrder = new Map<string, number>();
+    this.elimination.eliminatedOrder.forEach((id, i) => cutOrder.set(id, i + 1));
+    const playerOut = this.eliminatedIds.has('player');
+    const playerFinished = this.session.phase === 'finished' && !playerOut
+      && this.session.lapsCompleted >= this.session.totalLaps;
+    const rows: Array<StandingInput & { racerDef?: RacerDef; spec?: import('./campaign/campaignData').OpponentSpec; accent: number }> = [{
+      id: 'player',
+      name: this.heroName,
+      isPlayer: true,
+      progress: this.lapTracker?.getProgress() ?? 0,
+      finished: playerFinished,
+      timeMs: playerFinished ? this.session.finishTotalMs : null,
+      finishOrder: 0,
+      eliminated: playerOut,
+      eliminationOrder: cutOrder.get('player') ?? 0,
+      lapsCompleted: this.session.lapsCompleted,
+      racerDef: this.heroRacer,
+      accent: this.heroRacer.palette.glow,
+    }];
+    this.opponentField.entries.forEach((e, i) => rows.push({
+      id: `opp-${i}`,
+      name: e.spec.name,
+      isPlayer: false,
+      progress: this.opponentField.progressOf(e),
+      finished: e.finished,
+      timeMs: e.finished ? e.finishTime * 1000 : null,
+      finishOrder: e.finishOrder,
+      eliminated: this.eliminatedIds.has(`opp-${i}`),
+      eliminationOrder: cutOrder.get(`opp-${i}`) ?? 0,
+      lapsCompleted: e.lapsDone,
+      spec: e.spec,
+      accent: e.spec.palette.glow,
+    }));
+    if (this.bossActive) {
+      rows.push({
+        id: 'boss',
+        name: this.bossName(),
+        isPlayer: false,
+        progress: this.rivalLap?.getProgress() ?? 0,
+        finished: this.rivalFinished,
+        timeMs: this.rivalFinished && this.rivalFinishTime !== null ? this.rivalFinishTime * 1000 : null,
+        finishOrder: 0,
+        eliminated: this.eliminatedIds.has('boss'),
+        eliminationOrder: cutOrder.get('boss') ?? 0,
+        lapsCompleted: this.rivalLaps,
+        spec: this.raceDef.boss,
+        accent: this.raceDef.boss?.palette.glow ?? 0xff4058,
+      });
+    }
+    return rows;
+  }
+
+  /** The results table: who came first, their times, gaps and who got knocked out. */
+  get classification(): StandingRow[] {
+    return buildStandings(this.racerRecords(), { kind: this.raceDef.kind, totalLaps: this.raceDef.laps });
+  }
+
   /** Live standings: counts every racer whose progress is ahead of the hero. */
   private updateStandings(): void {
     if (this.session.phase === 'finished') return;
@@ -2858,6 +2932,12 @@ export class GameWorld {
       this.lastPlaceForOvertakes = place;
     }
     this.currentPlace = place;
+    if (this.raceDef.kind === 'elimination') {
+      // Elimination places follow the knockout table, not raw distance: an eliminated
+      // racer is always behind every survivor.
+      const live = positionOf(this.classification, 'player');
+      if (live > 0) this.currentPlace = live;
+    }
   }
 
   /** Signed gap in metres to the nearest racer in the standings order. */
@@ -2918,11 +2998,13 @@ export class GameWorld {
         this.triggerHaptic([30, 40, 50]);
         break;
       case 'finish': {
-        const aheadFinished = this.opponentField.entries.filter((x) => x.finished).length + (this.bossActive && this.rivalFinished ? 1 : 0);
-        const finalPosition = this.raceDef.kind === 'tutorial' ? 1 : 1 + aheadFinished;
+        // The classification decides the place, exactly as the results table will show it.
+        // An eliminated player is never a winner here.
+        const playerOut = this.eliminatedIds.has('player');
+        const finalPosition = this.raceDef.kind === 'tutorial' ? 1 : Math.max(1, positionOf(this.classification, 'player'));
         this.currentPlace = finalPosition;
         this.finalPosition = finalPosition;
-        const won = finalPosition === 1;
+        const won = playerOut ? false : this.raceDef.kind === 'elimination' ? true : finalPosition === 1;
         if (this.bossActive && won) {
           this.pulseMineJustUnlocked = unlockPulseMine();
           this.audio.playFinish();
@@ -2942,8 +3024,9 @@ export class GameWorld {
           this.triggerHaptic([40, 40, 60]);
         }
         this.session.outcome = won ? 'win' : 'lose';
-        // Victory celebration: the real top three dance on the podium.
-        this.startPodium();
+        // Victory celebration: the real top three dance on the podium. An eliminated player
+        // gets no celebration.
+        if (!playerOut) this.startPodium();
         break;
       }
     }
@@ -3243,6 +3326,16 @@ export class GameWorld {
       this.eliminationStatusText = 'TOO CLOSE TO CALL — NOBODY OUT';
       this.eliminationStatusTimer = 2;
     }
+    // Being cut ends the race for the player: nobody wants to watch the field finish
+    // without them. A short beat then the classification screen takes over.
+    if (this.eliminatedIds.has('player') && this.session.phase === 'racing') {
+      this.playerOutTimer -= dt;
+      if (this.playerOutTimer <= 0) {
+        this.showMessage('ELIMINATED — RACE OVER', 2.5);
+        for (const e of this.session.finish('lose')) this.handleEvent(e);
+        return;
+      }
+    }
     if (tick.complete && this.session.phase === 'racing') {
       const playerOut = this.eliminatedIds.has('player');
       this.showMessage(playerOut ? 'ELIMINATED — RACE OVER' : 'FINAL THREE — YOU SURVIVED!', 2.5);
@@ -3281,6 +3374,7 @@ export class GameWorld {
       this.audio.playDefeat();
       this.triggerHaptic([120, 60, 120]);
       this.impactFlashTimer = 0.5;
+      this.playerOutTimer = 2.4;
       return;
     }
     let state: { x: number; y: number; z: number } | null = null;
@@ -3388,7 +3482,8 @@ export class GameWorld {
       progress: this.rivalFinished ? this.track.count * this.raceDef.laps + 10 : this.rivalLap?.getProgress() ?? 0,
       spec: this.raceDef.boss, accent: this.raceDef.boss?.palette.glow ?? 0xff4058,
     });
-    rows.sort((a, b) => b.progress - a.progress);
+    const order = new Map(this.classification.map((r) => [r.id, r.position]));
+    rows.sort((a, b) => (order.get(a.id) ?? 99) - (order.get(b.id) ?? 99));
     return rows.map(({ id, name, isPlayer, racerDef, spec, accent }) => ({ id, name, isPlayer, racerDef, spec, accent }));
   }
 
@@ -3646,6 +3741,7 @@ export class GameWorld {
           this.rivalLaps += 1;
           if (this.rivalLaps >= this.raceDef.laps) {
             this.rivalFinished = true;
+            this.rivalFinishTime = this.session.raceTime;
             for (const e of this.session.finish('lose')) this.handleEvent(e);
           }
         }

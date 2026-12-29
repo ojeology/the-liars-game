@@ -26,6 +26,7 @@ import { planCircuit, measureCircuit } from '../src/game/track/layoutPlanner';
 import { KartPhysics, createKartState } from '../src/game/vehicle/kartPhysics';
 import { RivalRacer } from '../src/game/racing/rivalRacer';
 import { EliminationDirector } from '../src/game/racing/elimination';
+import { buildStandings, positionOf, standingResultLabel, type StandingInput } from '../src/game/racing/standings';
 import { TrackEventDirector } from '../src/game/environment/trackEvents';
 import { PlayerPowerUps } from '../src/game/powerups/playerPowerUps';
 import {
@@ -501,6 +502,67 @@ console.log("\n[12] Podium celebration uses the real top three");
   fallback.dispose();
   ok(!fallbackScene.children.includes(fallback.group), 'disposing the podium removes it from the scene');
   stage.dispose();
+}
+
+// ---------------------------------------------------------------- 12. classification
+console.log('\n[12] Race classification (who actually won, and by how much)');
+{
+  const row = (over: Partial<StandingInput> & { id: string }): StandingInput => ({
+    name: over.id.toUpperCase(), isPlayer: false, progress: 0, finished: false, timeMs: null,
+    finishOrder: 0, eliminated: false, eliminationOrder: 0, lapsCompleted: 0, ...over,
+  });
+
+  // A normal race: finishers ordered by total time, everyone else behind them by distance.
+  const race = buildStandings([
+    row({ id: 'player', name: 'MARCUS', isPlayer: true, finished: true, timeMs: 84_318, progress: 300 }),
+    row({ id: 'opp-0', finished: true, timeMs: 82_004, progress: 300 }),
+    row({ id: 'opp-1', finished: true, timeMs: 84_900, progress: 300 }),
+    row({ id: 'opp-2', progress: 260, lapsCompleted: 1 }),
+  ], { kind: 'qualifier', totalLaps: 2 });
+  ok(race.length === 4, 'every racer appears in the classification');
+  ok(race.map((r) => r.id).join(',') === 'opp-0,player,opp-1,opp-2', `finishers are ordered by time, the rest by distance (${race.map((r) => r.id).join(',')})`);
+  ok(race[1].position === 2 && race[1].gapMs === 84_318 - 82_004, 'the player is 2nd with the real gap to the winner');
+  ok(race[3].status === 'running' && race[3].timeMs === null, 'a racer who never finished has no time, not a fake one');
+  ok(positionOf(race, 'player') === 2, 'position lookup matches the table');
+  ok(race[0].timeMs === 82_004, 'the winner time is a real time');
+
+  // Ties are broken by finish order, never left to sort instability.
+  const tied = buildStandings([
+    row({ id: 'a', finished: true, timeMs: 60_000, finishOrder: 2 }),
+    row({ id: 'b', finished: true, timeMs: 60_000, finishOrder: 1 }),
+  ], { kind: 'qualifier' });
+  ok(tied[0].id === 'b', 'identical times fall back to the order racers actually crossed the line');
+
+  // Elimination: a first-out player is LAST, not the winner. This is the reported bug.
+  const ko = buildStandings([
+    row({ id: 'player', name: 'YOU', isPlayer: true, eliminated: true, eliminationOrder: 1, progress: 40, lapsCompleted: 0 }),
+    row({ id: 'opp-0', eliminated: true, eliminationOrder: 2, progress: 120, lapsCompleted: 1 }),
+    row({ id: 'opp-1', eliminated: true, eliminationOrder: 3, progress: 180, lapsCompleted: 1 }),
+    row({ id: 'opp-2', progress: 300, lapsCompleted: 2 }),
+    row({ id: 'opp-3', progress: 290, lapsCompleted: 2 }),
+    row({ id: 'opp-4', progress: 280, lapsCompleted: 2 }),
+  ], { kind: 'elimination', totalLaps: 3 });
+  ok(positionOf(ko, 'player') === 6, `eliminated first = last place (${positionOf(ko, 'player')} of ${ko.length})`);
+  ok(ko[0].id === 'opp-2' && ko[0].status === 'running', 'survivors lead the classification, ranked by distance');
+  ok(ko.find((r) => r.id === 'player')!.status === 'eliminated', 'the player row is marked eliminated');
+  ok(ko.filter((r) => r.status === 'eliminated').length === 3, 'every knockout is listed');
+  ok(ko[3].id === 'opp-1' && ko[5].id === 'player', 'knockouts are ordered: the last one cut ranks highest, the first cut is last');
+  ok(ko.find((r) => r.id === 'player')!.timeMs === null, 'an eliminated racer has no finishing time');
+  ok(standingResultLabel(ko.find((r) => r.id === 'player')!, 3, (ms) => `${ms}`) === 'OUT', 'an eliminated racer shows OUT, never a time');
+
+  // No false win: an eliminated player cannot be position 1 by any path.
+  const allOut = buildStandings([
+    row({ id: 'player', isPlayer: true, eliminated: true, eliminationOrder: 1 }),
+    row({ id: 'opp-0', eliminated: true, eliminationOrder: 2 }),
+  ], { kind: 'elimination' });
+  ok(positionOf(allOut, 'player') === 2 && allOut[0].id === 'opp-0', 'the last racer standing beats the player who was cut earlier');
+
+  // Elimination is scored as a loss in the campaign: no stars for a knockout.
+  const elimRace = RACE_DEFS.find((r) => r.kind === 'elimination')!;
+  const cut = starsFor(elimRace, perf({ finished: false, position: 6, totalRacers: 6 }));
+  ok(cut.total === 0, 'a knockout earns no stars');
+  const survived = starsFor(elimRace, perf({ finished: true, position: 2, totalRacers: 6 }));
+  ok(survived.total === 2 && survived.finish, 'surviving the final three earns the survival stars');
 }
 
 console.log(`\nSeven-world tests: ${pass}/${pass + fail} passed`);

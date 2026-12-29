@@ -58,8 +58,11 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
     }
     if (appliedRef.current) return;
     appliedRef.current = true;
+    // An eliminated player never completed the race: this is what stops an elimination
+    // knockout from being scored (or shown) as a win.
+    const eliminated = hud.playerEliminated === true;
     const perf: RacePerformance = {
-      finished: true,
+      finished: !eliminated,
       position: hud.position,
       totalRacers: hud.totalRacers,
       raceTimeMs: hud.finishTotalMs ?? hud.totalMs,

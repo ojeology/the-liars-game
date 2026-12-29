@@ -156,3 +156,46 @@ the colour chip is only a fallback when WebGL is unavailable.
 Verification for 4d: seven-world logic **341/341**, campaign logic **116/116**, browser suite on
 the built game **34/34** (added checks for the compact world strip, the champion showcase, and
 real character art on the garage cards), `tsc` clean, bundle 2,860 kB (1,101 kB gzip).
+
+## Milestone 4e — full screen, honest elimination, real results
+
+**1. Full screen.** `src/components/FullscreenButton.tsx` puts the game genuinely full screen
+from a real user gesture (Fullscreen API, webkit-prefixed fallbacks, landscape lock attempted
+afterwards). It is mounted in the hub top bar, on the race HUD next to pause, and in the pause
+menu, and `F` toggles it anywhere. Where the browser has no element fullscreen (iPhone Safari)
+it says the one thing that actually works — Share → Add to Home Screen — instead of failing
+silently, and the page now declares `viewport-fit=cover` + `apple-mobile-web-app-capable` so
+the installed app really is edge to edge.
+
+**2. A knockout is a loss.** Two real bugs:
+- `handleEvent('finish')` used to derive the place from "how many rivals had already finished",
+  which is always 0 in an elimination race — so the winner was whoever crossed last, and an
+  eliminated player was scored **1st**. Places now come from the classification.
+- `RaceView` always committed `finished: true`, so `starsFor()` paid the survival star to a
+  player who had just been cut. A knockout now commits `finished: false` (0 stars, race not
+  completed), and `starsFor` was already written to handle that.
+
+Also: `buildStandings()` (new, pure) ranks survivors by distance and puts every eliminated
+racer behind all survivors, ordered by how long they lasted; the player's live HUD place and
+the podium both use that order; being cut ends the race after a short beat instead of leaving
+you to watch the field finish; and an eliminated player gets no podium celebration.
+
+**3. Race results, not just a headline.** The results screen now shows the full classification —
+position, racer name (the player highlighted), total time for the winner and the gap for
+everyone else, `OUT #n` for knockouts, and current lap for anyone still running. The player's
+own stars, rewards, unlock card and next step sit below it, as before.
+
+Verification for 4e: seven-world logic **358/358** (new section [12] covers time ordering,
+gaps, tie-breaks, "eliminated first = last", knockout ordering, and no stars for a knockout),
+campaign logic **116/116**, browser suite **44/44** — extended with the fullscreen control (hub,
+HUD and pause menu) and a real elimination race left to run to a knockout: the knockout ends the
+race, the classification lists all six racers, the player is classified **last**, every knockout
+carries `OUT #n`, a knockout earns **zero stars**, and the results table is measured to be
+actually visible (it used to be squashed to zero height by flexbox — `.result-sheet > *` now
+never shrinks, the sheet scrolls instead). `tsc` clean.
+
+Full screen was also exercised for real: the hub button enters fullscreen (`document.fullscreenElement`
+set, button reads pressed) and `F` leaves it again. The hub's campaign column now scrolls instead
+of clipping on short landscape screens (verified at 900×560, where it needs 577 px in a 450 px
+column), and the results/elimination screenshots are in `deliverables/screenshots/`
+(`elimination_result.jpg`, `elimination_result_panel.jpg`, `hub_small.jpg`).

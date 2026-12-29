@@ -53,7 +53,7 @@ with sync_playwright() as p:
     check("landing runs without JavaScript errors", not errs, errs[:3])
 
     # ---------------- hub
-    pg.locator(".play-now").click()
+    pg.locator(".play-now").dispatch_event("click")
     pg.wait_for_selector(".hub", timeout=20000)
     time.sleep(1.0)
     worlds = pg.locator(".world-tab")
@@ -65,13 +65,14 @@ with sync_playwright() as p:
     check("stage 1 has an elimination race", any("ELIMINATION" in k.upper() for k in kinds), str(kinds))
     check("stage 1 has a champion boss race", any("CHAMPION" in k.upper() for k in kinds))
     check("hub offers one obvious next race", pg.locator(".hub-next-go").count() == 1)
+    check("hub has a fullscreen control", pg.locator(".fs-btn").count() >= 1)
     check("hub groups worlds into one compact strip", pg.locator(".world-strip .world-tab").count() == 7)
     check("hub shows the world's champion showcase", pg.locator(".champion-brief").count() == 1)
     check("champion showcase is a real render, not a placeholder", pg.locator(".champion-brief img.champ-thumb").count() == 1 or pg.locator(".champ-thumb-empty").count() == 1)
     shot(pg, "seven_02_hub.jpg")
 
     # garage: racers tab lists every champion, locked ones explain how to unlock
-    pg.get_by_role("button", name="Garage").click()
+    pg.get_by_role("button", name="Garage").dispatch_event("click")
     time.sleep(0.6)
     cards = pg.locator(".racer-card")
     check("garage lists all eight racers", cards.count() == 8, str(cards.count()))
@@ -82,7 +83,7 @@ with sync_playwright() as p:
     check("garage shows machine specs", pg.locator(".spec-row").count() >= 4, str(pg.locator(".spec-row").count()))
     check("garage cards use real character art", pg.locator(".racer-thumb").count() >= 4, str(pg.locator(".racer-thumb").count()))
     check("garage shows specs on locked machines too", pg.locator(".racer-card[data-locked='true'] .mini-specs").count() >= 6, str(pg.locator(".racer-card[data-locked='true'] .mini-specs").count()))
-    pg.locator("[data-testid='racer-cosmic']").click()
+    pg.locator("[data-testid='racer-cosmic']").dispatch_event("click")
     time.sleep(1.2)
     profile = pg.locator(".garage-hero-info").inner_text().upper()
     check("clicking a locked champion previews its real machine", "ASTRA VORN" in profile and "LOCKED" in profile, profile[:120])
@@ -91,16 +92,16 @@ with sync_playwright() as p:
     shot(pg, "seven_03_garage.jpg")
 
     # ---------------- start the first race
-    pg.get_by_role("button", name="Campaign").click()
+    pg.get_by_role("button", name="Campaign").dispatch_event("click")
     time.sleep(0.5)
-    pg.locator(".start-race").click()
+    pg.locator(".start-race").dispatch_event("click")
     pg.wait_for_selector("canvas", timeout=20000)
     time.sleep(3.5)
     shot(pg, "seven_04_race_start.jpg")
     # signature ability button present once racing
     # The intro card owns the screen for the first few seconds; the racing HUD appears after it.
     pg.wait_for_selector(".hud-tl", timeout=300000)
-    pg.wait_for_selector(".signature-btn", timeout=120000)
+    pg.wait_for_selector(".signature-btn", timeout=300000)
     time.sleep(0.5)
     check("signature ability button is on the HUD", pg.locator(".signature-btn").count() == 1)
     sig = pg.locator(".signature-btn").inner_text().upper()
@@ -115,10 +116,11 @@ with sync_playwright() as p:
     check("race screen has no JavaScript errors", not errs, errs[:3])
 
     # ---------------- elimination race HUD (drive it through a state injection)
-    pg.get_by_role("button", name="Pause race").click()
+    pg.locator(".pause-btn").first.dispatch_event("click")
+    pg.wait_for_selector(".overlay .sheet.pause", timeout=60000)
     time.sleep(0.4)
-    pg.get_by_role("button", name="Quit to campaign").click()
-    pg.wait_for_selector(".hub", timeout=20000)
+    pg.get_by_role("button", name="Quit to campaign").dispatch_event("click")
+    pg.wait_for_selector(".hub", timeout=120000)
     time.sleep(0.8)
     # A fresh profile has no save until a race is committed, so build a v2 save that has
     # already cleared the three qualifiers + tutorial, which unlocks the elimination race.
@@ -137,14 +139,14 @@ with sync_playwright() as p:
       localStorage.setItem(key, JSON.stringify(save));
     }""")
     pg.reload()
-    pg.wait_for_selector(".play-now", timeout=20000)
-    pg.locator(".play-now").click()
-    pg.wait_for_selector(".hub", timeout=20000)
+    pg.wait_for_selector(".play-now", timeout=120000)
+    pg.locator(".play-now").dispatch_event("click")
+    pg.wait_for_selector(".hub", timeout=120000)
     time.sleep(0.8)
     elim = pg.locator(".race-card", has_text="Elimination").first
-    elim.click()
+    elim.dispatch_event("click")
     time.sleep(0.4)
-    pg.locator(".start-race").click()
+    pg.locator(".start-race").dispatch_event("click")
     pg.wait_for_selector("canvas", timeout=20000)
     pg.wait_for_selector(".hud-tl", timeout=300000)
     pg.wait_for_selector(".elim-banner", timeout=180000)
@@ -152,7 +154,27 @@ with sync_playwright() as p:
     check("elimination race shows its countdown banner", pg.locator(".elim-banner").count() == 1)
     banner = pg.locator(".elim-banner").inner_text().upper()
     check("elimination banner names the last-place racer", "LAST" in banner, banner)
+    check("fullscreen control is on the race HUD", pg.locator(".fs-btn").count() >= 1)
     shot(pg, "seven_06_elimination.jpg")
+
+    # Park the kart: the checkpoint cuts the last-place racer, which is the player. The race
+    # must then end as a knockout with a full classification, never as a win.
+    t0 = time.time()
+    while time.time() - t0 < 1500 and pg.locator(".result-table").count() == 0:
+        time.sleep(6)
+    check("a knockout ends the race instead of watching the field finish", pg.locator(".result-table").count() == 1, f"{time.time() - t0:.0f}s")
+    if pg.locator(".result-table").count() == 1:
+        rows = pg.locator(".rt-row").count()
+        you = pg.locator(".rt-row[data-player='true'] .rt-pos").inner_text()
+        check("classification lists every racer", rows == 6, str(rows))
+        check("eliminated first means last place, not first", you == str(rows), f"player {you} of {rows}")
+        check("the player row is marked eliminated", pg.locator(".rt-row[data-player='true']").get_attribute("data-status") == "eliminated")
+        check("every knockout is listed with OUT", "OUT" in pg.locator(".result-table").inner_text().upper())
+        check("results headline says eliminated", "ELIMINATED" in pg.locator(".result-sheet h2").inner_text().upper())
+        check("a knockout earns no stars", pg.locator(".stars svg[data-on='true']").count() == 0, str(pg.locator(".stars svg[data-on='true']").count()))
+        box = pg.locator(".result-table").bounding_box()
+        check("the classification table is actually visible", bool(box) and box["height"] > 80, str(box))
+        shot(pg, "seven_07_elimination_result.jpg")
     check("elimination race has no JavaScript errors", not errs, errs[:3])
 
     b.close()

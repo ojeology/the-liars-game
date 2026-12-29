@@ -3,6 +3,7 @@ import { ordinal } from '../game/GameWorld';
 import type { CampaignSave, RaceDef, RacePerformance, RewardGrant } from '../game/campaign/campaign';
 import { CHARACTER_DEFS, RACER_BY_ID, stageProgress, starsFor, totalStars } from '../game/campaign/campaign';
 import { formatTime } from '../game/racing/formatTime';
+import type { StandingRow } from '../game/racing/standings';
 
 export interface RaceOutcome {
   save: CampaignSave;
@@ -33,13 +34,54 @@ function Stars({ total, earned }: { total: number; earned: number }) {
 }
 
 /**
+ * The full classification: every racer, their place, their time (or the gap to the winner)
+ * and what happened to them. This is the receipt for the whole race, not just the player.
+ */
+function ResultsTable({ rows, totalLaps, kind }: { rows: readonly StandingRow[]; totalLaps: number; kind: string }) {
+  if (!rows.length) return null;
+  const medal = ['#ffd23f', '#d8e3f5', '#e08a4b'];
+  return (
+    <div className="result-table" role="table" aria-label="Race classification">
+      <div className="rt-head" role="row">
+        <span role="columnheader">POS</span>
+        <span role="columnheader">RACER</span>
+        <span role="columnheader">{kind === 'elimination' ? 'RESULT' : 'TIME'}</span>
+      </div>
+      {rows.map((r) => (
+        <div key={r.id} className="rt-row" role="row" data-player={r.isPlayer} data-status={r.status}>
+          <span className="rt-pos" role="cell" style={{ color: medal[r.position - 1] ?? '#cfc4ea' }}>{r.position}</span>
+          <span className="rt-name" role="cell">
+            {r.name}
+            {r.isPlayer && <em>YOU</em>}
+            {r.status === 'eliminated' && <b className="rt-out">OUT #{r.eliminationOrder}</b>}
+            {r.status === 'running' && kind !== 'elimination' && <b className="rt-running">STILL RUNNING</b>}
+          </span>
+          <span className="rt-time" role="cell">
+            {r.status === 'eliminated'
+              ? '—'
+              : kind === 'elimination' && r.status === 'running'
+                ? 'SURVIVED'
+                : r.timeMs !== null
+                  ? formatTime(r.timeMs)
+                  : `LAP ${Math.min(totalLaps, r.lapsCompleted + 1)}/${totalLaps}`}
+            {r.status === 'finished' && r.position > 1 && <em>+{formatTime(r.gapMs ?? 0)}</em>}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
  * Campaign race result: position, stars earned with their conditions, the exact reward grant
  * (first-time / improvement only) and the next step. Winning a boss race unlocks that world's
  * champion AND their vehicle here — the same grant that puts them in the garage.
  */
 export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) {
   const { perf, grant, save } = outcome;
-  const won = perf.position === 1;
+  const eliminated = hud.playerEliminated === true;
+  // Surviving an elimination race is the objective even if you only scrape into third.
+  const won = eliminated ? false : race.kind === 'elimination' ? true : perf.position === 1;
   const starRes = starsFor(race, perf);
   const isTutorial = race.kind === 'tutorial';
   const isBoss = race.kind === 'boss';
@@ -60,8 +102,14 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
   else if (bossWon) { kicker = `${championName} defeated`; title = 'Territory conquered!'; }
   else if (bossLost) { kicker = 'Champion showdown'; title = `${championName} wins this one`; }
   else if (race.kind === 'elimination') {
-    kicker = 'Elimination race';
-    title = perf.position === 1 ? 'Last one standing!' : `Survived to ${ordinal(perf.position)}`;
+    const cut = hud.standings.find((r) => r.isPlayer)?.eliminationOrder ?? 0;
+    const survivors = hud.standings.filter((r) => r.status !== 'eliminated').length;
+    kicker = cut > 0
+      ? `Elimination race · cut #${cut} of ${hud.totalRacers - 3}`
+      : `Elimination race · ${survivors} left standing`;
+    title = eliminated
+      ? 'You were eliminated'
+      : perf.position === 1 ? 'Last one standing!' : `Survived to ${ordinal(perf.position)}`;
   } else { kicker = `${race.subtitle} · ${race.name}`; title = won ? 'Winner!' : `Finished ${ordinal(perf.position)}`; }
 
   return (
@@ -74,10 +122,16 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
           <p className="lead">
             {bossLost
               ? `You must finish ahead of ${championName}. Nothing was lost — everything you earned before is safe.`
+              : eliminated
+                ? `${hud.totalRacers} racers started and you were the one cut at the checkpoint — ${ordinal(perf.position)} of ${hud.totalRacers}. No stars for a knockout: get clear of the last place next time.`
               : won
                 ? `${hud.totalRacers} racers started. You beat every one of them to the line.`
                 : `${hud.totalRacers} racers started. You finished ${ordinal(perf.position)}${perf.position <= 3 ? ' — on the podium!' : '. A top-three finish earns the second star.'}`}
           </p>
+        )}
+
+        {!isTutorial && (
+          <ResultsTable rows={hud.standings} totalLaps={race.laps} kind={race.kind} />
         )}
 
         {!isBoss && !isTutorial && (
@@ -89,8 +143,8 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
                   {isTutorial ? 'Finish the solo run' : line}
                 </span>
               ))}
-              {!isTutorial && !starRes.podium && <span data-ok={false}>Finish in the top three</span>}
-              {!isTutorial && race.challenge && !starRes.challenge && <span data-ok={false}>{race.challenge.label}</span>}
+              {!isTutorial && race.kind !== 'elimination' && !starRes.podium && <span data-ok={false}>Finish in the top three</span>}
+              {!isTutorial && race.kind !== 'elimination' && race.challenge && !starRes.challenge && <span data-ok={false}>{race.challenge.label}</span>}
             </div>
           </div>
         )}
@@ -151,17 +205,23 @@ export function RaceResults({ hud, race, outcome, onRetry, onContinue }: Props) 
         )}
 
         <div className="row result-actions">
-          {bossLost ? (
+          {eliminated && (
+            <>
+              <button type="button" className="btn-main" onClick={onRetry}>Race again</button>
+              <button type="button" className="btn-side" onClick={onContinue}>Back to campaign</button>
+            </>
+          )}
+          {!eliminated && bossLost ? (
             <>
               <button type="button" className="btn-main" onClick={onRetry}>Try again</button>
               <button type="button" className="btn-side" onClick={onContinue}>Back to campaign</button>
             </>
-          ) : (
+          ) : !eliminated ? (
             <>
               <button type="button" className="btn-main" onClick={onContinue}>Continue</button>
               <button type="button" className="btn-side" onClick={onRetry}>Race again</button>
             </>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

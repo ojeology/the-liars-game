@@ -667,7 +667,8 @@ button {
 @keyframes wrong-way-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }
 
 /* ------------------------------------------------------------------ compact campaign hub */
-.hub-campaign { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 0 0 auto; }
+.hub-campaign { display: flex; flex-direction: column; gap: 8px; min-height: 0; flex: 1 1 auto; overflow-y: auto; }
+.hub-campaign > * { flex: 0 0 auto; }
 .world-strip { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
 .world-strip::-webkit-scrollbar { display: none; }
 .world-strip .world-tab {
@@ -745,7 +746,7 @@ button {
   background: linear-gradient(180deg, rgba(12, 4, 30, 0.82), rgba(12, 4, 30, 0.55) 45%, rgba(12, 4, 30, 0.86));
 }
 .world-brief {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: auto;
+  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px;
   padding: 10px 14px; border-radius: 14px; background: rgba(10, 4, 26, 0.72);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -767,3 +768,46 @@ button {
 .champ-copy b { font-size: clamp(13px, 2vh, 17px); font-weight: 900; font-style: italic; color: #fff; }
 .champ-copy span { font-size: 10.5px; color: #cbbfe6; }
 .champ-copy em { font-style: normal; font-size: 10px; color: #ffd23f; }
+
+/* ============================ race classification table */
+.result-sheet > * { flex: 0 0 auto; }
+.result-table {
+  flex: 0 0 auto;
+  display: grid; gap: 2px; margin: 10px 0 12px; border-radius: 12px; overflow: hidden;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.09);
+}
+.rt-head, .rt-row { display: grid; grid-template-columns: 44px 1fr 132px; align-items: center; gap: 8px; padding: 5px 10px; }
+.rt-head { background: rgba(255, 255, 255, 0.05); }
+.rt-head span { font-size: 9px; letter-spacing: 0.16em; color: #a99bd0; font-weight: 900; }
+.rt-head span:last-child { text-align: right; }
+.rt-row + .rt-row { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.rt-row[data-player='true'] { background: rgba(255, 176, 46, 0.16); }
+.rt-row[data-status='eliminated'] { opacity: 0.72; }
+.rt-pos { font-size: 15px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.rt-name { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #f2ecff; min-width: 0; }
+.rt-name em { font-style: normal; font-size: 8px; letter-spacing: 0.14em; padding: 1px 4px; border-radius: 4px; background: #ffb02e; color: #2a0f5c; font-weight: 900; }
+.rt-name b { font-size: 8px; letter-spacing: 0.12em; padding: 1px 4px; border-radius: 4px; font-weight: 900; }
+.rt-name .rt-out { background: rgba(255, 64, 84, 0.22); color: #ff8a95; }
+.rt-name .rt-running { background: rgba(255, 255, 255, 0.1); color: #cfc4ea; }
+.rt-time { display: flex; align-items: baseline; justify-content: flex-end; gap: 6px; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; color: #fff; }
+.rt-time em { font-style: normal; font-size: 10px; color: #a99bd0; font-weight: 700; }
+
+/* ============================ fullscreen control */
+.fs-btn {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  padding: 7px 11px; border-radius: 12px; font-size: 11px; font-weight: 900;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  color: #e9e2ff; background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16); transition: transform 0.12s, background 0.12s;
+}
+.fs-btn:hover { background: rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+.fs-btn[aria-pressed='true'] { color: #2a0f5c; background: #ffd23f; border-color: #ffb02e; }
+.fs-btn.is-compact { padding: 0; width: 34px; height: 34px; justify-content: center; border-radius: 50%; }
+.hud-fs { position: relative; }
+.hub-fs { margin-left: auto; margin-right: 8px; }
+@media (max-width: 900px) { .fs-btn span { display: none; } .fs-btn { padding: 8px; } }
+.fs-hint {
+  position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 90;
+  padding: 9px 14px; border-radius: 12px; font-size: 11.5px; font-weight: 700; color: #fff;
+  background: rgba(16, 6, 38, 0.94); border: 1px solid rgba(255, 210, 63, 0.5); max-width: 78vw; text-align: center;
+}

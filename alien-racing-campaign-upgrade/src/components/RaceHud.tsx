@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ordinal, type GameWorld, type HudSnapshot } from '../game/GameWorld';
 import { formatTime } from '../game/racing/formatTime';
 import { RaceMap } from './RaceMap';
+import { FullscreenButton } from './FullscreenButton';
 import { EmpNovaIcon, PowerUpIcon, PowerUpSlot, ShockwaveIcon } from './PowerUpSlot';
 import type { PlayerPowerUp } from '../game/powerups/powerupTypes';
 
@@ -189,6 +190,7 @@ function PauseMenu({ world, hud, sfxMuted, musicMuted, onToggleSfx, onToggleMusi
           <button type="button" className="btn-side" onClick={tap(onToggleMusic)}>Music {musicMuted ? 'off' : 'on'}</button>
           <button type="button" className="btn-side" onClick={tap(() => world.cycleCameraMode())}>Camera {hud.cameraMode}</button>
         </div>
+        <FullscreenButton compact={false} hotkey={false} className="pause-fs" />
         <button type="button" className="btn-side" onClick={tap(onQuit)}>Quit to campaign</button>
       </div>
     </div>
@@ -281,6 +283,7 @@ export function RaceHud(props: RaceHudProps) {
         <>
           <div className="hud-tl"><Standing hud={hud} /></div>
           <div className="hud-tr">
+            <FullscreenButton compact className="hud-fs" />
             <button type="button" className="pause-btn" aria-label="Pause race" onClick={() => { world.playUiClick(); world.togglePause(); }}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z" fill="currentColor" /></svg>
             </button>

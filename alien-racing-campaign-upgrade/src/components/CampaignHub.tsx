@@ -10,6 +10,7 @@ import {
   type CampaignSave, type CosmeticSlot, type RaceId, type StageId,
 } from '../game/campaign/campaign';
 import { COSMETIC_SLOT_LABEL } from '../game/campaign/campaignData';
+import { FullscreenButton } from './FullscreenButton';
 import { RACER_BY_ID, SPEC_LABELS, specsForRacer, type RacerSpecs } from '../game/campaign/worldData';
 import { GaragePreview } from './GaragePreview';
 import { renderRacerThumbnail } from '../game/garage/portraits';
@@ -154,6 +155,7 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
             <span className="wallet style"><i>◆</i> {save.styleTokens} <small>Style Tokens</small></span>
             <span className="wallet stars"><i>★</i> {stars}/{starPool} <small>Stars</small></span>
           </div>
+          <FullscreenButton className="hub-fs" />
           <nav className="hub-nav" aria-label="Campaign sections">
             {nav.map((n) => (
               <button key={n.id} type="button" className="hub-tab" aria-pressed={view === n.id} onClick={() => { setNote(null); setView(n.id); }}>{n.label}</button>
