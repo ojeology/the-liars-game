@@ -2,6 +2,8 @@ import { isGreenPowerUp, PlayerPowerUp, POWERUP } from './powerupTypes';
 
 export type PowerUpEvent =
   | { type: 'collected'; powerUp: PlayerPowerUp }
+  /** The new pickup REPLACED what was held (single slot; the HUD announces the swap). */
+  | { type: 'replaced'; powerUp: PlayerPowerUp; previous: PlayerPowerUp }
   | { type: 'rejectedFull' }
   | { type: 'activated'; powerUp: PlayerPowerUp }
   | { type: 'shieldAbsorbed' }
@@ -9,8 +11,11 @@ export type PowerUpEvent =
 
 /**
  * The player's single power-up slot and the active effects.
- * Nothing here runs without an explicit call to activate(), and a stored ability is
- * never overwritten or activated automatically.
+ *
+ * Driving over a gate always gives the player the power on the gate: if the slot is
+ * already occupied the new pickup REPLACES the old one immediately (no "slot full"
+ * blocking, no need to burn the old power first). Nothing here ever activates itself —
+ * only an explicit activate() call fires a power.
  */
 export class PlayerPowerUps {
   /** The single stored power-up slot. Null when empty. */
@@ -40,8 +45,9 @@ export class PlayerPowerUps {
    */
   store(powerUp: unknown): PowerUpEvent {
     if (!isGreenPowerUp(powerUp)) return { type: 'rejectedFull' };
-    if (this.held !== null) return { type: 'rejectedFull' };
+    const previous = this.held;
     this.held = powerUp;
+    if (previous && previous !== powerUp) return { type: 'replaced', powerUp, previous };
     return { type: 'collected', powerUp };
   }
 

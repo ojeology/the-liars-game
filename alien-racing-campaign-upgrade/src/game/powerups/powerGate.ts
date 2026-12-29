@@ -73,7 +73,8 @@ export type CollectResult =
  *    and Earth Shockwave is never awarded by any gate;
  *  - cooldown (5s) is stored on the gate and blocks every racer until it reaches 0;
  *  - a kart must leave the gate footprint before it can collect from it again;
- *  - if a racer's slot is full, they pass through with no reward and the gate stays ready
+ *  - a pickup always replaces what is already held (single slot, no blocking), for the
+ *    player and for the AI alike; the gate still goes on cooldown
  *    for someone whose slot is free (consistent rule, never overwrites).
  */
 export class PowerGateSystem {
@@ -159,7 +160,8 @@ export class PowerGateSystem {
     racerId: string,
     x: number,
     z: number,
-    slotFull: boolean,
+    /** Kept for API compatibility: the single slot now always accepts (and replaces). */
+    _slotFull: boolean,
   ): CollectResult[] {
     const events: CollectResult[] = [];
     for (const gate of this.gates) {
@@ -180,10 +182,7 @@ export class PowerGateSystem {
           events.push({ outcome: 'cooling', gateId: gate.spec.id });
           continue;
         }
-        if (slotFull) {
-          events.push({ outcome: 'full', gateId: gate.spec.id });
-          continue;
-        }
+        // Single slot: taking the mine replaces whatever was held (never blocks).
         gate.cooldownRemaining = this.cooldownSeconds;
         gate.glow = 1;
         this.awardedCounts.pulseMine += 1;
@@ -196,12 +195,8 @@ export class PowerGateSystem {
         if (racerId === 'player') events.push({ outcome: 'cooling', gateId: gate.spec.id });
         continue;
       }
-      // Player and AI opponents collect from green gates under the same rules.
-      if (slotFull) {
-        // Slot is occupied: pass through cleanly without overwriting; gate stays ready.
-        if (racerId === 'player') events.push({ outcome: 'full', gateId: gate.spec.id });
-        continue;
-      }
+      // Player and AI opponents collect from green gates under the same rules: the new
+      // pickup replaces whatever is held, so a gate is never wasted.
 
       const powerUp: PlayerPowerUp = this.pool[Math.floor(this.random() * this.pool.length) % this.pool.length];
       gate.cooldownRemaining = this.cooldownSeconds;

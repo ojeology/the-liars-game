@@ -30,6 +30,14 @@ const PALETTES: Record<WorldTheme, TerrainPalette> = {
   dusk: { low: 0xa8763e, mid: 0x8a5a52, high: 0x6e4a63, rock: 0x5e4a63, snow: 0xffe9d9, bed: 0x7a5c40 },
   night: { low: 0x175263, mid: 0x1c3a5e, high: 0x3a4470, rock: 0x3a3f66, snow: 0xbcd8ff, bed: 0x102a3a },
   robot: { low: 0x6e4234, mid: 0x54343a, high: 0x6e4a4a, rock: 0x5e3f38, snow: 0xd8c8bd, bed: 0x3f2a26 },
+  // Seven-world palettes: each world reads differently even from a distance.
+  robotCity: { low: 0x4a3a3a, mid: 0x6b4038, high: 0x8a5a4a, rock: 0x3f3438, snow: 0xd8c8bd, bed: 0x2a1e1e },
+  jungle: { low: 0x2f8f4a, mid: 0x1f6f52, high: 0x2a8a6e, rock: 0x3f5a44, snow: 0xd8ffe0, bed: 0x14402f },
+  volcano: { low: 0x3a221a, mid: 0x55261a, high: 0x7a3524, rock: 0x2a1a16, snow: 0xffd9a8, bed: 0x8a2a10 },
+  ice: { low: 0xdfeef8, mid: 0xc8e2f2, high: 0xeaf7ff, rock: 0x8aa8bc, snow: 0xffffff, bed: 0x8ec8e0 },
+  desert: { low: 0xe8c98a, mid: 0xd8a86a, high: 0xc08a54, rock: 0x9a6a3a, snow: 0xfff4d8, bed: 0xb08a4a },
+  ocean: { low: 0x1f6a7a, mid: 0x14505f, high: 0x2a8a92, rock: 0x123840, snow: 0xd8ffff, bed: 0x08202a },
+  cosmic: { low: 0x2a2444, mid: 0x1e1a35, high: 0x3a2a5a, rock: 0x2a2440, snow: 0xe0d0ff, bed: 0x100c1e },
 };
 
 /** Lake basins [centreX, centreZ, radius] — keep in sync with environment.ts water discs. */

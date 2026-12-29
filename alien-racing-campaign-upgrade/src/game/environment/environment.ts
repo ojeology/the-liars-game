@@ -20,7 +20,10 @@ function mulberry32(seed: number): () => number {
 }
 
 /** Per-race visual themes (Beach-Buggy-style: every race looks like a different world). */
-export type WorldTheme = 'beach' | 'alien' | 'dusk' | 'night' | 'robot';
+export type WorldTheme =
+  | 'beach' | 'alien' | 'dusk' | 'night' | 'robot'
+  // seven-world campaign themes
+  | 'robotCity' | 'jungle' | 'volcano' | 'ice' | 'desert' | 'ocean' | 'cosmic';
 
 export interface WorldThemeSpec {
   skyTop: number; skyMid: number; skyHorizon: number;
@@ -36,6 +39,20 @@ export const WORLD_THEMES: Record<WorldTheme, WorldThemeSpec> = {
   dusk: { skyTop: 0x3a1654, skyMid: 0xb23a7d, skyHorizon: 0xff9a4a, fog: 0xf0a06a, fogNear: 400, fogFar: 1550, hemiSky: 0xffc4a3, hemiGround: 0x6b4a5e, hemiInt: 1.15, sunColor: 0xffb066, sunInt: 1.9, groundTint: 0xffd9c0, lake: 0xff8fb1, lamp: 0xffc46b },
   night: { skyTop: 0x070418, skyMid: 0x1c0f3d, skyHorizon: 0x4a2a7a, fog: 0x2a1a52, fogNear: 330, fogFar: 1350, hemiSky: 0x8a7ad8, hemiGround: 0x1c3a34, hemiInt: 0.95, sunColor: 0xbcd8ff, sunInt: 1.25, groundTint: 0xbfa8e8, lake: 0x2de2e6, lamp: 0x9df3ff },
   robot: { skyTop: 0x1a0508, skyMid: 0x5c1420, skyHorizon: 0xb23a2e, fog: 0x7a2a30, fogNear: 300, fogFar: 1250, hemiSky: 0xff9a8a, hemiGround: 0x3a2020, hemiInt: 1.0, sunColor: 0xff8a5e, sunInt: 1.6, groundTint: 0xd8a08a, lake: 0xff5a3c, lamp: 0xff7a4a },
+  // Robot Territory: smoggy industrial dusk over an automated foundry city.
+  robotCity: { skyTop: 0x1b1024, skyMid: 0x6b2a2e, skyHorizon: 0xff9a4a, fog: 0x8a4a3a, fogNear: 280, fogFar: 1200, hemiSky: 0xffb894, hemiGround: 0x3a2a2e, hemiInt: 1.05, sunColor: 0xffb066, sunInt: 1.7, groundTint: 0xc89a8a, lake: 0xff7a2e, lamp: 0xffc46b },
+  // Alien Jungle: dense teal-green canopy, heavy humid haze.
+  jungle: { skyTop: 0x03231a, skyMid: 0x10604a, skyHorizon: 0x9dffa8, fog: 0x2f8a5e, fogNear: 220, fogFar: 1000, hemiSky: 0xb6ffcc, hemiGround: 0x123a26, hemiInt: 1.25, sunColor: 0xd7ffb0, sunInt: 1.55, groundTint: 0x7ce0a0, lake: 0x4dffd0, lamp: 0xb6ff8a },
+  // Volcanic Planet: ash-black sky, glowing rim, lava light from below.
+  volcano: { skyTop: 0x140200, skyMid: 0x5e1405, skyHorizon: 0xff7a2e, fog: 0x8a3010, fogNear: 180, fogFar: 900, hemiSky: 0xff9a5a, hemiGround: 0x2a0a04, hemiInt: 1.15, sunColor: 0xff8a3a, sunInt: 1.9, groundTint: 0xd08a6a, lake: 0xff4a1f, lamp: 0xff9a3a },
+  // Frozen World: pale blue-white with a low blazing sun.
+  ice: { skyTop: 0x4a8ac0, skyMid: 0xa8d8f0, skyHorizon: 0xffffff, fog: 0xdff2ff, fogNear: 320, fogFar: 1500, hemiSky: 0xffffff, hemiGround: 0x9ec8e0, hemiInt: 1.45, sunColor: 0xffffff, sunInt: 2.1, groundTint: 0xeaf8ff, lake: 0x8df0ff, lamp: 0xffffff },
+  // Desert Wasteland: hard blue sky, dust on the horizon.
+  desert: { skyTop: 0x24568f, skyMid: 0x9fcbe8, skyHorizon: 0xffd98a, fog: 0xf0d2a0, fogNear: 360, fogFar: 1450, hemiSky: 0xfff0cc, hemiGround: 0xb08a4a, hemiInt: 1.4, sunColor: 0xfff0c0, sunInt: 2.2, groundTint: 0xf0d29a, lake: 0x59d6c8, lamp: 0xfff0c0 },
+  // Ocean Planet: deep-sea pressure, light filtering down through water.
+  ocean: { skyTop: 0x01132c, skyMid: 0x0a4a7a, skyHorizon: 0x59f3ff, fog: 0x0f5a7a, fogNear: 150, fogFar: 850, hemiSky: 0x8dfaff, hemiGround: 0x062a38, hemiInt: 1.2, sunColor: 0xb0fbff, sunInt: 1.45, groundTint: 0x7ad8e0, lake: 0x2de2e6, lamp: 0x7dfff0 },
+  // Cosmic Frontier: station at night, nebula and hard starlight.
+  cosmic: { skyTop: 0x02000a, skyMid: 0x1a0a3a, skyHorizon: 0xa05aff, fog: 0x1e1236, fogNear: 260, fogFar: 1250, hemiSky: 0xc8a6ff, hemiGround: 0x0d0818, hemiInt: 1.05, sunColor: 0xfff0c0, sunInt: 1.5, groundTint: 0xb0a0d8, lake: 0xc8a6ff, lamp: 0xff6bd9 },
 };
 
 /** Adds sky, fog, lights, celestial ringed planet, and ground to the scene. */

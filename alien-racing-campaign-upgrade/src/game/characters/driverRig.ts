@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Character, createCharacter, curl, reach, setWorldQuaternion } from './character';
+import { Character, CharacterBuild, createCharacter, curl, reach, setWorldQuaternion } from './character';
 
 /**
  * Seats a skinned character in a kart and animates it.
@@ -117,11 +117,15 @@ export interface DriverRig {
 const DRIVER_SCALE = 1.16;
 const WHEEL_RADIUS = 0.27;
 
-export function createDriverRig(style: DriverStyle, anchors: DriverAnchors, palette?: Record<string, number>): DriverRig {
-  const c: Character = createCharacter(style === 'human' ? 'hero' : 'zarnok', palette);
+export function createDriverRig(
+  style: DriverStyle, anchors: DriverAnchors, palette?: Record<string, number>, build?: Partial<CharacterBuild>,
+): DriverRig {
+  const c: Character = createCharacter(style === 'human' ? 'hero' : 'zarnok', palette, build);
   const hips = c.bone('Hips');
   const hipRest = hips.position.clone();
-  c.root.scale.setScalar(DRIVER_SCALE);
+  // `build.overall` was applied inside createCharacter; keep the driver scale on top of it.
+  const overall = build?.overall ?? 1;
+  c.root.scale.multiplyScalar(DRIVER_SCALE / overall);
   c.root.position.copy(anchors.seat).sub(new THREE.Vector3(hipRest.x, hipRest.y, hipRest.z).multiplyScalar(DRIVER_SCALE));
   anchors.frame.add(c.root);
 

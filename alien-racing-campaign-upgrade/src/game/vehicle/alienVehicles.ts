@@ -103,6 +103,96 @@ function addCrest(body: THREE.Object3D, headPos: THREE.Vector3, spec: OpponentSp
       spike.rotation.x = -0.35;
       g.add(spike);
     }
+  } else if (spec.crest === 'crown') {
+    // A jagged metal crown: the champion's right to rule, visible from the chase camera.
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.022, 6, 18), glowMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.set(0, 0.2, 0);
+    g.add(band);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.2, 4), colorMat);
+      spike.position.set(Math.cos(a) * 0.15, 0.3, Math.sin(a) * 0.15);
+      spike.rotation.z = Math.cos(a) * 0.35;
+      spike.rotation.x = -Math.sin(a) * 0.35;
+      g.add(spike);
+    }
+  } else if (spec.crest === 'tentacles') {
+    // Tentacle hair: five curling strands that sway (rotated a little each frame by the
+    // vehicle's animation loop reading group.userData.sway).
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const tentacle = new THREE.Group();
+      tentacle.position.set(Math.cos(a) * 0.12, 0.16, Math.sin(a) * 0.12);
+      let parent: THREE.Object3D = tentacle;
+      for (let seg = 0; seg < 3; seg++) {
+        const piece = new THREE.Mesh(new THREE.CylinderGeometry(0.032 - seg * 0.007, 0.038 - seg * 0.007, 0.13, 5), seg === 2 ? glowMat : colorMat);
+        piece.position.y = 0.065;
+        const joint = new THREE.Group();
+        joint.position.y = seg === 0 ? 0 : 0.125;
+        joint.rotation.z = Math.cos(a) * 0.22 + seg * 0.12;
+        joint.add(piece);
+        parent.add(joint);
+        parent = joint;
+      }
+      g.add(tentacle);
+    }
+  } else if (spec.crest === 'crystal') {
+    // Grown crystal antlers: tall, faceted, glowing at the tips.
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 3; i++) {
+        const shard = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.2 + i * 0.08, 5), i === 2 ? glowMat : colorMat);
+        shard.position.set(s * (0.1 + i * 0.045), 0.24 + i * 0.06, (i - 1) * 0.06);
+        shard.rotation.z = -s * (0.25 + i * 0.1);
+        g.add(shard);
+      }
+    }
+  } else if (spec.crest === 'mandibles') {
+    // Insect mandibles: two curved pincers in front of the face plus two feelers.
+    for (const s of [-1, 1]) {
+      const pincer = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.26, 5), colorMat);
+      pincer.position.set(s * 0.1, 0.02, 0.16);
+      pincer.rotation.set(1.15, 0, s * 0.5);
+      g.add(pincer);
+      const feeler = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.3, 4), glowMat);
+      feeler.position.set(s * 0.13, 0.26, 0.06);
+      feeler.rotation.set(0.2, 0, -s * 0.55);
+      g.add(feeler);
+    }
+  } else if (spec.crest === 'plumes') {
+    // Feather/mane plumes for the desert champion.
+    for (let i = 0; i < 7; i++) {
+      const a = -0.9 + (i / 6) * 1.8;
+      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.34, 4), i % 2 ? glowMat : colorMat);
+      plume.position.set(Math.sin(a) * 0.16, 0.26, -0.04 - Math.cos(a) * 0.05);
+      plume.rotation.set(-0.35 - Math.cos(a) * 0.2, 0, Math.sin(a) * 0.6);
+      g.add(plume);
+    }
+  } else if (spec.crest === 'orbit') {
+    // Hovering orbital rings + satellites: the cosmic champion's halo.
+    for (let i = 0; i < 2; i++) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2 + i * 0.07, 0.012, 5, 20), glowMat);
+      ring.position.set(0, 0.26 + i * 0.05, 0);
+      ring.rotation.set(Math.PI / 2 + 0.3 - i * 0.5, i * 0.6, 0);
+      g.add(ring);
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), colorMat);
+      moon.position.set(Math.cos(a) * 0.24, 0.28, Math.sin(a) * 0.24);
+      g.add(moon);
+    }
+  } else if (spec.crest === 'visor') {
+    // A wrap-around holographic visor band with two glowing sensor dots.
+    const visor = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.028, 6, 22, Math.PI * 1.1), glowMat);
+    visor.position.set(0, 0.12, 0.02);
+    visor.rotation.set(Math.PI / 2, 0, Math.PI - 0.15);
+    g.add(visor);
+    for (const s of [-1, 1]) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), glowMat);
+      dot.position.set(s * 0.07, 0.12, 0.13);
+      g.add(dot);
+    }
   } else if (spec.crest === 'fin') {
     const fin = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 4), glowMat);
     fin.position.set(0, 0.32, -0.05);
@@ -124,7 +214,7 @@ function driverPoseFromState(state: KartState, result: RaceResult): DriverPose {
 function attachDriver(root: THREE.Group, body: THREE.Group, spec: OpponentSpec, seat: THREE.Vector3, wheel: THREE.Object3D, pedals: [THREE.Vector3, THREE.Vector3], leanX: number, steerMax: number) {
   const driver: DriverRig = createDriverRig('alien', {
     frame: body, kartRoot: root, wheel, seat, pedalAccel: pedals[0], pedalBrake: pedals[1],
-  }, spec.driverPalette);
+  }, spec.driverPalette, spec.build);
   driver.root.rotation.x = leanX;
   root.updateMatrixWorld(true);
   // Keep the crest at the head position measured in the vehicle body's local space.
@@ -215,6 +305,57 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
     body.add(k.build(litMat, glowMat));
     wheels.push({ x: -1.16, y: 0.72, z: 1.78, r: 0.72, w: 0.52, front: true }, { x: 1.16, y: 0.72, z: 1.78, r: 0.72, w: 0.52, front: true }, { x: -1.16, y: 0.72, z: -0.3, r: 0.72, w: 0.52, front: false }, { x: 1.16, y: 0.72, z: -0.3, r: 0.72, w: 0.52, front: false }, { x: -1.16, y: 0.72, z: -1.45, r: 0.72, w: 0.52, front: false }, { x: 1.16, y: 0.72, z: -1.45, r: 0.72, w: 0.52, front: false });
     seat.set(0, 2.02, 1.0); wheelObj.position.set(0, 2.42, 1.6); wheelObj.rotation.x = 0.35; pedals = [new THREE.Vector3(-0.24, 1.52, 1.85), new THREE.Vector3(0.24, 1.52, 1.85)]; leanX = 0; steerMax = 0.3; wheelObj.scale.setScalar(1.25);
+  } else if (kind === 'mech') {
+    // ROBOT CHAMPION: a walking-machine style battle kart — four legs' worth of wheels,
+    // a glowing reactor core, armoured pauldrons and two claw arms reaching forward.
+    const k = new Kit();
+    k.add(box(2.0, 0.55, 3.0), p.body, 0, 1.05, 0).add(box(1.7, 0.75, 1.4), p.body2, 0, 1.55, 0.35)
+      .add(box(2.35, 0.35, 0.6), p.accent, 0, 1.15, 1.6).add(box(2.25, 0.3, 0.5), p.body2, 0, 1.2, -1.55)
+      .add(cyl(0.42, 0.42, 0.5), p.body2, -0.85, 1.85, -0.3, 0, 0, Math.PI / 2).add(cyl(0.42, 0.42, 0.5), p.body2, 0.85, 1.85, -0.3, 0, 0, Math.PI / 2)
+      .add(new THREE.SphereGeometry(0.3, 14, 10), p.glow, 0, 1.62, 0.78, 0, 0, 0, true)
+      .add(box(0.16, 0.7, 0.16), p.accent, -1.0, 2.15, 0.1).add(box(0.16, 0.7, 0.16), p.accent, 1.0, 2.15, 0.1)
+      .add(box(0.9, 0.12, 0.12), p.glow, 0, 2.42, 0.1, 0, 0, 0, true);
+    body.add(k.build(litMat, glowMat));
+    // Pauldron cones + claw arms (static geometry, animated by the body sway).
+    for (const s of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.5, 6), new THREE.MeshLambertMaterial({ color: p.accent }));
+      pauldron.position.set(s * 1.0, 1.98, 0.45);
+      pauldron.rotation.z = -s * 0.3;
+      body.add(pauldron);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.9), new THREE.MeshLambertMaterial({ color: p.body2 }));
+      arm.position.set(s * 0.95, 1.5, 1.5);
+      body.add(arm);
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.44, 4), new THREE.MeshBasicMaterial({ color: p.glow }));
+      claw.position.set(s * 0.95, 1.5, 2.0);
+      claw.rotation.x = Math.PI / 2;
+      body.add(claw);
+    }
+    wheels.push(
+      { x: -1.25, y: 0.85, z: 1.25, r: 0.85, w: 0.6, front: true }, { x: 1.25, y: 0.85, z: 1.25, r: 0.85, w: 0.6, front: true },
+      { x: -1.25, y: 0.85, z: -1.25, r: 0.85, w: 0.6, front: false }, { x: 1.25, y: 0.85, z: -1.25, r: 0.85, w: 0.6, front: false },
+    );
+    seat.set(0, 1.72, 0.2); wheelObj.position.set(0, 1.95, 0.95); wheelObj.rotation.x = 0.3;
+    pedals = [new THREE.Vector3(-0.22, 1.25, 0.95), new THREE.Vector3(0.22, 1.25, 0.95)];
+    leanX = 0.05; steerMax = 0.32; wheelObj.scale.setScalar(1.2);
+  } else if (kind === 'star') {
+    // COSMIC CHAMPION: a hovering star-cruiser — spherical hull in a halo cage, swept
+    // nacelles and a bright singularity drive.
+    const k = new Kit();
+    const hull = new THREE.SphereGeometry(0.95, 18, 12); hull.scale(1.05, 0.72, 1.55);
+    k.add(hull, p.body, 0, 1.05, 0)
+      .add(new THREE.TorusGeometry(1.15, 0.08, 6, 30), p.glow, 0, 1.05, 0, Math.PI / 2, 0, 0, true)
+      .add(new THREE.TorusGeometry(0.85, 0.06, 6, 26), p.accent, 0, 1.05, 0, Math.PI / 2, 0.35, 0, true)
+      .add(box(0.5, 0.22, 1.9), p.body2, -1.15, 0.95, -0.15).add(box(0.5, 0.22, 1.9), p.body2, 1.15, 0.95, -0.15)
+      .add(cyl(0.16, 0.1, 0.5, 12), p.glow, -1.15, 0.95, -1.25, Math.PI / 2, 0, 0, true)
+      .add(cyl(0.16, 0.1, 0.5, 12), p.glow, 1.15, 0.95, -1.25, Math.PI / 2, 0, 0, true)
+      .add(box(0.85, 0.1, 0.4), p.accent, 0, 0.75, 1.55, 0.3, 0, 0);
+    body.add(k.build(litMat, glowMat));
+    hoverBob = 1;
+    seat.set(0, 1.32, -0.25); wheelObj.position.set(0, 1.55, 0.62); wheelObj.rotation.x = 0.35;
+    pedals = [new THREE.Vector3(-0.22, 0.95, 0.42), new THREE.Vector3(0.22, 0.95, 0.42)];
+    leanX = 0.08; steerMax = 0.4; wheelObj.scale.setScalar(1.1);
+    (body as THREE.Group & { __hoverBaseY?: number }).__hoverBaseY = 0.14;
+    body.position.y = 0.14;
   } else if (kind === 'hover') {
     const k = new Kit();
     // Lifted, rounded hover pod with glowing lift rings and outrigger pods.
@@ -315,7 +456,58 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
       addMesh(new THREE.SphereGeometry(0.13, 10, 8), glow, 0, 3.35, 1.6);
       addMesh(new THREE.BoxGeometry(1.9, 0.1, 0.12), glow, 0, 1.25, 3.0);
       for (const sd of [-1, 1]) addMesh(new THREE.BoxGeometry(0.08, 0.2, 2.0), glow, sd * 1.06, 1.7, -0.7);
-    } else if (kind === 'hover') {
+    } else if (kind === 'mech') {
+    // ROBOT CHAMPION: a walking-machine style battle kart — four legs' worth of wheels,
+    // a glowing reactor core, armoured pauldrons and two claw arms reaching forward.
+    const k = new Kit();
+    k.add(box(2.0, 0.55, 3.0), p.body, 0, 1.05, 0).add(box(1.7, 0.75, 1.4), p.body2, 0, 1.55, 0.35)
+      .add(box(2.35, 0.35, 0.6), p.accent, 0, 1.15, 1.6).add(box(2.25, 0.3, 0.5), p.body2, 0, 1.2, -1.55)
+      .add(cyl(0.42, 0.42, 0.5), p.body2, -0.85, 1.85, -0.3, 0, 0, Math.PI / 2).add(cyl(0.42, 0.42, 0.5), p.body2, 0.85, 1.85, -0.3, 0, 0, Math.PI / 2)
+      .add(new THREE.SphereGeometry(0.3, 14, 10), p.glow, 0, 1.62, 0.78, 0, 0, 0, true)
+      .add(box(0.16, 0.7, 0.16), p.accent, -1.0, 2.15, 0.1).add(box(0.16, 0.7, 0.16), p.accent, 1.0, 2.15, 0.1)
+      .add(box(0.9, 0.12, 0.12), p.glow, 0, 2.42, 0.1, 0, 0, 0, true);
+    body.add(k.build(litMat, glowMat));
+    // Pauldron cones + claw arms (static geometry, animated by the body sway).
+    for (const s of [-1, 1]) {
+      const pauldron = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.5, 6), new THREE.MeshLambertMaterial({ color: p.accent }));
+      pauldron.position.set(s * 1.0, 1.98, 0.45);
+      pauldron.rotation.z = -s * 0.3;
+      body.add(pauldron);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.9), new THREE.MeshLambertMaterial({ color: p.body2 }));
+      arm.position.set(s * 0.95, 1.5, 1.5);
+      body.add(arm);
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.44, 4), new THREE.MeshBasicMaterial({ color: p.glow }));
+      claw.position.set(s * 0.95, 1.5, 2.0);
+      claw.rotation.x = Math.PI / 2;
+      body.add(claw);
+    }
+    wheels.push(
+      { x: -1.25, y: 0.85, z: 1.25, r: 0.85, w: 0.6, front: true }, { x: 1.25, y: 0.85, z: 1.25, r: 0.85, w: 0.6, front: true },
+      { x: -1.25, y: 0.85, z: -1.25, r: 0.85, w: 0.6, front: false }, { x: 1.25, y: 0.85, z: -1.25, r: 0.85, w: 0.6, front: false },
+    );
+    seat.set(0, 1.72, 0.2); wheelObj.position.set(0, 1.95, 0.95); wheelObj.rotation.x = 0.3;
+    pedals = [new THREE.Vector3(-0.22, 1.25, 0.95), new THREE.Vector3(0.22, 1.25, 0.95)];
+    leanX = 0.05; steerMax = 0.32; wheelObj.scale.setScalar(1.2);
+  } else if (kind === 'star') {
+    // COSMIC CHAMPION: a hovering star-cruiser — spherical hull in a halo cage, swept
+    // nacelles and a bright singularity drive.
+    const k = new Kit();
+    const hull = new THREE.SphereGeometry(0.95, 18, 12); hull.scale(1.05, 0.72, 1.55);
+    k.add(hull, p.body, 0, 1.05, 0)
+      .add(new THREE.TorusGeometry(1.15, 0.08, 6, 30), p.glow, 0, 1.05, 0, Math.PI / 2, 0, 0, true)
+      .add(new THREE.TorusGeometry(0.85, 0.06, 6, 26), p.accent, 0, 1.05, 0, Math.PI / 2, 0.35, 0, true)
+      .add(box(0.5, 0.22, 1.9), p.body2, -1.15, 0.95, -0.15).add(box(0.5, 0.22, 1.9), p.body2, 1.15, 0.95, -0.15)
+      .add(cyl(0.16, 0.1, 0.5, 12), p.glow, -1.15, 0.95, -1.25, Math.PI / 2, 0, 0, true)
+      .add(cyl(0.16, 0.1, 0.5, 12), p.glow, 1.15, 0.95, -1.25, Math.PI / 2, 0, 0, true)
+      .add(box(0.85, 0.1, 0.4), p.accent, 0, 0.75, 1.55, 0.3, 0, 0);
+    body.add(k.build(litMat, glowMat));
+    hoverBob = 1;
+    seat.set(0, 1.32, -0.25); wheelObj.position.set(0, 1.55, 0.62); wheelObj.rotation.x = 0.35;
+    pedals = [new THREE.Vector3(-0.22, 0.95, 0.42), new THREE.Vector3(0.22, 0.95, 0.42)];
+    leanX = 0.08; steerMax = 0.4; wheelObj.scale.setScalar(1.1);
+    (body as THREE.Group & { __hoverBaseY?: number }).__hoverBaseY = 0.14;
+    body.position.y = 0.14;
+  } else if (kind === 'hover') {
       // Thruster skirt glow disc (communicates hover) + antenna.
       const disc = addMesh(new THREE.CircleGeometry(1.4, 24), new THREE.MeshBasicMaterial({ color: p.glow, transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }), 0, 0.42, 0, -Math.PI / 2);
       disc.castShadow = false;

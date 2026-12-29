@@ -13,8 +13,12 @@
  * Index 0 of the sampled track is the start/finish line.
  */
 import type { ObstacleSpec } from './obstacleSpecs';
+import { planCircuit } from './layoutPlanner';
 
-export type TrackLayoutId = 'ridge' | 'serpent' | 'serpent-m' | 'grand';
+export type TrackLayoutId =
+  | 'ridge' | 'serpent' | 'serpent-m' | 'grand'
+  // seven-world campaign circuits
+  | 'ironworks' | 'verdant-coil' | 'caldera' | 'glacier' | 'dunes' | 'abyss' | 'station-ring';
 
 /** An apex-cut shortcut: a raised slab on the inside of a corner with a nitro canister on it. */
 export interface ApexCutSpec {
@@ -24,6 +28,8 @@ export interface ApexCutSpec {
   spanSamples: number;
   /** Lateral sign of the inside of the corner (+1 = track-right, -1 = track-left). */
   side: 1 | -1;
+  /** Sign text painted at the shortcut entrance ("FOUNDRY CUT"). */
+  name?: string;
 }
 
 export interface LayoutDriftStrip {
@@ -124,7 +130,173 @@ const GRAND_POINTS: ReadonlyArray<readonly [number, number, number]> = [
 
 const BASE_PADS: readonly number[] = [220, 530, 760];
 
-export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
+
+// ---------------------------------------------------------------- seven-world circuits
+// Every campaign world gets its own silhouette. Heights, corner tightness and the
+// number of sweepers differ per world so the layouts feel distinct to drive, not just
+// to look at; the corner furniture is derived by layoutPlanner.planCircuit so every
+// invariant (ramps only on straights, cuts only on inside apexes, ...) still holds.
+
+/** Robot Territory — "Foundry Loop": long industrial straights, hard 90° corners. */
+const IRONWORKS_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-150, 0, 80],
+  [-50, 0, 80],
+  [50, 1.6, 78],
+  [140, 3.2, 60],
+  [200, 6.4, 10],
+  [205, 8.0, -50],
+  [160, 9.6, -95],
+  [80, 9.6, -100],
+  [20, 6.4, -78],
+  [-25, 3.2, -40],
+  [-90, 3.2, -35],
+  [-150, 6.4, -55],
+  [-195, 9.6, -20],
+  [-200, 6.4, 40],
+  [-175, 3.2, 78],
+];
+
+/** Alien Jungle — "Verdant Coil": tight switchbacks through the canopy. */
+const VERDANT_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-120, 0, 60],
+  [-30, 0.8, 66],
+  [55, 2.4, 58],
+  [95, 4.0, 20],
+  [88, 5.6, -25],
+  [40, 6.4, -55],
+  [-20, 5.6, -50],
+  [-55, 3.2, -20],
+  [-95, 1.6, -5],
+  [-140, 1.6, -25],
+  [-175, 3.2, -70],
+  [-160, 5.6, -120],
+  [-95, 6.4, -130],
+  [-40, 4.0, -105],
+  [-25, 1.6, -60],
+  [-60, 0, -20],
+  [-105, 0, 15],
+];
+
+/** Volcanic Planet — "Caldera Rim": a climbing rim with a fast descent and a lava gorge. */
+const CALDERA_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-160, 0, 70],
+  [-60, 1.6, 72],
+  [40, 6.4, 70],
+  [120, 14.4, 55],
+  [175, 24.0, 10],
+  [180, 33.6, -55],
+  [130, 42.4, -105],
+  [45, 47.2, -115],
+  [-30, 44.0, -95],
+  [-80, 36.0, -55],
+  [-95, 26.4, -5],
+  [-70, 16.0, 38],
+  [-105, 8.0, 68],
+  [-160, 3.2, 88],
+];
+
+/** Frozen World — "Glacier Run": smooth, wide, very fast sweepers with one hairpin. */
+const GLACIER_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-180, 0, 60],
+  [-70, 0, 62],
+  [40, 0.8, 60],
+  [150, 2.4, 45],
+  [235, 5.6, -5],
+  [250, 9.6, -80],
+  [200, 13.6, -140],
+  [110, 15.2, -160],
+  [35, 13.6, -140],
+  [-5, 9.6, -90],
+  [-45, 6.4, -50],
+  [-110, 4.0, -40],
+  [-170, 2.4, -15],
+  [-215, 0.8, 30],
+];
+
+/** Desert Wasteland — "Dune Sea": wide sandy curves, one long canyon straight. */
+const DUNES_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-150, 0, 90],
+  [-40, 1.6, 92],
+  [70, 4.0, 88],
+  [165, 7.2, 65],
+  [215, 9.6, 10],
+  [200, 11.2, -55],
+  [140, 11.2, -95],
+  [55, 9.6, -100],
+  [-10, 7.2, -75],
+  [-45, 4.0, -35],
+  [-110, 3.2, -22],
+  [-180, 4.8, -45],
+  [-225, 6.4, -5],
+  [-215, 3.2, 55],
+];
+
+/** Ocean Planet — "Trench Run": long, flowing, deep-sea curves at depth pressure. */
+const ABYSS_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-170, 0, 75],
+  [-60, 1.6, 78],
+  [50, 4.0, 74],
+  [145, 8.0, 55],
+  [205, 12.8, 5],
+  [215, 16.8, -60],
+  [165, 19.2, -115],
+  [80, 19.2, -135],
+  [10, 16.0, -115],
+  [-35, 11.2, -75],
+  [-90, 8.0, -55],
+  [-155, 5.6, -60],
+  [-205, 3.2, -20],
+  [-200, 1.6, 40],
+];
+
+/** Cosmic Frontier — "Station Ring": banked ring around the orbital station. */
+const STATION_POINTS: ReadonlyArray<readonly [number, number, number]> = [
+  [-190, 0, 55],
+  [-90, 2.4, 62],
+  [10, 6.4, 60],
+  [105, 11.2, 45],
+  [175, 17.6, 5],
+  [185, 24.0, -60],
+  [140, 30.4, -110],
+  [55, 34.4, -125],
+  [-15, 32.0, -105],
+  [-60, 26.4, -65],
+  [-95, 20.0, -25],
+  [-150, 14.4, -5],
+  [-215, 9.6, -25],
+  [-245, 4.8, -85],
+  [-215, 1.6, -25],
+];
+
+/** Plans are derived, never hand-tuned: one call per circuit, one shortcut count each. */
+const IRONWORKS_PLAN = planCircuit(IRONWORKS_POINTS, { shortcuts: 2, shortcutName: 'FOUNDRY CUT', crateBias: 0.75, rampHeight: [2.6, 3.2] });
+const VERDANT_PLAN = planCircuit(VERDANT_POINTS, { shortcuts: 3, shortcutName: 'JUNGLE LINE', crateBias: 0.1, rampHeight: [3.2, 4.0] });
+const CALDERA_PLAN = planCircuit(CALDERA_POINTS, { shortcuts: 2, shortcutName: 'MAGMA VENT', crateBias: 0.25, rampHeight: [3.6, 4.4] });
+const GLACIER_PLAN = planCircuit(GLACIER_POINTS, { shortcuts: 2, shortcutName: 'ICE TUNNEL', crateBias: 0.2, rampHeight: [2.4, 3.0] });
+const DUNES_PLAN = planCircuit(DUNES_POINTS, { shortcuts: 2, shortcutName: 'CANYON GAP', crateBias: 0.3, rampHeight: [3.0, 3.8] });
+const ABYSS_PLAN = planCircuit(ABYSS_POINTS, { shortcuts: 2, shortcutName: 'TRENCH RUN', crateBias: 0.15, rampHeight: [2.8, 3.4] });
+const STATION_PLAN = planCircuit(STATION_POINTS, { shortcuts: 3, shortcutName: 'STATION CUT', crateBias: 0.6, rampHeight: [3.4, 4.2] });
+
+/** Rounds the planned furniture into a layout definition. */
+function plannedLayout(
+  id: TrackLayoutId, name: string,
+  controlPoints: ReadonlyArray<readonly [number, number, number]>,
+  plan: ReturnType<typeof planCircuit>,
+): TrackLayoutDef {
+  return { id, name, controlPoints, ...plan };
+}
+
+const CAMPAIGN_LAYOUTS: Record<string, TrackLayoutDef> = {
+  ironworks: plannedLayout('ironworks', 'Foundry Loop', IRONWORKS_POINTS, IRONWORKS_PLAN),
+  'verdant-coil': plannedLayout('verdant-coil', 'Verdant Coil', VERDANT_POINTS, VERDANT_PLAN),
+  caldera: plannedLayout('caldera', 'Caldera Rim', CALDERA_POINTS, CALDERA_PLAN),
+  glacier: plannedLayout('glacier', 'Glacier Run', GLACIER_POINTS, GLACIER_PLAN),
+  dunes: plannedLayout('dunes', 'Dune Sea', DUNES_POINTS, DUNES_PLAN),
+  abyss: plannedLayout('abyss', 'Trench Run', ABYSS_POINTS, ABYSS_PLAN),
+  'station-ring': plannedLayout('station-ring', 'Station Ring', STATION_POINTS, STATION_PLAN),
+};
+
+const BASE_LAYOUTS: Record<string, TrackLayoutDef> = {
   ridge: {
     id: 'ridge',
     name: 'Nebula Sprint',
@@ -278,6 +450,17 @@ export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
       { startSample: 702, length: 11, height: 3.0 }, // fast descent straight
     ],
   },
+};
+
+export const TRACK_LAYOUTS: Record<TrackLayoutId, TrackLayoutDef> = {
+  ...(BASE_LAYOUTS as Record<TrackLayoutId, TrackLayoutDef>),
+  ironworks: CAMPAIGN_LAYOUTS.ironworks,
+  'verdant-coil': CAMPAIGN_LAYOUTS['verdant-coil'],
+  caldera: CAMPAIGN_LAYOUTS.caldera,
+  glacier: CAMPAIGN_LAYOUTS.glacier,
+  dunes: CAMPAIGN_LAYOUTS.dunes,
+  abyss: CAMPAIGN_LAYOUTS.abyss,
+  'station-ring': CAMPAIGN_LAYOUTS['station-ring'],
 };
 
 /** Original circuit points (kept for compatibility; identical to the 'ridge' layout). */

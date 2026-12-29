@@ -133,6 +133,10 @@ export interface KartState {
   shrinkDuration: number;
   /** Alien Egg creature (advanced power): seconds of passenger steering chaos left. */
   eggRemaining: number;
+  /** Alien Egg parasite: seconds left with genuinely REVERSED steering (set by the egg power-up). */
+  steerReversedRemaining: number;
+  /** Full duration of the current reversal, for HUD gauges. */
+  steerReversedDuration: number;
   /** Full spins during Gravity Flip float, for the model presentation. */
   gravitySpin: number;
   /** One-frame flags for launch/landing feedback (sound, suspension, camera). */
@@ -207,6 +211,8 @@ export function createKartState(): KartState {
     shrinkRemaining: 0,
     shrinkDuration: 0,
     eggRemaining: 0,
+  steerReversedRemaining: 0,
+  steerReversedDuration: 0,
     gravitySpin: 0,
     justLaunched: false,
     justLanded: false,
@@ -311,6 +317,8 @@ export class KartPhysics {
     s.shrinkRemaining = 0;
     s.shrinkDuration = 0;
     s.eggRemaining = 0;
+    s.steerReversedRemaining = 0;
+    s.steerReversedDuration = 0;
     s.gravitySpin = 0;
     s.justLaunched = false;
     s.justLanded = false;
@@ -470,15 +478,43 @@ export class KartPhysics {
     s.shrinkDuration = duration;
   }
 
+  /**
+   * Alien Egg parasite (the player-facing version of the ability): for `duration` seconds
+   * every steering input is genuinely INVERTED, left becomes right. This is a real control
+   * reversal — it works identically for keyboard, gamepad and touch input because it
+   * inverts the resolved input inside the physics step, not the UI. The kart also loses a
+   * little speed on contact (speedKeep) so the attacker gains ground, then the creature
+   * leaps off and control snaps back.
+   */
+  applySteerReversal(duration: number = POWERUP.alien_egg_creature_seconds, speedKeep = 0.9): void {
+    const s = this.state;
+    s.steerReversedRemaining = Math.max(s.steerReversedRemaining, duration);
+    s.steerReversedDuration = Math.max(s.steerReversedDuration, s.steerReversedRemaining);
+    s.forwardSpeed = Math.max(6, s.forwardSpeed * speedKeep);
+    this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
+    // The visual wobble still runs so the kart looks possessed while it is inverted.
+    s.eggRemaining = Math.max(s.eggRemaining, duration);
+    s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, Math.min(duration, 1.2));
+    s.mineDisruptDuration = Math.max(s.mineDisruptDuration, Math.min(duration, 1.2));
+    this.disruptClock = 0;
+  }
+
+  /** True while the egg parasite is inverting the steering. */
+  get steeringReversed(): boolean { return this.state.steerReversedRemaining > 0; }
+
+  /** Seconds of reversed steering left. */
+  get steerReversedRemaining(): number { return this.state.steerReversedRemaining; }
+
   /** Alien Egg hatched: the creature yanks the steering (reuses the mine wobble) for a few seconds. */
   applyEggCreatureDisruption(duration: number = POWERUP.alien_egg_creature_seconds): void {
+    this.applySteerReversal(duration, 0.85);
+  }
+
+  /** Reverses the steering for `seconds` only — used by rival AI disruption. */
+  applyReversalOnly(seconds: number): void {
     const s = this.state;
-    s.eggRemaining = duration;
-    s.forwardSpeed = Math.max(6, s.forwardSpeed * 0.85);
-    this.setVelocity(Math.sin(s.heading) * s.forwardSpeed, Math.cos(s.heading) * s.forwardSpeed);
-    s.mineDisruptRemaining = Math.max(s.mineDisruptRemaining, duration);
-    s.mineDisruptDuration = Math.max(s.mineDisruptDuration, duration);
-    this.disruptClock = 0;
+    s.steerReversedRemaining = Math.max(s.steerReversedRemaining, seconds);
+    s.steerReversedDuration = Math.max(s.steerReversedDuration, s.steerReversedRemaining);
   }
 
   /** Teleports the kart (Body Swap / UFO drop-back): exact placement, clean ramp state. */
@@ -613,6 +649,8 @@ export class KartPhysics {
     }
 
     let steerTarget = allowDriving ? clamp(input.steer, -1, 1) : 0;
+    // Alien Egg parasite: the creature is on the wheel — every input is genuinely inverted.
+    if (s.steerReversedRemaining > 0) steerTarget = -steerTarget;
     // Mine disruption: a gentle sideways wobble on steering input that eases out at the end.
     if (s.mineDisruptRemaining > 0) {
       this.disruptClock += dt;
@@ -662,6 +700,11 @@ export class KartPhysics {
     }
     if (s.shrinkRemaining > 0) s.shrinkRemaining = Math.max(0, s.shrinkRemaining - dt);
     if (s.eggRemaining > 0) s.eggRemaining = Math.max(0, s.eggRemaining - dt);
+    // Alien Egg parasite: the reversal expires on its own and steering snaps back to normal.
+    if (s.steerReversedRemaining > 0) {
+      s.steerReversedRemaining = Math.max(0, s.steerReversedRemaining - dt);
+      if (s.steerReversedRemaining === 0) s.steerReversedDuration = 0;
+    }
 
     // Simulate vertical hop offset (gravity & spring return)
     // Pulse Mine launch (vertical hop and barrel roll) runs independently of driving.

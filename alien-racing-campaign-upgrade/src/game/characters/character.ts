@@ -59,7 +59,31 @@ function eyeTexture(iris: string, rim: string, slit: boolean): THREE.CanvasTextu
 
 const _v = new THREE.Vector3();
 
-export function createCharacter(kind: CharacterKind, palette?: Palette): Character {
+/**
+ * Per-racer body proportions. Every champion is built from the same base rig, then the
+ * bones are scaled so the silhouettes genuinely differ (a squat tank, a tall thin scout,
+ * a lanky insect...) instead of only swapping colours.
+ *
+ * All values are multipliers: 1 = the standard racer.
+ */
+export interface CharacterBuild {
+  /** Head size (bigger heads read as younger/smaller species). */
+  head: number;
+  /** Torso width/depth (shoulders, chest, abdomen). */
+  torso: number;
+  /** Overall height (legs + spine length). */
+  height: number;
+  /** Arm thickness/length. */
+  arms: number;
+  /** Leg thickness/length. */
+  legs: number;
+  /** Neck length. */
+  neck: number;
+  /** Whole-body scale, applied last (after the bone edits). */
+  overall: number;
+}
+
+export function createCharacter(kind: CharacterKind, palette?: Palette, build?: Partial<CharacterBuild>): Character {
   const root = new THREE.Group();
   root.name = `character-${kind}`;
   const alien = kind === 'zarnok';
@@ -159,6 +183,33 @@ export function createCharacter(kind: CharacterKind, palette?: Palette): Charact
   }
 
   const rest = bones.map((b) => b.position.clone());
+  // ---- Proportions ----------------------------------------------------------
+  // Applied after the face/helmet are built so the head overlays scale with the bone.
+  if (build) {
+    const b: CharacterBuild = {
+      head: build.head ?? 1, torso: build.torso ?? 1, height: build.height ?? 1,
+      arms: build.arms ?? 1, legs: build.legs ?? 1, neck: build.neck ?? 1, overall: build.overall ?? 1,
+    };
+    const scaleBone = (name: string, sx: number, sy: number, sz = sx) => {
+      const boneRef = byName.get(name);
+      if (!boneRef) return; // never assume a bone exists
+      boneRef.scale.set(boneRef.scale.x * sx, boneRef.scale.y * sy, boneRef.scale.z * sz);
+    };
+    // Head first: multiply the existing no/small-head scaling rather than overwrite it.
+    scaleBone('Head', b.head, b.head, b.head);
+    scaleBone('Neck', b.neck, b.neck);
+    for (const side of ['L', 'R']) {
+      scaleBone(`UpperArm.${side}`, b.arms, b.arms);
+      scaleBone(`LowerArm.${side}`, b.arms, b.arms);
+      scaleBone(`UpperLeg.${side}`, b.legs, b.height * b.legs);
+      scaleBone(`LowerLeg.${side}`, b.legs, b.height * b.legs);
+    }
+    for (const name of ['Abdomen', 'Torso', 'Chest']) scaleBone(name, b.torso, b.height, b.torso);
+    // Shoulders follow the torso so wide racers keep their arms attached.
+    for (const side of ['L', 'R']) scaleBone(`Shoulder.${side}`, b.torso, b.torso, b.torso);
+    if (b.overall !== 1) root.scale.multiplyScalar(b.overall);
+  }
+
   return {
     root,
     mesh,

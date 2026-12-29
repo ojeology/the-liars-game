@@ -104,6 +104,8 @@ export class RivalRacer {
   shrinkDuration = 0;
   /** Alien Egg creature: seconds of steering wobble after hatching. */
   eggRemaining = 0;
+  /** Full duration of the current egg curse (HUD gauges / creature animation). */
+  eggDuration = 0;
   /** Elapsed race clock for wobble phases. */
   effectClock = 0;
   private jumpVel = 0;
@@ -288,10 +290,27 @@ export class RivalRacer {
     this.shrinkDuration = duration;
   }
 
-  /** Alien Egg hatched: the creature grabs the steering for a few seconds. */
+  /**
+   * Alien Egg hatched on this rival: the creature grabs the wheel, so the AI's own steering
+   * corrections are inverted for the duration. The AI keeps driving (it is not frozen or
+   * scripted into a wall) — it simply goes the wrong way when it panics, which is exactly
+   * the disadvantage the player is buying.
+   */
   applyEggCreature(duration: number = POWERUP.alien_egg_creature_seconds): void {
-    this.eggRemaining = duration;
+    this.eggRemaining = Math.max(this.eggRemaining, duration);
+    this.eggDuration = Math.max(this.eggDuration, duration);
+    this.speed *= 0.9;
   }
+
+  /** Seconds of reversed steering left (drives the visible creature + the HUD callouts). */
+  get eggCreatureRemaining(): number { return this.eggRemaining; }
+
+  /**
+   * Environmental hazard speed factor (1 = clear road). World events set this every step
+   * for the AI too, so a meteor strike or a lava surge costs them the same speed it costs
+   * the player — no silent AI advantage.
+   */
+  hazardSpeedFactor = 1;
 
   /** Current fractional centreline progress in samples (for Body Swap / UFO placement). */
   get progressFloat(): number { return this.s; }
@@ -554,6 +573,8 @@ export class RivalRacer {
       // Banked Nitro Boost: the strongest AI boost, still corner-respecting.
       limit = Math.max(limit, Math.min(this.topSpeed * 1.3, this.corner[i] * 1.15 + 5));
     }
+    // World hazards (meteors, lava, storms, currents...) cost the AI exactly what they cost the player.
+    if (this.hazardSpeedFactor < 1) limit *= this.hazardSpeedFactor;
     if (this.gravityRemaining > 0) limit *= 0.55;
     if (this.shrinkRemaining > 0) limit *= POWERUP.shrink_speed_factor;
     if (this.cheatRemaining > 0) {
@@ -564,7 +585,9 @@ export class RivalRacer {
     this.s = (this.s + (this.speed * dt) / step) % n;
     // Sideways movement needs forward speed and eases in and out.
     const maxSide = SIDE_SPEED * Math.min(1, this.speed / 20);
-    const target = Math.max(-maxSide, Math.min(maxSide, (want - this.lateral) * 2.2));
+    // Alien Egg parasite: the AI's steering input is genuinely inverted.
+    const steerWant = this.eggRemaining > 0 ? this.lateral * 2 - want : want;
+    const target = Math.max(-maxSide, Math.min(maxSide, (steerWant - this.lateral) * 2.2));
     this.side += (target - this.side) * Math.min(1, dt * 5);
     this.lateral = Math.max(-8, Math.min(8, this.lateral + this.side * dt));
 

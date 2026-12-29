@@ -1,326 +1,457 @@
-import {
-  CAMPAIGN_STORAGE_KEY, CHARACTER_DEFS, COSMETIC_BY_ID, COSMETICS, COSMETIC_SLOTS, RACE_BY_ID, RACE_DEFS,
-  RaceDef, RaceId, RacePerformance, RaceSave, UPGRADE_COSTS, UPGRADE_MAX_LEVEL, UpgradeId, CampaignSave, CosmeticDef, CosmeticSlot,
-  BOSS_STAR_REQUIREMENT, BOSS_SPEC, TOTAL_QUALIFYING_STARS } from './campaignData';
+/**
+ * ALIEN RACING — campaign rules.
+ *
+ * Pure logic on top of the data in worldData.ts: stars, gating, rewards, unlocks,
+ * upgrades, cosmetics and the persisted save (version 2, seven worlds). Nothing here
+ * touches the DOM, so every rule is unit-testable in Node.
+ *
+ * The unlock rule (the bug the player reported): finishing a stage's BOSS race grants
+ * that world's champion racer AND vehicle exactly once, into `save.characters`, and the
+ * garage, garage selection and gameplay all read from that one list.
+ */
 
+import {
+  CAMPAIGN_STORAGE_KEY, CHARACTER_DEFS, CHAMPIONS, COSMETICS, COSMETIC_SLOT_LABEL, LEGACY_STORAGE_KEY,
+  RACER_BY_ID, RACERS, RACE_BY_ID, RACE_DEFS, SIGNATURE_ABILITIES, STAGE_BY_ID, STAGE_DEFS, STAGE_ORDER,
+  TRAINING_RACE_DEF, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS, racesOfStage, stageMaxStars,
+  vehiclesForRacer,
+  type CampaignSaveShape, type CosmeticSlot, type RaceDef, type RaceId, type RacePerformance, type RaceSave,
+  type SignatureAbility, type StageId, type UpgradeId,
+} from './worldData';
+
+export type {
+  CampaignSaveShape, CosmeticSlot, RaceDef, RaceId, RacePerformance, RaceSave, StageId, UpgradeId,
+} from './worldData';
+export type { CampaignSaveShape as CampaignSave } from './worldData';
 export {
-  BOSS_STAR_REQUIREMENT, BOSS_SPEC, CHARACTER_DEFS, COSMETIC_BY_ID, COSMETICS, COSMETIC_SLOTS, RACE_BY_ID, RACE_DEFS,
-  NEXT_TERRITORY_PREVIEW, TOTAL_QUALIFYING_STARS, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL,
-} from './campaignData';
-export type { CampaignSave, CosmeticDef, CosmeticSlot, RaceDef, RaceId, RaceKind, RacePerformance, RaceSave, UpgradeId } from './campaignData';
+  CAMPAIGN_STORAGE_KEY, CHARACTER_DEFS, CHAMPIONS, COSMETICS, COSMETIC_SLOT_LABEL, LEGACY_STORAGE_KEY,
+  RACER_BY_ID, RACERS, RACE_BY_ID, RACE_DEFS, SIGNATURE_ABILITIES, STAGE_BY_ID, STAGE_DEFS, STAGE_ORDER,
+  TRAINING_RACE_DEF, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS, racesOfStage, stageMaxStars,
+  vehiclesForRacer,
+};
+export type { RacerDef, StageDef, SignatureAbility, SignatureAbilityId, OpponentSpec, VehicleKind, TrackEventKind } from './worldData';
+
+/** Cosmetic slots, in the order the shop shows them. */
+export const COSMETIC_SLOTS: readonly CosmeticSlot[] = ['paint', 'outfit', 'trail'];
+
+/** Robot Territory star gate (kept for call sites that only know Stage 1). */
+export const BOSS_STAR_REQUIREMENT = STAGE_BY_ID.robot.bossStarRequirement;
+export const TOTAL_QUALIFYING_STARS = RACE_DEFS.filter((r) => r.kind !== 'boss')
+  .reduce((sum, r) => sum + (r.kind === 'tutorial' ? 1 : 3), 0);
+export { NEXT_TERRITORY_PREVIEW } from './worldData';
+export type { RaceKind } from './worldData';
+
+/** Compatibility exports (Robot Champion spec, rival roster, playable racer list). */
+export { BOSS_SPEC, OPPONENT_ROSTER, ROBOT_REWARD_ID, PLAYABLE_RACERS } from './campaignData';
+
+// ---------------------------------------------------------------- stars
 
 export interface StarResult {
+  /** Stars earned on this attempt (0..3). */
   total: number;
+  /** Finished the race at all. */
   finish: boolean;
+  /** Top-three finish. */
   podium: boolean;
+  /** The race's own challenge. */
   challenge: boolean;
+  /** One line per star, in the order they are earned. */
   lines: string[];
 }
 
-/** Computes how many stars a race performance earns (0..3). Race 1 and the boss award no standard stars. */
+/** Stars for one attempt: finish, podium, challenge (tutorial and boss races pay 0-1). */
 export function starsFor(race: RaceDef, perf: RacePerformance): StarResult {
-  if (!perf.finished) return { total: 0, finish: false, podium: false, challenge: false, lines: [] };
-  if (race.kind === 'tutorial') {
-    return { total: 1, finish: true, podium: false, challenge: false, lines: ['Finish the solo run'] };
-  }
+  const finish = perf.finished === true && perf.position > 0;
   if (race.kind === 'boss') {
-    return { total: 0, finish: true, podium: false, challenge: false, lines: [] };
+    const won = finish && perf.position === 1;
+    return { total: won ? 1 : 0, finish: won, podium: won, challenge: won, lines: ['Beat the champion'] };
   }
-  const lines: string[] = ['Finish the race'];
-  const finish = true;
-  const podium = perf.position <= 3;
-  if (podium) lines.push('Finish in the top three');
-  let challenge = false;
-  if (race.challenge) {
-    const c = race.challenge;
-    challenge = c.kind === 'overtakes' ? perf.overtakes >= c.target : c.kind === 'powerups' ? perf.powerUpsUsed >= c.target : perf.raceTimeMs <= c.target;
-    if (challenge) lines.push(c.label);
+  const podium = finish && perf.position <= 3;
+  if (race.kind === 'tutorial') {
+    return { total: finish ? 1 : 0, finish, podium, challenge: finish, lines: ['Finish the solo run'] };
   }
-  return { total: 1 + (podium ? 1 : 0) + (challenge ? 1 : 0), finish, podium, challenge, lines };
+  if (race.kind === 'elimination') {
+    const survived = finish;
+    const notLast = survived && (perf.position > 1 || perf.totalRacers <= 3);
+    return {
+      total: (survived ? 1 : 0) + (notLast ? 1 : 0) + (survived && perf.position === 1 ? 1 : 0),
+      finish: survived,
+      podium: notLast,
+      challenge: survived && perf.position === 1,
+      lines: ['Survive the elimination', 'Never be last at a checkpoint', 'Win the elimination'],
+    };
+  }
+  const challenge = challengeMet(race, perf);
+  return {
+    total: (finish ? 1 : 0) + (podium ? 1 : 0) + (challenge ? 1 : 0),
+    finish,
+    podium,
+    challenge,
+    lines: ['Finish the race', 'Finish in the top three', race.challenge?.label ?? 'Complete the challenge'],
+  };
 }
 
-export function qualifyingStars(save: CampaignSave): number {
-  let sum = 0;
-  for (const id of ['race1', 'race2', 'race3', 'race4', 'race5'] as RaceId[]) sum += save.races[id]?.stars ?? 0;
-  return sum;
+function challengeMet(race: RaceDef, perf: RacePerformance): boolean {
+  const c = race.challenge;
+  if (!c) return false;
+  if (c.kind === 'overtakes') return perf.overtakes >= c.target;
+  if (c.kind === 'powerups') return perf.powerUpsUsed >= c.target;
+  if (c.kind === 'time') return perf.finished && perf.raceTimeMs > 0 && perf.raceTimeMs <= c.target;
+  if (c.kind === 'survive') return perf.finished;
+  return false;
 }
 
-export function isRaceCompleted(save: CampaignSave, id: RaceId): boolean {
-  if (id === 'race6') return save.bossDefeated;
+/** Stars banked in one stage. */
+export function stageStars(save: CampaignSaveShape, stage: StageId): number {
+  return racesOfStage(stage).reduce((sum, r) => sum + (save.races[r.id]?.stars ?? 0), 0);
+}
+
+/** Stars banked in every stage before this one (the campaign-wide gate). */
+export function starsBeforeStage(save: CampaignSaveShape, stage: StageId): number {
+  const order = STAGE_BY_ID[stage]?.order ?? 1;
+  return STAGE_DEFS.filter((s) => s.order < order).reduce((sum, s) => sum + stageStars(save, s.id), 0);
+}
+
+/** Stars earned anywhere in the campaign (what the HUD shows). */
+export function totalStars(save: CampaignSaveShape): number {
+  return STAGE_DEFS.reduce((sum, s) => sum + stageStars(save, s.id), 0);
+}
+
+/** Qualifying stars: everything except boss races (kept for older call sites). */
+export function qualifyingStars(save: CampaignSaveShape): number {
+  return RACE_DEFS.filter((r) => r.kind !== 'boss').reduce((sum, r) => sum + (save.races[r.id]?.stars ?? 0), 0);
+}
+
+// ---------------------------------------------------------------- gating
+
+export function stageUnlocked(save: CampaignSaveShape, stage: StageId): boolean {
+  const def = STAGE_BY_ID[stage];
+  if (!def) return false;
+  if (def.order === 1) return true;
+  return starsBeforeStage(save, stage) >= def.starRequirement;
+}
+
+export function stageCompleted(save: CampaignSaveShape, stage: StageId): boolean {
+  return (save.completedStages ?? []).includes(stage);
+}
+
+export function isRaceCompleted(save: CampaignSaveShape, id: RaceId): boolean {
   return save.races[id]?.completed === true;
 }
 
-/** Races unlock strictly in order; the Robot Showdown also needs 9 qualifying stars. */
-export function isRaceUnlocked(save: CampaignSave, id: RaceId): boolean {
+/**
+ * A race is unlocked when its stage is unlocked, the race before it in the same stage is
+ * complete, and (for bosses) the stage's own star minimum is met.
+ */
+export function isRaceUnlocked(save: CampaignSaveShape, id: RaceId): boolean {
   const race = RACE_BY_ID[id];
-  if (race.order === 1) return true;
-  const prev = RACE_DEFS.find((r) => r.order === race.order - 1);
-  if (!prev || !isRaceCompleted(save, prev.id)) return false;
-  if (id === 'race6') return qualifyingStars(save) >= BOSS_STAR_REQUIREMENT;
+  if (!race) return false;
+  if (!stageUnlocked(save, race.stage)) return false;
+  const stageRaces = racesOfStage(race.stage);
+  const idx = stageRaces.findIndex((r) => r.id === id);
+  if (idx > 0 && !isRaceCompleted(save, stageRaces[idx - 1].id)) return false;
+  if (race.kind === 'boss') {
+    const need = race.requiredStars ?? STAGE_BY_ID[race.stage].bossStarRequirement;
+    if (stageStars(save, race.stage) < need) return false;
+  }
   return true;
 }
 
-/** The next race the player should attempt (first unlocked race not yet completed). */
-export function nextOpenRace(save: CampaignSave): RaceId | null {
-  for (const r of RACE_DEFS) if (isRaceUnlocked(save, r.id) && !isRaceCompleted(save, r.id)) return r.id;
+/** Why a race is locked (shown in the hub), or null when it is open. */
+export function raceLockReason(save: CampaignSaveShape, id: RaceId): string | null {
+  const race = RACE_BY_ID[id];
+  if (!race) return 'Unknown race';
+  const def = STAGE_BY_ID[race.stage];
+  if (!stageUnlocked(save, race.stage)) {
+    const need = def.starRequirement - starsBeforeStage(save, race.stage);
+    return `Earn ${need} more star${need === 1 ? '' : 's'} to unlock ${def.name} (${starsBeforeStage(save, race.stage)}/${def.starRequirement}★)`;
+  }
+  const stageRaces = racesOfStage(race.stage);
+  const idx = stageRaces.findIndex((r) => r.id === id);
+  if (idx > 0 && !isRaceCompleted(save, stageRaces[idx - 1].id)) return `Complete ${stageRaces[idx - 1].name} first`;
+  if (race.kind === 'boss') {
+    const need = race.requiredStars ?? def.bossStarRequirement;
+    const have = stageStars(save, race.stage);
+    if (have < need) return `Earn ${need - have} more star${need - have === 1 ? '' : 's'} in ${def.name} (${have}/${need}★)`;
+  }
   return null;
 }
+
+/** The next race the player should run (first unlocked, incomplete race). */
+export function nextOpenRace(save: CampaignSaveShape): RaceId | null {
+  for (const race of RACE_DEFS) {
+    if (isRaceUnlocked(save, race.id) && !isRaceCompleted(save, race.id)) return race.id;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- rewards
 
 export interface RewardGrant {
   tech: number;
   style: number;
   lines: string[];
-  unlockedCharacter?: 'robot';
-  stageCompleted?: boolean;
+  /** Racer ids unlocked by this result (empty on replays). */
+  unlockedRacers: string[];
+  /** Stage completed by this result, if any. */
+  completedStage?: StageId;
+  /** Stars gained on this attempt (0..3). */
+  starsGained: number;
 }
 
 export function emptyGrant(): RewardGrant {
-  return { tech: 0, style: 0, lines: [] };
+  return { tech: 0, style: 0, lines: [], unlockedRacers: [], starsGained: 0 };
+}
+
+function emptyRaceSave(): RaceSave {
+  return { stars: 0, completed: false, bestTimeMs: null, bestPosition: null, firstClear: false, podiumRewarded: false, thirdStarRewarded: false };
+}
+
+function structuredCloneSafe<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
 /**
- * Applies a finished race to a save COPY and returns the reward actually earned on this attempt.
- * First-clear, podium and third-star rewards are paid once; stars only ever improve.
+ * Applies a finished race to a save COPY and returns what was actually earned.
+ * First-clear, podium and third-star rewards pay once; stars only improve; unlocks are
+ * de-duplicated against the save, so a champion can never be granted twice.
  */
-export function applyRaceResult(input: CampaignSave, raceId: RaceId, perf: RacePerformance): { save: CampaignSave; grant: RewardGrant; starsBefore: number; starsAfter: number } {
-  const save: CampaignSave = structuredCloneSafe(input);
+export function applyRaceResult(
+  input: CampaignSaveShape, raceId: RaceId, perf: RacePerformance,
+): { save: CampaignSaveShape; grant: RewardGrant; starsBefore: number; starsAfter: number } {
+  const save = structuredCloneSafe(input);
   const race = RACE_BY_ID[raceId];
   const grant = emptyGrant();
-  // Training Grounds (and any non-campaign id): never mutate campaign progress or pay rewards.
-  if (!race) return { save, grant, starsBefore: qualifyingStars(save), starsAfter: qualifyingStars(save) };
-  const cur: RaceSave = save.races[raceId] ?? { stars: 0, completed: false, bestTimeMs: null, bestPosition: null, firstClear: false, podiumRewarded: false, thirdStarRewarded: false };
-  const starsBefore = cur.stars;
-  if (!perf.finished) return { save, grant, starsBefore, starsAfter: starsBefore };
+  const starsBefore = totalStars(save);
+  if (!race) return { save, grant, starsBefore, starsAfter: starsBefore };
 
-  if (race.kind === 'boss') {
-    if (perf.position === 1) {
-      const finishCoins = finishCoinsFor(perf);
-      grant.tech += finishCoins;
-      if (!cur.firstClear) {
-        grant.tech += race.techReward;
-        grant.style += race.styleReward;
-        grant.lines.push(`Robot Champion defeated · +${race.techReward + finishCoins} Tech Parts, +${race.styleReward} Style Tokens`);
-        if (!save.characters.includes('robot')) { save.characters.push('robot'); grant.unlockedCharacter = 'robot'; grant.lines.push('R0-Z1K unlocked as a playable racer'); }
-        save.bossDefeated = true;
-        if (!save.stageCompleted) { save.stageCompleted = true; grant.stageCompleted = true; grant.lines.push('Robot Territory completed'); }
-        cur.firstClear = true;
-      } else grant.lines.push(`Champion defeated again · +${finishCoins} Tech Parts finish coins`);
-      cur.completed = true;
-      cur.bestTimeMs = minNullable(cur.bestTimeMs, perf.raceTimeMs);
-      cur.bestPosition = minNullable(cur.bestPosition, perf.position);
-      save.races[raceId] = cur;
-      save.techParts += grant.tech;
-      save.styleTokens += grant.style;
+  const prev = save.races[raceId] ?? emptyRaceSave();
+  const next: RaceSave = { ...prev };
+  const res = starsFor(race, perf);
+  const improved = res.total > prev.stars;
+
+  if (perf.finished) {
+    next.completed = true;
+    if (improved) {
+      next.stars = res.total;
+      grant.starsGained = res.total - prev.stars;
+      grant.lines.push(`★ ${res.total}/${race.kind === 'boss' || race.kind === 'tutorial' ? 1 : 3} stars (${grant.starsGained > 0 ? `+${grant.starsGained}` : 'no change'})`);
     }
-    return { save, grant, starsBefore, starsAfter: cur.stars };
+    if (perf.position > 0 && (next.bestPosition === null || perf.position < next.bestPosition)) next.bestPosition = perf.position;
+    if (perf.raceTimeMs > 0 && (next.bestTimeMs === null || perf.raceTimeMs < next.bestTimeMs)) next.bestTimeMs = perf.raceTimeMs;
   }
 
-  const starsRes = starsFor(race, perf);
-  // Every finish pays a small position-based coin payout (the modern kart-racer
-  // way); the big first-clear / podium / third-star bonuses stay one-time only.
-  const finishCoins = finishCoinsFor(perf);
-  grant.tech += finishCoins;
-  grant.lines.push(`Race finish · +${finishCoins} Tech Parts`);
-  if (race.kind === 'tutorial') {
-    if (!cur.firstClear) {
-      grant.tech += race.techReward;
-      grant.lines.push(`First Contact cleared · +${race.techReward} Tech Parts`);
-      cur.firstClear = true;
+  // ---- first clear: race reward
+  if (!prev.firstClear && perf.finished) {
+    next.firstClear = true;
+    save.techParts += race.techReward;
+    save.styleTokens += race.styleReward;
+    grant.tech += race.techReward;
+    grant.style += race.styleReward;
+    grant.lines.push(`First clear: +${race.techReward} Tech${race.styleReward ? ` · +${race.styleReward} Style` : ''}`);
+  }
+
+  // ---- podium bonus (once per race)
+  if (!prev.podiumRewarded && perf.finished && perf.position > 0 && perf.position <= 3) {
+    next.podiumRewarded = true;
+    save.techParts += 20;
+    save.styleTokens += 5;
+    grant.tech += 20;
+    grant.style += 5;
+    grant.lines.push('Podium finish: +20 Tech · +5 Style');
+  }
+
+  // ---- third star bonus (once per race)
+  if (!prev.thirdStarRewarded && race.kind === 'qualifier' && res.total >= 3) {
+    next.thirdStarRewarded = true;
+    save.styleTokens += 15;
+    grant.style += 15;
+    grant.lines.push('All three stars: +15 Style');
+  }
+
+  save.races[raceId] = next;
+
+  // ---- boss win: champion + vehicle unlock (the reported Stage-3 bug)
+  if (race.kind === 'boss' && perf.finished && perf.position === 1) {
+    const stage = race.stage;
+    if (!stageCompleted(save, stage)) {
+      save.completedStages = [...(save.completedStages ?? []), stage];
+      grant.completedStage = stage;
     }
-    // Completing Race 1 unlocks the full beginner power-up collection (all four at once).
-    if (!save.beginnerPowerUpsUnlocked) {
-      save.beginnerPowerUpsUnlocked = true;
-      grant.lines.push('Beginner power-ups unlocked: Energy Blast · Pulse Mine · Plasma Shield · Volt Surge');
+    if (stage === 'robot') {
+      save.bossDefeated = true;
+      save.stageCompleted = true;
     }
-  } else {
-    if (!cur.firstClear) {
-      grant.tech += race.techReward;
-      grant.lines.push(`Race cleared · +${race.techReward} Tech Parts`);
-      cur.firstClear = true;
-    }
-    if (starsRes.podium && !cur.podiumRewarded) {
-      grant.tech += 25;
-      grant.lines.push('Top three finish · +25 Tech Parts');
-      cur.podiumRewarded = true;
-    }
-    if (starsRes.total >= 3 && !cur.thirdStarRewarded) {
-      grant.tech += 20;
-      grant.style += 5;
-      grant.lines.push('Third star earned · +20 Tech Parts, +5 Style Tokens');
-      cur.thirdStarRewarded = true;
+    const rewardId = STAGE_BY_ID[stage].rewardRacerId;
+    const racer = RACER_BY_ID[rewardId];
+    if (racer && !save.characters.includes(rewardId)) {
+      save.characters = [...save.characters, rewardId];
+      grant.unlockedRacers.push(rewardId);
+      grant.lines.push(`${racer.name} + ${racer.vehicleLabel} unlocked — available in the garage`);
     }
   }
-  cur.stars = Math.max(cur.stars, starsRes.total);
-  cur.completed = true;
-  cur.bestTimeMs = minNullable(cur.bestTimeMs, perf.raceTimeMs);
-  cur.bestPosition = minNullable(cur.bestPosition, perf.position);
-  save.races[raceId] = cur;
-  save.techParts += grant.tech;
-  save.styleTokens += grant.style;
-  return { save, grant, starsBefore, starsAfter: cur.stars };
+
+  const starsAfter = totalStars(save);
+  return { save, grant, starsBefore, starsAfter };
 }
 
-/** Small position-based Tech Part payout for every finish (big one-time bonuses stay separate). */
-function finishCoinsFor(perf: RacePerformance): number {
-  return perf.position <= 1 ? 20 : perf.position === 2 ? 14 : perf.position === 3 ? 10 : perf.position === 4 ? 6 : 5;
+/** Applies a result straight to storage and returns the committed save. */
+export function commitRaceResult(raceId: RaceId, perf: RacePerformance): { save: CampaignSaveShape; grant: RewardGrant; starsBefore: number; starsAfter: number } {
+  const out = applyRaceResult(loadCampaign(), raceId, perf);
+  saveCampaign(out.save);
+  return out;
 }
 
-function minNullable(a: number | null, b: number): number {
-  return a === null || b < a ? b : a;
-}
-
-function structuredCloneSafe<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
-}
+export function commitSave(save: CampaignSaveShape): void { saveCampaign(save); }
 
 // ---------------------------------------------------------------- upgrades
 
 export interface UpgradeEffects {
   topSpeedMul: number;
+  /** Seconds of Plasma Shield granted at the start line. */
+  startShield: number;
   accelMul: number;
   gateCooldown: number;
   voltDuration: number;
   shieldDuration: number;
-  startShield: boolean;
   mineDisrupt: number;
   mineSpeedKeep: number;
 }
 
-/** Gameplay effects of the player's saved upgrades and chosen character. */
-export function upgradeEffects(save: CampaignSave, characterId: string = save.selectedCharacter): UpgradeEffects {
-  const lv = (id: UpgradeId) => Math.max(0, Math.min(UPGRADE_MAX_LEVEL, Math.floor(save.upgrades[id] ?? 0)));
-  const robot = characterId === 'robot';
+export function upgradeEffects(save: CampaignSaveShape, _racerId: string = save.selectedCharacter): UpgradeEffects {
+  const lv = (id: UpgradeId) => Math.max(0, Math.min(UPGRADE_MAX_LEVEL, save.upgrades[id] ?? 0));
   return {
-    topSpeedMul: 1 + 0.012 * lv('engine'),
-    accelMul: 1 + 0.03 * lv('engine'),
-    gateCooldown: Math.max(3.5, 5 - 0.3 * lv('energy')),
-    voltDuration: 2 + 0.08 * lv('energy'),
-    shieldDuration: 4 + 0.5 * lv('shield') + (robot ? 1.0 : 0),
-    startShield: robot,
-    mineDisrupt: Math.max(1.4, 2.6 - 0.28 * lv('recovery')) * (robot ? 1 : 0.85),
-    mineSpeedKeep: Math.min(0.5, 0.32 + 0.03 * lv('recovery')),
+    topSpeedMul: 1 + 0.022 * lv('engine'),
+    startShield: lv('shield') >= 3 ? 1.6 + 0.3 * (lv('shield') - 3) : 0,
+    accelMul: 1 + 0.05 * lv('engine'),
+    gateCooldown: Math.max(3.2, 6 - 0.35 * lv('energy')),
+    voltDuration: 3.4 + 0.28 * lv('energy'),
+    shieldDuration: 4 + 0.4 * lv('shield'),
+    mineDisrupt: Math.max(0.6, 1.6 - 0.14 * lv('recovery')),
+    mineSpeedKeep: Math.min(0.9, 0.55 + 0.05 * lv('recovery')),
   };
 }
 
-/** Levels 4 and 5 are star-gated (like level-gated unlocks in Beach Buggy Racing 2):
- *  Level 4 needs 6 total stars, Level 5 needs 10 — you cannot buy your way to maxed. */
-export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 4: 6, 5: 10 };
-
-/** Total stars earned across every race in the save. */
-export function totalStars(save: CampaignSave): number {
-  return Object.values(save.races).reduce((a, r) => a + (r?.stars ?? 0), 0);
-}
+/** Stars required before an upgrade can be bought at `nextLevel` (levels 4 and 5). */
+export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 4: 54, 5: 82 };
 
 export function upgradeCost(nextLevel: number): number | null {
-  return nextLevel >= 1 && nextLevel <= UPGRADE_MAX_LEVEL ? UPGRADE_COSTS[nextLevel - 1] : null;
+  if (nextLevel < 1 || nextLevel > UPGRADE_MAX_LEVEL) return null;
+  return UPGRADE_COSTS[nextLevel - 1] ?? null;
 }
 
-/** Buys one upgrade level. Returns ok=false with a reason when not possible. */
-export function buyUpgrade(input: CampaignSave, id: UpgradeId): { save: CampaignSave; ok: boolean; reason?: string } {
+export function buyUpgrade(input: CampaignSaveShape, id: UpgradeId): { save: CampaignSaveShape; ok: boolean; reason?: string } {
   const save = structuredCloneSafe(input);
-  const level = save.upgrades[id] ?? 0;
-  const cost = upgradeCost(level + 1);
-  if (cost === null) return { save: input, ok: false, reason: 'Already at maximum level' };
-  const requiredStars = UPGRADE_STAR_REQUIREMENTS[level + 1] ?? 0;
-  if (totalStars(save) < requiredStars) return { save: input, ok: false, reason: `Level ${level + 1} needs ${requiredStars} stars — you have ${totalStars(save)}` };
-  if (save.techParts < cost) return { save: input, ok: false, reason: 'Not enough Tech Parts' };
+  const lv = save.upgrades[id] ?? 0;
+  const cost = upgradeCost(lv + 1);
+  if (cost === null) return { save, ok: false, reason: `${id} is already maxed` };
+  const stars = totalStars(save);
+  const req = UPGRADE_STAR_REQUIREMENTS[lv + 1] ?? 0;
+  if (stars < req) return { save, ok: false, reason: `Level ${lv + 1} needs ${req}★ (you have ${stars}★)` };
+  if (save.techParts < cost) return { save, ok: false, reason: `Needs ${cost} Tech Parts` };
   save.techParts -= cost;
-  save.upgrades[id] = level + 1;
+  save.upgrades[id] = lv + 1;
   return { save, ok: true };
 }
 
 // ---------------------------------------------------------------- cosmetics
 
-export function cosmeticsBySlot(slot: CosmeticSlot): CosmeticDef[] {
+export function cosmeticsBySlot(slot: CosmeticSlot) {
   return COSMETICS.filter((c) => c.slot === slot);
 }
 
-/** Buys a cosmetic with Style Tokens. */
-export function buyCosmetic(input: CampaignSave, id: string): { save: CampaignSave; ok: boolean; reason?: string } {
-  const def = COSMETIC_BY_ID[id];
+export function buyCosmetic(input: CampaignSaveShape, id: string): { save: CampaignSaveShape; ok: boolean; reason?: string } {
   const save = structuredCloneSafe(input);
-  if (!def) return { save: input, ok: false, reason: 'Unknown item' };
-  if (save.cosmetics.owned.includes(id)) return { save: input, ok: false, reason: 'Already owned' };
-  if (save.styleTokens < def.cost) return { save: input, ok: false, reason: 'Not enough Style Tokens' };
+  const def = COSMETICS.find((c) => c.id === id);
+  if (!def) return { save, ok: false, reason: 'Unknown cosmetic' };
+  if (save.cosmetics.owned.includes(id)) return { save, ok: false, reason: 'Already owned' };
+  if (save.styleTokens < def.cost) return { save, ok: false, reason: `Needs ${def.cost} Style Tokens` };
   save.styleTokens -= def.cost;
-  save.cosmetics.owned.push(id);
+  save.cosmetics.owned = [...save.cosmetics.owned, id];
   return { save, ok: true };
 }
 
-/** Equips an owned cosmetic in its slot. */
-export function equipCosmetic(input: CampaignSave, id: string): { save: CampaignSave; ok: boolean; reason?: string } {
-  const def = COSMETIC_BY_ID[id];
+export function equipCosmetic(input: CampaignSaveShape, id: string): { save: CampaignSaveShape; ok: boolean; reason?: string } {
   const save = structuredCloneSafe(input);
-  if (!def) return { save: input, ok: false, reason: 'Unknown item' };
-  if (!save.cosmetics.owned.includes(id)) return { save: input, ok: false, reason: 'Not owned yet' };
-  save.cosmetics.equipped[def.slot] = id;
+  const def = COSMETICS.find((c) => c.id === id);
+  if (!def) return { save, ok: false, reason: 'Unknown cosmetic' };
+  if (!save.cosmetics.owned.includes(id)) return { save, ok: false, reason: 'Not owned yet' };
+  save.cosmetics.equipped = { ...save.cosmetics.equipped, [def.slot]: id };
   return { save, ok: true };
 }
 
-/** Unequips a slot back to its default item. */
-export function unequipCosmetic(input: CampaignSave, slot: CosmeticSlot): { save: CampaignSave; ok: boolean } {
+export function unequipCosmetic(input: CampaignSaveShape, slot: CosmeticSlot): { save: CampaignSaveShape; ok: boolean } {
   const save = structuredCloneSafe(input);
-  const def = cosmeticsBySlot(slot).find((c) => c.cost === 0) ?? cosmeticsBySlot(slot)[0];
-  save.cosmetics.equipped[slot] = def.id;
+  const fallback = COSMETICS.find((c) => c.slot === slot && c.cost === 0);
+  if (fallback) save.cosmetics.equipped = { ...save.cosmetics.equipped, [slot]: fallback.id };
+  return { save, ok: !!fallback };
+}
+
+// ---------------------------------------------------------------- racers
+
+export function isRacerUnlocked(save: CampaignSaveShape, id: string): boolean {
+  return save.characters.includes(id);
+}
+
+export function selectCharacter(input: CampaignSaveShape, id: string): { save: CampaignSaveShape; ok: boolean } {
+  const save = structuredCloneSafe(input);
+  if (!RACER_BY_ID[id] || !save.characters.includes(id)) return { save, ok: false };
+  save.selectedCharacter = id;
   return { save, ok: true };
 }
 
-export function selectCharacter(input: CampaignSave, id: string): { save: CampaignSave; ok: boolean } {
-  if (!CHARACTER_DEFS[id as 'hero' | 'robot'] || !input.characters.includes(id)) return { save: input, ok: false };
+/** Marks a champion's unlock animation as seen (the garage NEW badge). */
+export function markRacerSeen(input: CampaignSaveShape, id: string): CampaignSaveShape {
   const save = structuredCloneSafe(input);
-  save.selectedCharacter = id as 'hero' | 'robot';
-  return { save, ok: true };
+  if (!save.seenRacers.includes(id)) save.seenRacers = [...save.seenRacers, id];
+  return save;
 }
 
 export interface EquippedLook {
-  characterId: 'hero' | 'robot';
-  paint: NonNullable<CosmeticDef['palette']>;
+  characterId: string;
+  paint: { paint: number; paintDark: number; nose: number; pods: number; stripe: number; glow: number };
   trail: number;
   driverPalette?: Record<string, number>;
 }
 
-/** Resolves the equipped cosmetics into usable looks for the game world. */
-export function equippedLook(save: CampaignSave): EquippedLook {
-  const characterId = save.selectedCharacter;
-  const charDef = CHARACTER_DEFS[characterId];
-  const paintDef = COSMETIC_BY_ID[save.cosmetics.equipped.paint];
-  const outfitDef = COSMETIC_BY_ID[save.cosmetics.equipped.outfit];
-  const trailDef = COSMETIC_BY_ID[save.cosmetics.equipped.trail];
-  const paint = paintDef?.palette ?? COSMETIC_BY_ID['paint-magenta'].palette!;
-  const trail = trailDef?.trail ?? 0x2de2e6;
-  let driverPalette: Record<string, number> | undefined;
-  if (charDef.id === 'hero') {
-    if (outfitDef?.driverPalette) driverPalette = { ...outfitDef.driverPalette };
-  } else {
-    driverPalette = { ...BOSS_SPEC.driverPalette };
-    if (outfitDef?.driverPalette) {
-      driverPalette = {
-        ...driverPalette,
-        K_Blue: outfitDef.driverPalette.SciFi_Main ?? driverPalette.K_Blue,
-        K_Metal: outfitDef.driverPalette.SciFi_Light ?? driverPalette.K_Metal,
-        K_Metal_Dark: outfitDef.driverPalette.SciFi_MainDark ?? driverPalette.K_Metal_Dark,
-        K_Beige: outfitDef.driverPalette.SciFi_Light_Accent ?? driverPalette.K_Beige,
-      };
-    }
-  }
-  return { characterId, paint, trail, driverPalette };
+/** Resolves the equipped cosmetics into the colours gameplay uses. */
+export function equippedLook(save: CampaignSaveShape): EquippedLook {
+  const paint = COSMETICS.find((c) => c.id === save.cosmetics.equipped.paint);
+  const outfit = COSMETICS.find((c) => c.id === save.cosmetics.equipped.outfit);
+  const trail = COSMETICS.find((c) => c.id === save.cosmetics.equipped.trail);
+  const base = paint?.palette ?? { paint: 0xff2f8e, paintDark: 0xb3155f, nose: 0xffe63f, pods: 0x2de2e6, stripe: 0xffe63f, glow: 0x2de2e6 };
+  return {
+    characterId: save.selectedCharacter,
+    paint: { ...base },
+    trail: trail?.trail ?? 0xff7a2e,
+    driverPalette: outfit?.driverPalette,
+  };
 }
 
 // ---------------------------------------------------------------- save / load
 
-export function defaultSave(): CampaignSave {
+export function defaultSave(): CampaignSaveShape {
   return {
-    version: 1, techParts: 0, styleTokens: 0,
+    version: 2,
+    techParts: 0,
+    styleTokens: 0,
     upgrades: { engine: 0, energy: 0, shield: 0, recovery: 0 },
-    cosmetics: { owned: COSMETICS.filter((c) => c.cost === 0).map((c) => c.id), equipped: { paint: 'paint-magenta', outfit: 'outfit-vanguard', trail: 'trail-cyan' } },
-    characters: ['hero'], selectedCharacter: 'hero',
-    races: {}, bossDefeated: false, stageCompleted: false,
+    cosmetics: {
+      owned: COSMETICS.filter((c) => c.cost === 0).map((c) => c.id),
+      equipped: { paint: 'paint-magenta', outfit: 'outfit-vanguard', trail: 'trail-cyan' },
+    },
+    characters: ['hero'],
+    selectedCharacter: 'hero',
+    races: {},
+    bossDefeated: false,
+    stageCompleted: false,
+    completedStages: [],
     beginnerPowerUpsUnlocked: false,
+    seenRacers: ['hero'],
   };
 }
 
-/** True when the beginner collection is unlocked (explicit flag created by the Race 1 clear). */
-export function hasBeginnerPowerUps(save: CampaignSave): boolean {
+export function hasBeginnerPowerUps(save: CampaignSaveShape): boolean {
   return save.beginnerPowerUpsUnlocked === true;
 }
 
@@ -331,17 +462,50 @@ function storage(): Storage | null {
   } catch { return null; }
 }
 
-export function loadCampaign(): CampaignSave {
+function safeInt(v: unknown, fallback: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+}
+
+/**
+ * Loads the campaign save, migrating a v1 (Robot Territory only) save into v2 without
+ * losing progress: race ids are identical, the robot champion unlock is derived from a
+ * beaten robot boss, and stars carry over.
+ */
+export function loadCampaign(): CampaignSaveShape {
   const base = defaultSave();
   const store = storage();
   if (!store) return base;
   try {
-    const raw = store.getItem(CAMPAIGN_STORAGE_KEY);
+    const raw = store.getItem(CAMPAIGN_STORAGE_KEY) ?? store.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return base;
-    const p = JSON.parse(raw) as Partial<CampaignSave>;
-    const save: CampaignSave = {
-      ...base,
-      techParts: safeInt(p.techParts, 0), styleTokens: safeInt(p.styleTokens, 0),
+    const p = JSON.parse(raw) as Record<string, unknown> & {
+      upgrades?: Partial<Record<UpgradeId, number>>;
+      cosmetics?: { owned?: string[]; equipped?: Partial<Record<CosmeticSlot, string>> };
+      characters?: string[];
+      races?: Record<RaceId, RaceSave>;
+    };
+    const legacyRaces = (p.races ?? {}) as Record<RaceId, RaceSave>;
+    const races: Record<RaceId, RaceSave> = {};
+    for (const [id, r] of Object.entries(legacyRaces)) {
+      if (!RACE_BY_ID[id] || !r || typeof r !== 'object') continue;
+      races[id] = {
+        stars: Math.max(0, Math.min(3, Math.floor(Number(r.stars) || 0))),
+        completed: r.completed === true,
+        bestTimeMs: typeof r.bestTimeMs === 'number' ? r.bestTimeMs : null,
+        bestPosition: typeof r.bestPosition === 'number' ? r.bestPosition : null,
+        firstClear: r.firstClear === true,
+        podiumRewarded: r.podiumRewarded === true,
+        thirdStarRewarded: r.thirdStarRewarded === true,
+      };
+    }
+    const legacyBossBeaten = p.bossDefeated === true || races.race6?.completed === true;
+    const characters = Array.from(new Set(['hero', ...((p.characters ?? []) as string[]).filter((c) => !!RACER_BY_ID[c])]));
+    if (legacyBossBeaten && !characters.includes('robot')) characters.push('robot');
+    const save: CampaignSaveShape = {
+      version: 2,
+      techParts: safeInt(p.techParts, 0),
+      styleTokens: safeInt(p.styleTokens, 0),
       upgrades: { ...base.upgrades, ...(p.upgrades ?? {}) },
       cosmetics: {
         owned: Array.from(new Set([...base.cosmetics.owned, ...(p.cosmetics?.owned ?? [])])),
@@ -351,22 +515,25 @@ export function loadCampaign(): CampaignSave {
           trail: p.cosmetics?.equipped?.trail ?? base.cosmetics.equipped.trail,
         },
       },
-      characters: Array.from(new Set(['hero', ...(p.characters ?? [])])),
-      selectedCharacter: p.selectedCharacter === 'robot' && (p.characters ?? []).includes('robot') ? 'robot' : 'hero',
-      races: p.races && typeof p.races === 'object' ? p.races : {},
-      bossDefeated: p.bossDefeated === true, stageCompleted: p.stageCompleted === true,
-      // Migration: an existing save that already completed Race 1 (First Contact, order 1)
-      // receives the beginner unlock without losing any progress.
-      beginnerPowerUpsUnlocked:
-        p.beginnerPowerUpsUnlocked === true ||
-        (p.races as Partial<Record<RaceId, RaceSave>> | undefined)?.race1?.completed === true,
+      characters,
+      selectedCharacter: typeof p.selectedCharacter === 'string' && characters.includes(p.selectedCharacter) ? p.selectedCharacter : 'hero',
+      races,
+      bossDefeated: legacyBossBeaten,
+      stageCompleted: legacyBossBeaten,
+      completedStages: Array.isArray(p.completedStages)
+        ? (p.completedStages as StageId[]).filter((s) => !!STAGE_BY_ID[s])
+        : legacyBossBeaten ? ['robot'] : [],
+      beginnerPowerUpsUnlocked: p.beginnerPowerUpsUnlocked === true || races.race1?.completed === true,
+      seenRacers: Array.from(new Set(['hero', ...((p.seenRacers as string[] | undefined) ?? characters)])),
     };
-    for (const id of Object.keys(save.upgrades) as UpgradeId[]) save.upgrades[id] = Math.max(0, Math.min(UPGRADE_MAX_LEVEL, Math.floor(Number(save.upgrades[id]) || 0)));
-    for (const owned of [...save.cosmetics.owned]) if (!COSMETIC_BY_ID[owned]) save.cosmetics.owned = save.cosmetics.owned.filter((x) => x !== owned);
-    for (const slot of COSMETIC_SLOTS) {
+    for (const id of Object.keys(save.upgrades) as UpgradeId[]) {
+      save.upgrades[id] = Math.max(0, Math.min(UPGRADE_MAX_LEVEL, Math.floor(Number(save.upgrades[id]) || 0)));
+    }
+    save.cosmetics.owned = save.cosmetics.owned.filter((c) => !!COSMETICS.find((x) => x.id === c));
+    for (const slot of ['paint', 'outfit', 'trail'] as CosmeticSlot[]) {
       const eq = save.cosmetics.equipped[slot];
-      const d = COSMETIC_BY_ID[eq];
-      if (!d || d.slot !== slot || !save.cosmetics.owned.includes(eq)) save.cosmetics.equipped[slot] = base.cosmetics.equipped[slot];
+      const def = COSMETICS.find((c) => c.id === eq);
+      if (!def || def.slot !== slot || !save.cosmetics.owned.includes(eq)) save.cosmetics.equipped[slot] = base.cosmetics.equipped[slot];
     }
     return save;
   } catch {
@@ -374,33 +541,90 @@ export function loadCampaign(): CampaignSave {
   }
 }
 
-export function saveCampaign(save: CampaignSave): void {
+export function saveCampaign(save: CampaignSaveShape): void {
   const store = storage();
   if (!store) return;
   try { store.setItem(CAMPAIGN_STORAGE_KEY, JSON.stringify(save)); } catch { /* storage unavailable */ }
 }
 
-function safeInt(v: unknown, fallback: number): number {
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
+// ---------------------------------------------------------------- UI helpers
+
+export interface RaceProgressEntry {
+  race: RaceDef;
+  unlocked: boolean;
+  completed: boolean;
+  stars: number;
+  bestPosition: number | null;
+  bestTimeMs: number | null;
+  lockReason: string | null;
 }
 
-/** Loads, applies a race result and writes it back in one step. */
-export function commitRaceResult(raceId: RaceId, perf: RacePerformance): { save: CampaignSave; grant: RewardGrant; starsBefore: number; starsAfter: number } {
-  const res = applyRaceResult(loadCampaign(), raceId, perf);
-  if (perf.finished) saveCampaign(res.save);
-  return res;
-}
-
-export function commitSave(save: CampaignSave): void { saveCampaign(save); }
-
-// ---------------------------------------------------------------- progress helpers for UI
-
-export function raceProgress(save: CampaignSave): Array<{ race: RaceDef; unlocked: boolean; completed: boolean; stars: number; bestPosition: number | null; bestTimeMs: number | null }> {
+export function raceProgress(save: CampaignSaveShape): RaceProgressEntry[] {
   return RACE_DEFS.map((race) => ({
-    race, unlocked: isRaceUnlocked(save, race.id), completed: isRaceCompleted(save, race.id),
-    stars: save.races[race.id]?.stars ?? 0, bestPosition: save.races[race.id]?.bestPosition ?? null, bestTimeMs: save.races[race.id]?.bestTimeMs ?? null,
+    race,
+    unlocked: isRaceUnlocked(save, race.id),
+    completed: isRaceCompleted(save, race.id),
+    stars: save.races[race.id]?.stars ?? 0,
+    bestPosition: save.races[race.id]?.bestPosition ?? null,
+    bestTimeMs: save.races[race.id]?.bestTimeMs ?? null,
+    lockReason: raceLockReason(save, race.id),
   }));
 }
 
-export function starsAvailableTotal(): number { return TOTAL_QUALIFYING_STARS; }
+export interface StageProgressEntry {
+  stage: (typeof STAGE_DEFS)[number];
+  unlocked: boolean;
+  completed: boolean;
+  stars: number;
+  maxStars: number;
+  requirement: number;
+  starsBefore: number;
+  racerUnlocked: boolean;
+  races: RaceProgressEntry[];
+}
+
+export function stageProgress(save: CampaignSaveShape): StageProgressEntry[] {
+  const all = raceProgress(save);
+  return STAGE_DEFS.map((stage) => ({
+    stage,
+    unlocked: stageUnlocked(save, stage.id),
+    completed: stageCompleted(save, stage.id),
+    stars: stageStars(save, stage.id),
+    maxStars: stageMaxStars(stage.id),
+    requirement: stage.starRequirement,
+    starsBefore: starsBeforeStage(save, stage.id),
+    racerUnlocked: save.characters.includes(stage.rewardRacerId),
+    races: all.filter((r) => r.race.stage === stage.id),
+  }));
+}
+
+export function starsAvailableTotal(): number {
+  return STAGE_DEFS.reduce((sum, s) => sum + stageMaxStars(s.id), 0);
+}
+
+/** Signature ability of the selected racer. */
+export function racerAbility(save: CampaignSaveShape): SignatureAbility {
+  return RACER_BY_ID[save.selectedCharacter]?.ability ?? SIGNATURE_ABILITIES.earthShockwave;
+}
+
+/** Champion roster for the garage (locked ones show their silhouette + unlock hint). */
+export function garageRoster(save: CampaignSaveShape) {
+  return RACERS.map((racer) => ({
+    racer,
+    unlocked: save.characters.includes(racer.id),
+    isNew: save.characters.includes(racer.id) && !(save.seenRacers ?? []).includes(racer.id),
+    selected: save.selectedCharacter === racer.id,
+    unlockHint: racer.unlock.kind === 'start'
+      ? 'Available from the start'
+      : `Beat ${CHAMPIONS[racer.unlock.stage!].name} in ${STAGE_BY_ID[racer.unlock.stage!].name}`,
+    vehicles: vehiclesForRacer(racer.id),
+  }));
+}
+
+/** Total race count (for the landing copy). */
+export const TOTAL_RACES = RACE_DEFS.length;
+
+/** Playable-world count. */
+export const TOTAL_WORLDS = STAGE_ORDER.length;
+
+export { TRAINING_RACE_DEF as TRAINING_DEF, CHARACTER_DEFS as PLAYABLE_CHARACTERS };
