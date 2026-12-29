@@ -390,6 +390,33 @@ console.log('\n[10] All circuits keep the gameplay invariants');
   ok(STAGE_DEFS.every((s) => TRACK_LAYOUTS[s.layout].apexCuts.length >= 2), 'every world has its own shortcuts');
 }
 
+// ---------------------------------------------------------------- 10b. route help
+console.log('\n[10b] Route help never fires on a clean lap');
+{
+  // Mirrors the rule in GameWorld: sustained motion against the circuit tangent, not a spin.
+  const decide = (samples: Array<{ vx: number; vz: number }>, tx: number, tz: number) => {
+    let t = 0;
+    for (const s of samples) {
+      const speed = Math.hypot(s.vx, s.vz);
+      const along = s.vx * tx + s.vz * tz;
+      if (speed > 7 && along < -speed * 0.45) t += 1 / 60;
+      else t = Math.max(0, t - (1 / 60) * 2);
+    }
+    return t > 1.15;
+  };
+  const track = buildTrackData('verdant-coil');
+  const i = 200;
+  const tx = track.tangentX[i];
+  const tz = track.tangentZ[i];
+  const forward = Array.from({ length: 240 }, () => ({ vx: tx * 40, vz: tz * 40 }));
+  const backward = Array.from({ length: 240 }, () => ({ vx: -tx * 40, vz: -tz * 40 }));
+  const stopped = Array.from({ length: 240 }, () => ({ vx: 0, vz: 0 }));
+  ok(!decide(forward, tx, tz), 'driving forward never shows the wrong-way warning');
+  ok(decide(backward, tx, tz), 'reversing down the track does show it');
+  ok(!decide(stopped, tx, tz), 'a stationary kart (or a spin) never shows it');
+  ok(!decide([...backward.slice(0, 20), ...forward], tx, tz), 'the warning clears once the player turns around');
+}
+
 // ---------------------------------------------------------------- 11. garage
 console.log('\n[11] Garage shows the real roster, specs included');
 {

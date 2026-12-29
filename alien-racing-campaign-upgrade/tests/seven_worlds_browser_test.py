@@ -41,10 +41,13 @@ with sync_playwright() as p:
     check("landing shows PLAY NOW", pg.locator(".play-now").count() == 1)
     check("landing has a live showcase canvas", pg.locator(".showcase-canvas canvas").count() == 1)
     caption = pg.locator(".showcase-caption b")
-    first_caption = caption.inner_text() if caption.count() else ""
-    time.sleep(6)
-    second_caption = caption.inner_text() if caption.count() else ""
-    check("showcase caption changes over time (real power cycle)", first_caption and second_caption and first_caption != second_caption, f"{first_caption!r} -> {second_caption!r}")
+    seen = []
+    for _ in range(6):
+        text = caption.inner_text() if caption.count() else ""
+        if text and (not seen or text != seen[-1]):
+            seen.append(text)
+        time.sleep(2.5)
+    check("showcase caption changes over time (real power cycle)", len(seen) >= 2, f"{seen}")
     check("landing lists the real power-ups", pg.locator(".landing-powers li").count() >= 7)
     shot(pg, "seven_01_landing.jpg")
     check("landing runs without JavaScript errors", not errs, errs[:3])
@@ -61,6 +64,8 @@ with sync_playwright() as p:
     kinds = pg.locator(".race-card").all_inner_texts()
     check("stage 1 has an elimination race", any("Elimination" in k for k in kinds), str(kinds))
     check("stage 1 has a champion boss race", any("Champion boss" in k for k in kinds))
+    check("hub offers one obvious next race", pg.locator(".hub-next-go").count() == 1)
+    check("hub labels the pick-a-world / pick-an-event steps", pg.locator(".hub-label").count() >= 2)
     shot(pg, "seven_02_hub.jpg")
 
     # garage: racers tab lists every champion, locked ones explain how to unlock

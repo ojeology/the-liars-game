@@ -254,6 +254,10 @@ export interface HudSnapshot {
   podiumActive: boolean;
   podiumNames: Array<{ position: number; name: string; isPlayer: boolean }>;
   nearMisses: number;
+  /** The player is driving against the circuit direction (route help). */
+  wrongWay: boolean;
+  /** Suggested direction to get back on route: +1 = turn right, -1 = turn left. */
+  wrongWayTurn: number;
 }
 
 /** Static circuit data for the race map. */
@@ -389,6 +393,10 @@ export class GameWorld {
   /** Boss R0-Z1K's own EMP Nova charge (separate from the player-robot's). */
   private bossEmpUsed = false;
   private assistedDriftActive = false;
+  /** Sustained wrong-way driving (route help, never used for penalties). */
+  private wrongWayTime = 0;
+  private wrongWay = false;
+  private wrongWayTurn = 0;
   /** Guards start() so one mounted world can never begin the same race twice. */
   private startConsumed = false;
   /** Energy Blast projectiles (pooled missile meshes, target-locked homing flight). */
@@ -945,6 +953,8 @@ export class GameWorld {
       podiumActive: this.podiumActive,
       podiumNames: this.podiumNames.slice(),
       nearMisses: this.stats.nearMisses,
+      wrongWay: this.wrongWay,
+      wrongWayTurn: this.wrongWayTurn,
     };
   }
 
@@ -2754,6 +2764,9 @@ export class GameWorld {
     this.bossAbilityCooldown = 6;
     this.hazardCooldown = 0;
     this.signatureUsed = false;
+    this.wrongWayTime = 0;
+    this.wrongWay = false;
+    this.wrongWayTurn = 0;
     this.disposePodium();
     if (this.attractMode) {
       this.session.phase = 'racing';
@@ -3784,6 +3797,30 @@ export class GameWorld {
       const after = projectToTrack(this.track, st.x, st.z, surfaceIdx);
       const limit = this.track.wallHalfWidth - V.collision_half_width;
       this.physics.constrainToBarrier(after.lateral, this.track.rightX[after.index], this.track.rightZ[after.index], limit);
+
+      // Route help: if the kart keeps travelling against the circuit direction, say so.
+      // This never changes the race result — it only tells the player which way to turn.
+      {
+        const idx = after.index;
+        const speed = Math.hypot(st.vx, st.vz);
+        const along = st.vx * this.track.tangentX[idx] + st.vz * this.track.tangentZ[idx];
+        const racing = this.session.phase === 'racing' && !this.recovering && !this.attractMode;
+        if (racing && speed > 7 && along < -speed * 0.45) {
+          this.wrongWayTime += dt;
+        } else {
+          this.wrongWayTime = Math.max(0, this.wrongWayTime - dt * 2);
+        }
+        this.wrongWay = this.wrongWayTime > 1.15;
+        if (this.wrongWay) {
+          // Steer toward whichever side of the road makes the track direction point ahead.
+          const heading = Math.atan2(st.vx, st.vz);
+          const want = this.track.headings[idx];
+          let diff = want - heading;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.wrongWayTurn = diff >= 0 ? 1 : -1;
+        }
+      }
 
       // Landing dust puff when the kart touches down after a ramp launch.
       if (this.wasAirborne && !st.airborne && st.forwardSpeed > 6) {

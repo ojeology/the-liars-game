@@ -71,6 +71,7 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
   const roster = useMemo(() => garageRoster(save), [save]);
   // The garage turntable always has a machine on it: the one you are pointing at, or the
   // one you are racing.
+  const nextUp = useMemo(() => nextOpenRace(save), [save]);
   const preview = useMemo(() => {
     const entry = roster.find((r) => r.racer.id === (previewId ?? save.selectedCharacter)) ?? roster[0];
     const specs: RacerSpecs = specsForRacer(entry.racer.id);
@@ -135,8 +136,33 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
         {note && <div className="hub-note" role="status">{note}</div>}
 
         {view === 'map' && (
+          <div className="hub-next" aria-label="Next race">
+            <div className="hub-next-copy">
+              <span className="kicker">CONTINUE CAMPAIGN</span>
+              <b>{nextUp ? RACE_BY_ID[nextUp].name : 'Every race cleared'}</b>
+              <small>
+                {nextUp
+                  ? `${stages.find((x) => x.stage.id === RACE_BY_ID[nextUp].stage)?.stage.name ?? ''} · ${RACE_BY_ID[nextUp].kind === 'boss' ? 'champion race' : RACE_BY_ID[nextUp].kind === 'elimination' ? 'elimination race' : `${RACE_BY_ID[nextUp].laps} laps`}`
+                  : 'Replay any race to earn the stars you are missing.'}
+              </small>
+            </div>
+            {nextUp && (
+              <button type="button" className="btn-main hub-next-go" onClick={() => onStartRace(nextUp)}>
+                RACE NOW ▶
+              </button>
+            )}
+            <ol className="hub-next-steps">
+              <li>1 · pick a world</li>
+              <li>2 · pick an event</li>
+              <li>3 · race</li>
+            </ol>
+          </div>
+        )}
+
+        {view === 'map' && (
           <div className="hub-map">
             <section className="hub-races" aria-label="Race list">
+              <p className="hub-label">Step 1 — choose a world</p>
               <div className="world-rail" role="tablist" aria-label="Worlds">
                 {stages.map((s) => (
                   <button
@@ -158,6 +184,7 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
                 ))}
               </div>
 
+              <p className="hub-label">Step 2 — choose an event</p>
               <div className="stage-line">
                 <strong>STAGE {stage.stage.order} · {stage.stage.name.toUpperCase()}</strong>
                 <span>{stage.unlocked

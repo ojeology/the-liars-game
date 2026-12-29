@@ -261,6 +261,17 @@ function TrainingPicker({ hud, world }: { hud: HudSnapshot; world: GameWorld }) 
   );
 }
 
+/** Route help: shown only while the kart is actually driving the wrong way. */
+function WrongWayWarning({ hud }: { hud: HudSnapshot }) {
+  if (!hud.wrongWay || hud.phase !== 'racing' || hud.paused) return null;
+  return (
+    <div className="wrong-way" role="status">
+      <b>WRONG WAY</b>
+      <span>turn {hud.wrongWayTurn >= 0 ? 'right' : 'left'} · follow the arrows</span>
+    </div>
+  );
+}
+
 export function RaceHud(props: RaceHudProps) {
   const { hud, world } = props;
   const intro = hud.phase === 'intro';
@@ -288,6 +299,7 @@ export function RaceHud(props: RaceHudProps) {
       <EliminationBanner hud={hud} />
       <EventBanner hud={hud} />
       <ReversedWarning hud={hud} />
+      <WrongWayWarning hud={hud} />
       <TutorialCue hud={hud} />
       {hud.message && <div className="toast" key={hud.message} role="status">{hud.message}</div>}
       {hud.phase === 'countdown' && (

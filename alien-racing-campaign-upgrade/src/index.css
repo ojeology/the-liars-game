@@ -506,10 +506,13 @@ button {
 .signature-btn:active:not([disabled]) { transform: scale(0.95); }
 
 /* ------------------------------------------------------------------ seven-world hub */
-.world-rail { display: flex; gap: 5px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 4px; scrollbar-width: thin; }
+/* All seven worlds must be visible at once — a horizontal strip hid the last two. */
+.world-rail { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-bottom: 4px; }
+@media (max-width: 1100px) { .world-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 620px) { .world-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .world-tab {
   position: relative; flex: none; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto;
-  align-items: center; column-gap: 6px; min-width: 92px; padding: 5px 9px; border-radius: 12px;
+  align-items: center; column-gap: 6px; min-width: 0; padding: 5px 8px; border-radius: 12px;
   border: 2px solid rgba(255, 255, 255, 0.16); background: rgba(28, 12, 60, 0.86); color: #fff;
   text-align: left; touch-action: manipulation;
 }
@@ -627,3 +630,38 @@ button {
 .garage-roster .racer-swatch span { font-size: 15px; }
 .garage-roster .racer-card { padding: 6px 7px; gap: 4px; }
 .garage-roster .mini-specs { height: 16px; }
+
+/* ------------------------------------------------------------------ campaign hub: clear next step */
+.hub-next {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; flex: 0 0 auto;
+  padding: 8px 12px; border-radius: 14px;
+  background: linear-gradient(90deg, rgba(255, 176, 46, 0.18), rgba(18, 7, 42, 0.9));
+  border: 1.5px solid rgba(255, 176, 46, 0.55);
+}
+.hub-next-copy { display: grid; gap: 1px; min-width: 0; }
+.hub-next-copy .kicker { font-size: 8.5px; letter-spacing: 0.2em; text-transform: uppercase; color: #ffd23f; font-weight: 900; }
+.hub-next-copy b { font-size: clamp(14px, 2.1vh, 19px); font-weight: 900; font-style: italic; color: #fff; }
+.hub-next-copy small { font-size: clamp(10px, 1.5vh, 12px); color: #d8cff0; }
+.hub-next-go { flex: none; padding: 9px 20px; font-size: clamp(13px, 1.9vh, 17px); }
+.hub-next-steps {
+  display: flex; gap: 8px; margin: 0 0 0 auto; padding: 0; list-style: none;
+  font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: #bfb0e6;
+}
+.hub-next-steps li { padding: 3px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); }
+.hub-label {
+  margin: 2px 0 4px; font-size: 8.5px; letter-spacing: 0.18em; text-transform: uppercase;
+  color: #8fd8ff; font-weight: 800;
+}
+@media (max-width: 900px) {
+  .hub-next-steps { display: none; }
+  .hub-next-go { margin-left: auto; }
+}
+.wrong-way {
+  position: absolute; left: 50%; top: 14%; transform: translateX(-50%); z-index: 12;
+  display: grid; gap: 1px; padding: 7px 16px; border-radius: 12px; text-align: center;
+  background: rgba(60, 6, 10, 0.9); border: 2px solid #ff4054; color: #fff; pointer-events: none;
+  animation: wrong-way-pulse 0.9s ease-in-out infinite;
+}
+.wrong-way b { font-size: clamp(16px, 3.4vh, 22px); font-weight: 900; font-style: italic; letter-spacing: 0.04em; color: #ffd23f; }
+.wrong-way span { font-size: 9.5px; letter-spacing: 0.12em; text-transform: uppercase; color: #ffc9d0; }
+@keyframes wrong-way-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.62; } }

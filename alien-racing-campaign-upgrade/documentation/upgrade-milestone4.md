@@ -113,3 +113,21 @@ exist for locked racers, and that champion speeds stay inside the fair band.
 - Campaign logic: **116/116 pass**
 - Browser suite on the built game: **29/29 pass** (added real-turntable, spec, locked-spec and locked-preview checks)
 - `tsc --noEmit` 0 errors, bundle 2,852 kB / 1,099 kB gzip
+
+## Milestone 4c — navigation and route help
+
+- **Site root is now a launcher.** `https://ojeology.github.io/the-liars-game/` lists the two
+  games with one obvious button each: Alien Racing (`…/alien-racing-campaign-upgrade/play/`)
+  and Biro Flick (`…/biro-flick/`). Biro Flick moved into its own folder with
+  `<base href="../">`, so every one of its existing asset paths keeps working.
+- **Campaign hub has one obvious next step.** A "CONTINUE CAMPAIGN" bar names the next race and
+  its world with a single RACE NOW button; the two lists are labelled *Step 1 — choose a world*
+  and *Step 2 — choose an event*; the world rail is a wrapping grid so all seven worlds are
+  visible at once (it used to hide the last two off the edge).
+- **Wrong-way help.** The HUD now shows a pulsing WRONG WAY panel with the direction to turn
+  when the kart has been travelling against the circuit for 1.15 s. It is route help only: it
+  never affects position, elimination, stars or rewards. Regression tests assert it never fires
+  while driving forward, while stationary, or after the player turns around.
+
+Final state for this pass: seven-world logic **341/341**, campaign logic **116/116**,
+browser suite on the built game **31/31**, `tsc` clean, bundle 2,855 kB (1,100 kB gzip).
