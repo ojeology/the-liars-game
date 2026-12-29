@@ -621,3 +621,9 @@ button {
   .garage-full { grid-template-columns: minmax(0, 1fr); }
   .garage-stage { aspect-ratio: 16 / 9; max-height: 24vh; }
 }
+/* Compact roster under the turntable: two rows of machines fit without clipping. */
+.garage-roster { min-height: 168px; }
+.garage-roster .racer-swatch { height: 34px; }
+.garage-roster .racer-swatch span { font-size: 15px; }
+.garage-roster .racer-card { padding: 6px 7px; gap: 4px; }
+.garage-roster .mini-specs { height: 16px; }
