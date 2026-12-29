@@ -430,6 +430,8 @@ export class GameWorld {
   private podiumNames: Array<{ position: number; name: string; isPlayer: boolean }> = [];
   /** Signature ability used this race (player). */
   private signatureUsed = false;
+  private debugSimMs = 0;
+  private debugRenderMs = 0;
   /** Attract mode: the landing-page showcase drives the kart itself. */
   private attractMode = false;
   private attractScript: PlayerPowerUp[] = ['voltSurge', 'pulseMine', 'energyBlast', 'plasmaShield', 'doubleStrike', 'alienEgg', 'gravityFlip'];
@@ -673,6 +675,8 @@ export class GameWorld {
     this.placeKartAt(this.gridIndex(), HERO_GRID_LATERAL);
     this.rival.reset(this.rival.index);
     this.lastTime = performance.now();
+    const dbg = (globalThis as unknown as { __AR_DEBUG?: boolean }).__AR_DEBUG;
+    if (dbg) (globalThis as unknown as { __arWorld?: GameWorld }).__arWorld = this;
     this.rafId = requestAnimationFrame(this.frame);
   }
 
@@ -941,6 +945,21 @@ export class GameWorld {
       podiumActive: this.podiumActive,
       podiumNames: this.podiumNames.slice(),
       nearMisses: this.stats.nearMisses,
+    };
+  }
+
+  /** Diagnostics for the perf harness: scene complexity + the last frame's timings. */
+  getDebugStats(): { drawCalls: number; triangles: number; geometries: number; textures: number; meshes: number; lastSimMs: number; lastRenderMs: number } {
+    let meshes = 0;
+    this.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes++; });
+    return {
+      drawCalls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+      meshes,
+      lastSimMs: this.debugSimMs,
+      lastRenderMs: this.debugRenderMs,
     };
   }
 
@@ -3503,7 +3522,9 @@ export class GameWorld {
       this.accumulator += dt;
       let steps = 0;
       while (this.accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
+        const ts = performance.now();
         this.simulate(FIXED_DT);
+        this.debugSimMs = performance.now() - ts;
         this.accumulator -= FIXED_DT;
         steps++;
       }
@@ -3511,7 +3532,9 @@ export class GameWorld {
     }
 
     this.adaptQuality(now);
+    const t0 = performance.now();
     this.render(dt);
+    this.debugRenderMs = performance.now() - t0;
     this.rafId = requestAnimationFrame(this.frame);
   };
 

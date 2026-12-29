@@ -28,7 +28,7 @@ def check(label, cond, extra=""):
 
 with sync_playwright() as p:
     b = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--autoplay-policy=no-user-gesture-required"])
-    ctx = b.new_context(viewport={"width": 1280, "height": 720})
+    ctx = b.new_context(viewport={"width": 960, "height": 540})
     pg = ctx.new_page()
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -57,7 +57,7 @@ with sync_playwright() as p:
     check("hub shows seven worlds", worlds.count() == 7, str(worlds.count()))
     check("world rail names the territories", "ROBOT" in pg.locator(".world-tab").nth(0).inner_text().upper())
     check("locked worlds show their star requirement", "★" in pg.locator(".world-tab").nth(1).inner_text())
-    check("stage 1 lists five race events", pg.locator(".race-card").count() == 5, str(pg.locator(".race-card").count()))
+    check("stage 1 lists its six events (tutorial, 3 qualifiers, elimination, boss)", pg.locator(".race-card").count() == 6, str(pg.locator(".race-card").count()))
     kinds = pg.locator(".race-card").all_inner_texts()
     check("stage 1 has an elimination race", any("Elimination" in k for k in kinds), str(kinds))
     check("stage 1 has a champion boss race", any("Champion boss" in k for k in kinds))
@@ -80,8 +80,10 @@ with sync_playwright() as p:
     time.sleep(3.5)
     shot(pg, "seven_04_race_start.jpg")
     # signature ability button present once racing
-    pg.wait_for_function("() => document.querySelector('.count') === null", timeout=30000)
-    time.sleep(1.0)
+    # The intro card owns the screen for the first few seconds; the racing HUD appears after it.
+    pg.wait_for_selector(".hud-tl", timeout=300000)
+    pg.wait_for_selector(".signature-btn", timeout=120000)
+    time.sleep(0.5)
     check("signature ability button is on the HUD", pg.locator(".signature-btn").count() == 1)
     sig = pg.locator(".signature-btn").inner_text().upper()
     check("signature button names the racer's ability", "SHOCKWAVE" in sig, sig)
@@ -100,14 +102,20 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Quit to campaign").click()
     pg.wait_for_selector(".hub", timeout=20000)
     time.sleep(0.8)
-    # unlock the elimination race directly through the save so the HUD can be checked
+    # A fresh profile has no save until a race is committed, so build a v2 save that has
+    # already cleared the three qualifiers + tutorial, which unlocks the elimination race.
     pg.evaluate("""() => {
       const key = 'alienRacing.campaign.v2';
-      const save = JSON.parse(localStorage.getItem(key));
-      save.races.race1 = { stars: 1, completed: true, bestTimeMs: 90000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: false };
-      save.races.race2 = { stars: 3, completed: true, bestTimeMs: 90000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: true };
-      save.races.race3 = { stars: 3, completed: true, bestTimeMs: 90000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: true };
-      save.races.race4 = { stars: 3, completed: true, bestTimeMs: 90000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: true };
+      const done = (stars) => ({ stars, completed: true, bestTimeMs: 90000, bestPosition: 1, firstClear: true, podiumRewarded: true, thirdStarRewarded: stars >= 3 });
+      const save = {
+        version: 2, techParts: 400, styleTokens: 60,
+        upgrades: { engine: 1, energy: 1, shield: 1, recovery: 1 },
+        cosmetics: { owned: [], equipped: {} },
+        characters: ['hero'], selectedCharacter: 'hero',
+        races: { race1: done(1), race2: done(3), race3: done(3), race4: done(3) },
+        bossDefeated: false, stageCompleted: false, completedStages: [],
+        beginnerPowerUpsUnlocked: true, seenRacers: ['hero'],
+      };
       localStorage.setItem(key, JSON.stringify(save));
     }""")
     pg.reload()
@@ -115,14 +123,14 @@ with sync_playwright() as p:
     pg.locator(".play-now").click()
     pg.wait_for_selector(".hub", timeout=20000)
     time.sleep(0.8)
-    names = [t.split("\n")[0] for t in pg.locator(".race-card").all_inner_texts()]
     elim = pg.locator(".race-card", has_text="Elimination").first
     elim.click()
     time.sleep(0.4)
     pg.locator(".start-race").click()
     pg.wait_for_selector("canvas", timeout=20000)
-    pg.wait_for_function("() => document.querySelector('.count') === null", timeout=40000)
-    time.sleep(2.5)
+    pg.wait_for_selector(".hud-tl", timeout=300000)
+    pg.wait_for_selector(".elim-banner", timeout=180000)
+    time.sleep(1.0)
     check("elimination race shows its countdown banner", pg.locator(".elim-banner").count() == 1)
     banner = pg.locator(".elim-banner").inner_text().upper()
     check("elimination banner names the last-place racer", "LAST" in banner, banner)

@@ -1,0 +1,94 @@
+# Milestone 4 — Seven-World Campaign: verification pass and progression fixes
+
+This pass finished the seven-world upgrade in the existing architecture
+(Three.js + React + Vite + TypeScript) and, more importantly, **tested it**.
+Working systems from milestones 1–3 (drift strips, physical mine deployment,
+single-slot power-ups, race results, save data) are unchanged.
+
+Everything claimed below was verified by a suite that runs against the real
+game code, not a mock:
+
+| Suite | Command | Result |
+|---|---|---|
+| Seven-world logic | `npx esbuild tests/sevenworld_tests.ts --bundle --platform=node --outfile=/tmp/sw.cjs && node /tmp/sw.cjs` | **306/306 pass** |
+| Original campaign logic | `npx esbuild tests/campaign_tests.ts --bundle --platform=node --outfile=/tmp/ct.cjs && node /tmp/ct.cjs` | **116/116 pass** |
+| Built game in a browser | `npm run build && python3 tests/seven_worlds_browser_test.py` | **23/23 pass** |
+| Types / production bundle | `npx tsc --noEmit -p tsconfig.json`, `npm run build` | 0 errors, `dist/index.html` 2,833 kB (1,094 kB gzip) |
+
+The browser pass drives the *built* single-file game: landing showcase → hub →
+race → signature ability → elimination race, with zero JavaScript errors.
+
+## Bugs found and fixed in this pass
+
+1. **Losing a champion race paid the full first-clear reward** (150 Tech +
+   25 Style + podium share) and marked the race `firstClear`, so the eventual
+   win then paid nothing. Only a *win* counts as a boss result now
+   (`applyRaceResult`, `campaign.ts`); a lost boss race changes nothing at all.
+2. **The elimination race could not pay its third star.** The "never be last"
+   star was computed as `position > 1`, which failed for the racer who won.
+   Surviving a checkpoint is what proves you were not cut.
+3. **Champion races were paying standard stars**, which meant a boss could
+   contribute to the star gate that unlocks stages. Champion races are their
+   own gate and pay 0 standard stars.
+4. **Two upgrade levels were unreachable.** Level 4 required 54★ and level 5
+   required 82★ while the whole campaign only holds 64 qualifying stars. The
+   gates are now 34★ and 54★ — still deep in the campaign, still unspendable
+   early, and provably reachable (asserted by a test).
+5. **The Cosmic Frontier circuit had a 3.8 m radius kink** (an undrivable
+   hairpin caused by control points doubling back). Rebuilt; tightest radius is
+   now 7.5 m and the lap is a clean banked ring.
+6. **The landing caption strip was invisible.** Its CSS entry animation started
+   at `opacity: 0`, and on a device that renders slowly the strip never became
+   readable. The animation now only moves geometry, and the strip moved to the
+   lower right where it no longer sits under the button stack.
+7. The landing page listed seven power-ups but not the hero signature. It now
+   ends with the selected racer's signature named explicitly ("EARTH SHOCKWAVE
+   · signature"), and the attract-mode beats match those names.
+
+## What the suites actually check
+
+`tests/sevenworld_tests.ts` (306 assertions) covers:
+
+- **Structure** — 7 worlds × (tutorial, 3 qualifiers, elimination, boss) = 36
+  races; unique circuit, theme, event and champion per world; the elimination
+  race always comes before the boss; boss star gates; the full 64-star pool.
+- **Stars and gating** — finish/podium/challenge stars, stage totals, cumulative
+  gates (0/8/19/30/41/52/63), replay improving a result, replay never reducing
+  it, lock reasons, "next open race".
+- **The unlock rule** (the reported Stage-3 bug) — every champion unlocks only
+  on a win, appears in `save.characters` and the garage, is selectable, is never
+  duplicated, and losing the replay does not take it away.
+- **Persistence** — round trip through `localStorage`, champion and vehicle
+  surviving a restart, v1 → v2 migration, corrupt save falling back to a clean
+  default.
+- **Elimination fairness** — grace period, cut at the checkpoint, tie guard (a
+  dead heat eliminates nobody), the player only eliminated when genuinely last,
+  survivors count.
+- **Environmental events** — all 7 kinds (meteor, lava, lightning, ice crack,
+  sandstorm, current, cosmic rift) telegraph before firing as the player drives
+  into them, are dangerous when standing in the zone, always leave a clear lane,
+  and cost the AI exactly what they cost the player.
+- **Alien Egg** — real steering inversion in `KartPhysics` (right input produces
+  a left yaw), auto-restore on expiry, and the same curse on AI rivals.
+- **Single-slot inventory** — new pickups replace the held one, never auto-fire,
+  and only an explicit activation fires.
+- **Signature abilities** — all 8 racers, real effect radii, boss reuse on a
+  fair cooldown (9–12 s), player's once-per-race rule.
+- **Circuits** — all 11 layouts: lap length, drivable tightest radius, ramps,
+  shortcuts, signed corners, obstacles, drift strips, 900-sample centreline.
+- **Podium** — the real top three on three separate steps, first place highest,
+  three different dances that actually animate, an orbiting camera that keeps
+  the winner framed, and a graceful fallback for a rival with no playable def.
+
+## Known limits, stated honestly
+
+- The browser verification runs on software WebGL (SwiftShader), so it proves
+  *behaviour*, not frame rate. Scene cost is measured instead via
+  `GameWorld.getDebugStats()`: race 2 draws **543 calls / 720k triangles /
+  1,013 meshes**. That is heavy for low-end mobile and is the next performance
+  target (instancing/merging the scenery in `worldScenery.ts`); it is not a
+  correctness problem and no visual content was removed to hit a number.
+- A human play-through of all 36 races at speed has not been performed in this
+  environment. Race *logic* is covered by the elimination, hazard, star and
+  unlock tests; subjective feel (difficulty curve, camera, dance timing) still
+  needs a device pass.

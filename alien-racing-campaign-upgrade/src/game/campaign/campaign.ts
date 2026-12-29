@@ -64,7 +64,7 @@ export function starsFor(race: RaceDef, perf: RacePerformance): StarResult {
   const finish = perf.finished === true && perf.position > 0;
   if (race.kind === 'boss') {
     const won = finish && perf.position === 1;
-    return { total: won ? 1 : 0, finish: won, podium: won, challenge: won, lines: ['Beat the champion'] };
+    return { total: 0, finish: won, podium: won, challenge: won, lines: ['Beat the champion'] };
   }
   const podium = finish && perf.position <= 3;
   if (race.kind === 'tutorial') {
@@ -72,7 +72,8 @@ export function starsFor(race: RaceDef, perf: RacePerformance): StarResult {
   }
   if (race.kind === 'elimination') {
     const survived = finish;
-    const notLast = survived && (perf.position > 1 || perf.totalRacers <= 3);
+    // If you finished you were not the racer cut at the checkpoint.
+    const notLast = survived;
     return {
       total: (survived ? 1 : 0) + (notLast ? 1 : 0) + (survived && perf.position === 1 ? 1 : 0),
       finish: survived,
@@ -81,7 +82,8 @@ export function starsFor(race: RaceDef, perf: RacePerformance): StarResult {
       lines: ['Survive the elimination', 'Never be last at a checkpoint', 'Win the elimination'],
     };
   }
-  const challenge = challengeMet(race, perf);
+  // A challenge star is only ever paid on a finished race.
+  const challenge = finish && challengeMet(race, perf);
   return {
     total: (finish ? 1 : 0) + (podium ? 1 : 0) + (challenge ? 1 : 0),
     finish,
@@ -229,8 +231,10 @@ export function applyRaceResult(
   const next: RaceSave = { ...prev };
   const res = starsFor(race, perf);
   const improved = res.total > prev.stars;
+  // Beating a champion is the only successful boss result; losing it earns nothing at all.
+  const success = perf.finished === true && (race.kind !== 'boss' || perf.position === 1);
 
-  if (perf.finished) {
+  if (success) {
     next.completed = true;
     if (improved) {
       next.stars = res.total;
@@ -242,7 +246,7 @@ export function applyRaceResult(
   }
 
   // ---- first clear: race reward
-  if (!prev.firstClear && perf.finished) {
+  if (!prev.firstClear && success) {
     next.firstClear = true;
     save.techParts += race.techReward;
     save.styleTokens += race.styleReward;
@@ -252,7 +256,7 @@ export function applyRaceResult(
   }
 
   // ---- podium bonus (once per race)
-  if (!prev.podiumRewarded && perf.finished && perf.position > 0 && perf.position <= 3) {
+  if (!prev.podiumRewarded && success && perf.position > 0 && perf.position <= 3) {
     next.podiumRewarded = true;
     save.techParts += 20;
     save.styleTokens += 5;
@@ -262,7 +266,7 @@ export function applyRaceResult(
   }
 
   // ---- third star bonus (once per race)
-  if (!prev.thirdStarRewarded && race.kind === 'qualifier' && res.total >= 3) {
+  if (!prev.thirdStarRewarded && success && race.kind === 'qualifier' && res.total >= 3) {
     next.thirdStarRewarded = true;
     save.styleTokens += 15;
     grant.style += 15;
@@ -272,7 +276,7 @@ export function applyRaceResult(
   save.races[raceId] = next;
 
   // ---- boss win: champion + vehicle unlock (the reported Stage-3 bug)
-  if (race.kind === 'boss' && perf.finished && perf.position === 1) {
+  if (race.kind === 'boss' && success) {
     const stage = race.stage;
     if (!stageCompleted(save, stage)) {
       save.completedStages = [...(save.completedStages ?? []), stage];
@@ -333,7 +337,7 @@ export function upgradeEffects(save: CampaignSaveShape, _racerId: string = save.
 }
 
 /** Stars required before an upgrade can be bought at `nextLevel` (levels 4 and 5). */
-export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 4: 54, 5: 82 };
+export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 4: 34, 5: 54 };
 
 export function upgradeCost(nextLevel: number): number | null {
   if (nextLevel < 1 || nextLevel > UPGRADE_MAX_LEVEL) return null;

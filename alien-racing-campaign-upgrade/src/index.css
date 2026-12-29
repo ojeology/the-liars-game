@@ -432,18 +432,35 @@ button {
 }
 .landing-powers b { font-weight: 700; text-transform: uppercase; }
 .landing-powers i { width: 8px; height: 8px; border-radius: 50%; background: #ffb52e; box-shadow: 0 0 10px #ffb52e; }
-.showcase-caption { position: absolute; left: 0; right: 0; bottom: clamp(52px, 8vh, 84px); padding: 0 clamp(16px, 3vw, 44px); pointer-events: none; }
+.showcase-caption {
+  position: absolute; right: clamp(14px, 3vw, 44px); bottom: clamp(92px, 15vh, 140px);
+  max-width: min(40ch, 42vw); pointer-events: none; z-index: 4;
+}
 .showcase-caption-inner {
-  display: inline-grid; gap: 2px; padding: 10px 20px; border-left: 4px solid #ffb52e;
-  background: linear-gradient(90deg, rgba(12, 3, 32, 0.88), rgba(12, 3, 32, 0.25));
-  animation: caption-in 340ms ease-out;
+  display: grid; gap: 3px; justify-items: end; box-sizing: border-box; max-width: 100%;
+  padding: 11px 18px 12px 26px; border-right: 4px solid #ffb52e; text-align: right;
+  background: linear-gradient(270deg, rgba(10, 2, 26, 0.94), rgba(10, 2, 26, 0.62));
+  box-shadow: 0 10px 26px rgba(4, 0, 16, 0.45);
+  /* Only geometry is animated: on slow devices the caption must be readable immediately. */
+  animation: caption-in 320ms ease-out both;
 }
 .showcase-caption b {
-  font-size: clamp(18px, 3.4vh, 30px); font-style: italic; font-weight: 900; letter-spacing: 0.01em;
+  font-size: clamp(17px, 3.2vh, 30px); font-style: italic; font-weight: 900; letter-spacing: 0.01em;
   text-transform: uppercase; color: #fff; text-shadow: 0 3px 0 #7a2a00, 0 0 22px rgba(255, 138, 31, 0.5);
+  line-height: 1.05;
 }
-.showcase-caption span { font-size: clamp(11px, 1.7vh, 14px); color: #e6dcf8; }
-@keyframes caption-in { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+.showcase-caption span { font-size: clamp(11px, 1.7vh, 14px); color: #f1ebff; }
+@keyframes caption-in { from { transform: translateX(18px); filter: blur(1.5px); } to { transform: none; filter: none; } }
+/* Short landscape phones: keep the strip off the button stack and the chip row. */
+@media (max-height: 520px) {
+  .showcase-caption { bottom: auto; top: 30%; max-width: min(34ch, 40vw); }
+  .showcase-caption b { font-size: clamp(14px, 2.9vh, 20px); }
+  .showcase-caption span { font-size: 10px; }
+}
+
+.landing-powers li.signature { border-color: #ffb52e; background: rgba(255, 181, 46, 0.16); }
+.landing-powers li.signature i { background: #ffb52e; box-shadow: 0 0 10px rgba(255, 181, 46, 0.9); }
+.landing-powers li.signature em { font-size: 8px; font-style: normal; letter-spacing: 0.16em; text-transform: uppercase; color: #ffd899; }
 
 /* ------------------------------------------------------------------ race HUD additions */
 .elim-banner {

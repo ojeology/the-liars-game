@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GameWorld } from '../game/GameWorld';
 import { RACE_BY_ID, defaultSave } from '../game/campaign/campaign';
+import { RACER_BY_ID, SIGNATURE_ABILITIES } from '../game/campaign/worldData';
 import { loadSettings, type PlayerSettings } from '../game/config/playerSettings';
 import { POWERUP_NAMES, type PlayerPowerUp } from '../game/powerups/powerupTypes';
 
@@ -90,11 +91,12 @@ export function LandingPage({
   onPlay: () => void;
   onIntro: () => void;
   onSettings: () => void;
-  save: { characters: string[]; techParts: number; styleTokens: number };
+  save: { characters: string[]; techParts: number; styleTokens: number; selectedCharacter: string };
 }) {
   const [showcase, setShowcase] = useState(true);
   const champions = save.characters.filter((c) => c !== 'hero').length;
   const powers = Array.from(new Set(CAPTIONS.map((c) => c.power).filter(Boolean))) as PlayerPowerUp[];
+  const signature = RACER_BY_ID[save.selectedCharacter]?.ability ?? SIGNATURE_ABILITIES.earthShockwave;
 
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-[#160633]">
@@ -131,6 +133,13 @@ export function LandingPage({
               <b>{POWERUP_NAMES[p]}</b>
             </li>
           ))}
+          {signature && (
+            <li className="signature" data-kind="signature" title={`${signature.name} — ${signature.description}`}>
+              <i />
+              <b>{signature.name.toUpperCase()}</b>
+              <em>signature</em>
+            </li>
+          )}
         </ul>
       </div>
     </div>

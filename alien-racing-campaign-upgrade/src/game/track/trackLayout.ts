@@ -251,21 +251,20 @@ const ABYSS_POINTS: ReadonlyArray<readonly [number, number, number]> = [
 
 /** Cosmic Frontier — "Station Ring": banked ring around the orbital station. */
 const STATION_POINTS: ReadonlyArray<readonly [number, number, number]> = [
-  [-190, 0, 55],
-  [-90, 2.4, 62],
-  [10, 6.4, 60],
-  [105, 11.2, 45],
-  [175, 17.6, 5],
-  [185, 24.0, -60],
-  [140, 30.4, -110],
-  [55, 34.4, -125],
-  [-15, 32.0, -105],
-  [-60, 26.4, -65],
-  [-95, 20.0, -25],
-  [-150, 14.4, -5],
-  [-215, 9.6, -25],
-  [-245, 4.8, -85],
-  [-215, 1.6, -25],
+  [-190, 0, 60],
+  [-90, 2.0, 62],
+  [10, 5.0, 60],
+  [100, 10.0, 45],
+  [170, 16.0, 5],
+  [180, 22.0, -60],
+  [140, 28.0, -110],
+  [55, 32.0, -125],
+  [-15, 30.0, -105],
+  [-65, 24.0, -65],
+  [-105, 18.0, -25],
+  [-160, 12.0, 0],
+  [-215, 6.0, 20],
+  [-235, 2.0, 45],
 ];
 
 /** Plans are derived, never hand-tuned: one call per circuit, one shortcut count each. */
