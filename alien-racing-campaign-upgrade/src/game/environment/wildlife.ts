@@ -98,16 +98,44 @@ function seeded(seed: number): () => number {
 const dummy = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 
+/** Sculpted avian silhouette: streamlined torso, head, sharp beak, and fanned notched tail. */
 function birdGeometry(): THREE.BufferGeometry {
-  // Body: a small stretched diamond; wings are separate instances so they can flap.
-  const geo = new THREE.ConeGeometry(0.3, 1.25, 5);
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.85);
+  shape.quadraticCurveTo(0.18, 0.62, 0.27, 0.36);
+  shape.quadraticCurveTo(0.44, 0.05, 0.32, -0.36);
+  shape.lineTo(0.14, -0.62);
+  shape.lineTo(0.48, -0.98);
+  shape.lineTo(0.12, -0.84);
+  shape.lineTo(0, -1.04);
+  shape.lineTo(-0.12, -0.84);
+  shape.lineTo(-0.48, -0.98);
+  shape.lineTo(-0.14, -0.62);
+  shape.lineTo(-0.32, -0.36);
+  shape.quadraticCurveTo(-0.44, 0.05, -0.27, 0.36);
+  shape.quadraticCurveTo(-0.18, 0.62, 0, 0.85);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.24, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.06, bevelSegments: 2 });
+  geo.center();
   geo.rotateX(Math.PI / 2);
+  geo.scale(0.88, 0.92, 1.08);
   return geo;
 }
 
+/** Tapered swept curved wing with pointed primary feathers (pivots at shoulder root). */
 function wingGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.PlaneGeometry(1.6, 0.55);
-  geo.translate(0.8, 0, 0); // pivot at the wing root
+  const shape = new THREE.Shape();
+  shape.moveTo(0, 0.35);
+  shape.quadraticCurveTo(0.75, 0.44, 1.52, 0.14);
+  shape.lineTo(1.98, -0.26);
+  shape.lineTo(1.56, -0.32);
+  shape.lineTo(1.24, -0.27);
+  shape.lineTo(0.92, -0.36);
+  shape.lineTo(0.46, -0.29);
+  shape.lineTo(0, -0.24);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.055, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 1 });
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0.08, 0.02, 0);
   return geo;
 }
 
@@ -374,19 +402,25 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
         const a = b.phase + time * b.speed * b.dir;
         const x = b.cx + Math.cos(a) * b.radius;
         const z = b.cz + Math.sin(a) * b.radius;
-        const y = b.cy + Math.sin(time * 0.7 + b.phase) * 1.5;
-        // Heading is the tangent to the circle.
+        const cycle = (time * 0.42 + b.flapOffset * 0.25) % 1;
+        const gliding = cycle > 0.52;
+        const liftBob = gliding ? Math.cos(cycle * Math.PI) * 1.8 : Math.sin(time * 1.1 + b.phase) * 1.6;
+        const y = b.cy + liftBob;
         const heading = Math.atan2(-Math.sin(a) * b.dir, Math.cos(a) * b.dir);
+        const bank = -b.dir * 0.28;
+        const pitch = gliding ? 0.08 : -0.05;
         dummy.position.set(x, y, z);
-        dummy.rotation.set(0, heading, 0);
-        dummy.scale.setScalar(b.scale);
+        dummy.rotation.set(pitch, heading, bank);
+        dummy.scale.setScalar(b.scale * 1.22);
         dummy.updateMatrix();
         birdMesh.setMatrixAt(i, dummy.matrix);
-        const flap = Math.sin(time * 9 + b.flapOffset) * 0.9;
+        const flapAmp = gliding ? 0.09 : 0.74;
+        const flapAngle = (gliding ? 0.16 : 0.08) + Math.sin(time * (gliding ? 2.2 : 10.5) + b.flapOffset) * flapAmp;
         for (let w = 0; w < 2; w++) {
           const side = w === 0 ? -1 : 1;
-          dummy.position.set(x, y, z);
-          dummy.rotation.set(0, heading, side * flap);
+          dummy.position.set(x, y + (gliding ? 0.05 : 0), z);
+          dummy.rotation.set(pitch, heading, bank + side * flapAngle);
+          dummy.scale.set(side * b.scale * 1.22, b.scale * 1.22, b.scale * 1.22);
           dummy.updateMatrix();
           wingMesh.setMatrixAt(i * 2 + w, dummy.matrix);
         }

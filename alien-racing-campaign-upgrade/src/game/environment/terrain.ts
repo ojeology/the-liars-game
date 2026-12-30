@@ -25,8 +25,8 @@ interface TerrainPalette {
 }
 
 const PALETTES: Record<WorldTheme, TerrainPalette> = {
-  beach: { low: 0x66b84a, mid: 0x43a35e, high: 0x8a7f72, rock: 0x7d7268, snow: 0xffffff, bed: 0xcbb87e },
-  alien: { low: 0x35b06f, mid: 0x2a8f7a, high: 0x5a4fa8, rock: 0x6d4fa8, snow: 0xffd9f2, bed: 0x2a7a72 },
+  beach: { low: 0x6d7178, mid: 0x5f636a, high: 0x80848b, rock: 0x6b6f76, snow: 0xffffff, bed: 0x4a4d54 },
+  alien: { low: 0x6a6f78, mid: 0x5b6068, high: 0x7a7e86, rock: 0x575b63, snow: 0xf0f2f5, bed: 0x3e4149 },
   dusk: { low: 0xa8763e, mid: 0x8a5a52, high: 0x6e4a63, rock: 0x5e4a63, snow: 0xffe9d9, bed: 0x7a5c40 },
   night: { low: 0x175263, mid: 0x1c3a5e, high: 0x3a4470, rock: 0x3a3f66, snow: 0xbcd8ff, bed: 0x102a3a },
   robot: { low: 0x6e4234, mid: 0x54343a, high: 0x6e4a4a, rock: 0x5e3f38, snow: 0xd8c8bd, bed: 0x3f2a26 },

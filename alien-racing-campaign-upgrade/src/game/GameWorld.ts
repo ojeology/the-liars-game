@@ -5,9 +5,15 @@ import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/tr
 import { TRACK_LAYOUTS, type TrackLayoutDef } from './track/trackLayout';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
-import { addEnvironmentDecor, addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
 import { buildTerrain } from './environment/terrain';
+import { createCityTraffic, type CityTrafficSystem } from './environment/cityTraffic';
+import { buildStreet, buildStreetObstacles, type StreetHandle } from './city/streetKit';
+import { PowerFx, type PowerFxRacer } from './effects/powerFx';
+import { CinematicVfx } from './effects/cinematicVfx';
+import { PostFx, boostEmissiveMaterials } from './render/postfx';
+import { createRacingEnvironment, pbrUpgrade } from './render/materials';
+import { loadDailyState, PERK_BY_ID, type PerkId } from './campaign/dailyRewards';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
 import { createPlayerVehicle, type PlayerVehicle } from './vehicle/racerVehicle';
 import { KartPhysics, KartState } from './vehicle/kartPhysics';
@@ -45,7 +51,6 @@ import {
   type RacerDef, type SignatureAbilityId, type TrackEventKind, type StageId, SIGNATURE_ABILITIES,
 } from './campaign/campaign';
 import { TrackEventDirector } from './environment/trackEvents';
-import { addWorldScenery } from './environment/worldScenery';
 import { EliminationDirector } from './racing/elimination';
 import { buildStandings, positionOf, type StandingInput, type StandingRow } from './racing/standings';
 import { PodiumStage, type PodiumParticipant } from './cinematic/podium';
@@ -178,6 +183,8 @@ export interface HudSnapshot {
   outcome: 'win' | 'lose' | null;
   heroName: string;
   rivalName: string;
+  armedPerk: PerkId | null;
+  armedPerkLabel: string | null;
   steeringSensitivity: number;
   /** Stored green-gate power-up in the single inventory slot. */
   heldPowerUp: PlayerPowerUp | null;
@@ -333,6 +340,14 @@ export class GameWorld {
   private readonly particles: ParticleSystem;
   private readonly skidmarks: SkidmarkSystem;
   private readonly wildlife: WildlifeSystem;
+  private readonly cityTraffic: CityTrafficSystem;
+  private readonly vfx: CinematicVfx;
+  private readonly powerFx: PowerFx;
+  private street: StreetHandle | null = null;
+  private streetProps: StreetHandle | null = null;
+  private readonly postFx: PostFx | null;
+  private readonly armedPerk: PerkId | null;
+  private machRingTimer = 0;
   private readonly powerGates: PowerGateSystem;
   private readonly playerPowerUps = new PlayerPowerUps();
   private readonly mines = new PulseMineField();
@@ -503,7 +518,19 @@ export class GameWorld {
   constructor(container: HTMLElement, settings: PlayerSettings, raceDef: RaceDef = RACE_BY_ID.race1, save: CampaignSave = defaultSave()) {
     this.container = container;
     this.raceDef = raceDef;
-    this.effects = upgradeEffects(save);
+    // Recover & apply armed Daily Spin Perk (single-race tactical boost!).
+    const daily = loadDailyState();
+    this.armedPerk = this.training ? null : daily.armedPerk;
+    const baseEff = upgradeEffects(save);
+    this.effects = {
+      ...baseEff,
+      topSpeedMul: baseEff.topSpeedMul * (this.armedPerk === 'gripKing' ? 1.04 : 1.0),
+      accelMul: baseEff.accelMul * (this.armedPerk === 'gripKing' ? 1.06 : 1.0),
+      gateCooldown: this.armedPerk === 'overcharge' ? Math.max(2.5, baseEff.gateCooldown - 0.8) : baseEff.gateCooldown,
+      voltDuration: this.armedPerk === 'overcharge' ? baseEff.voltDuration + 0.65 : baseEff.voltDuration,
+      shieldDuration: this.armedPerk === 'guardian' ? baseEff.shieldDuration + 1.5 : baseEff.shieldDuration,
+      mineDisrupt: this.armedPerk === 'guardian' ? Math.max(0.8, baseEff.mineDisrupt * 0.65) : baseEff.mineDisrupt,
+    };
     this.look = equippedLook(save);
     this.heroCharacter = this.look.characterId;
     this.heroRacer = RACER_BY_ID[this.heroCharacter] ?? RACER_BY_ID.hero;
@@ -520,11 +547,9 @@ export class GameWorld {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    // Soft studio reflections so paint, chrome and asphalt read smooth instead of flat.
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.5;
-    pmrem.dispose();
+    // Custom sky + neon strip PMREM reflection studio so hulls gleam like real arcade supercars!
+    this.scene.environment = createRacingEnvironment(this.renderer, this.raceDef.theme);
+    this.scene.environmentIntensity = 0.85;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -548,10 +573,13 @@ export class GameWorld {
       if ((o as THREE.Mesh).isMesh) o.receiveShadow = true;
     });
     addSkyAndLighting(this.scene, worldTheme);
-    addEnvironmentDecor(this.track, this.scene, worldTheme, terrain.heightAt);
+    // Remove the alien ringed planet: the sky reads as a city sky now.
+    this.scene.children.filter((o) => o.type === 'Group' && o.position.distanceTo(new THREE.Vector3(-260, 310, -680)) < 1).forEach((o) => this.scene.remove(o));
+    // Modern American street: sidewalks, towers, lamps, signals, crosswalks and industry.
+    this.street = buildStreet(this.scene, this.track, worldTheme, terrain.heightAt);
     // World-specific landmarks: refineries, canopy giants, lava rivers, ice arches,
     // desert ruins, ocean domes and the orbital station ring.
-    addWorldScenery(this.scene, worldTheme, this.track, terrain.heightAt);
+    // (alien landmark scenery replaced by the street kit above)
     // The stage's signature environmental event (meteors, eruptions, storms...).
     this.trackEvents = new TrackEventDirector(this.scene, this.track, (raceDef.event ?? 'lightning') as TrackEventKind);
     this.groundAt = terrain.heightAt;
@@ -563,13 +591,20 @@ export class GameWorld {
       trail: this.look.trail,
       driverPalette: this.look.driverPalette,
     });
+    // Upgrade player vehicle to metallic clearcoat lacquer + stronger emissive blooms + bolder scale!
+    pbrUpgrade(this.kart.root);
+    boostEmissiveMaterials(this.kart.root, 2.2);
+    this.kart.root.scale.multiplyScalar(1.16);
+
     const stageChampion = CHAMPIONS[raceDef.stage as StageId] ?? BOSS_SPEC;
     this.rivalKart = createKartModel({
       driver: 'alien', theme: 'rival', plateNumber: '00',
       palette: { paint: stageChampion.palette.body, paintDark: stageChampion.palette.body2, nose: stageChampion.palette.accent, pods: stageChampion.palette.body2, stripe: stageChampion.palette.glow, glow: stageChampion.palette.glow, flame: stageChampion.palette.glow },
       driverPalette: stageChampion.driverPalette,
     });
-    this.rivalKart.root.scale.setScalar(1.12);
+    pbrUpgrade(this.rivalKart.root);
+    boostEmissiveMaterials(this.rivalKart.root, 2.2);
+    this.rivalKart.root.scale.setScalar(1.22);
     this.rivalKart.root.visible = false;
     for (const k of [this.kart, this.rivalKart]) {
       // Only the solid parts cast shadows: glass, flames and glows are skipped.
@@ -584,6 +619,9 @@ export class GameWorld {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
     });
     this.scene.add(this.obstacles.group);
+    // Road-works props (jersey barriers, dumpsters) sit on the same collision footprint.
+    this.obstacles.group.visible = false;
+    this.streetProps = buildStreetObstacles(this.scene, this.track, this.layoutDef.obstacles);
     this.rival = new RivalRacer(this.track, {
       startIndex: this.gridIndex() - RIVAL_GRID_OFFSET,
       racingLine: RIVAL_GRID_LATERAL,
@@ -596,6 +634,12 @@ export class GameWorld {
     this.particles = new ParticleSystem(this.scene, makeGlowDotTexture());
     this.skidmarks = new SkidmarkSystem(this.scene);
     this.wildlife = createWildlife(this.scene, this.track);
+    // Alive modern city skyscrapers, neon billboards & moving multi-lane traffic framing the circuit!
+    this.cityTraffic = createCityTraffic(this.scene, this.track, worldTheme);
+    // Pooled 3D cinematic VFX: geodesic shock domes, chain lightning, beams, Mach rings & debris!
+    this.vfx = new CinematicVfx(this.scene);
+    this.powerFx = new PowerFx(this.scene);
+    // PostFx initializes immediately after ChaseCamera is created below.
     this.powerGates = new PowerGateSystem(this.track, Math.random, undefined, this.training ? 1.5 : this.effects.gateCooldown, (this.beginnerUnlocked || this.training) ? powerPoolForRace(this.raceDef.id) : STARTER_POWER_UPS);
     this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
     this.gateVisuals = this.powerGates.gates.map((g) => {
@@ -678,6 +722,17 @@ export class GameWorld {
     window.addEventListener('keydown', this.onPowerKey);
 
     this.chase = new ChaseCamera(this.aspect());
+    // HDR Bloom + Speed-driven Chromatic Aberration + Warm Boost Tint (with safe fallback on software WebGL).
+    const isMobile = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent || '') || window.innerWidth < 900;
+    let fx: PostFx | null = null;
+    try {
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      fx = new PostFx(this.renderer, this.scene, this.chase.camera, w, h, isMobile);
+    } catch {
+      fx = null;
+    }
+    this.postFx = fx;
     this.chase.setMode(settings.cameraMode);
     this.setSteeringSensitivity(settings.steeringSensitivity);
     this.audio.setMuted(settings.sfxMuted);
@@ -897,6 +952,8 @@ export class GameWorld {
       outcome: this.session.outcome,
       heroName: this.heroName,
       rivalName: this.raceDef.boss?.name ?? this.raceDef.opponents[0]?.name ?? '',
+      armedPerk: this.armedPerk,
+      armedPerkLabel: this.armedPerk ? `${PERK_BY_ID[this.armedPerk].icon} ${PERK_BY_ID[this.armedPerk].name}` : null,
       steeringSensitivity: this.steerSensitivity,
       heldPowerUp: this.playerPowerUps.held,
       shieldActive: this.playerPowerUps.shieldActive,
@@ -983,6 +1040,29 @@ export class GameWorld {
     };
   }
 
+  /** Live racers for the power-up effects layer (player, AI field and champion). */
+  private powerFxRacers(): PowerFxRacer[] {
+    const st = this.physics.state;
+    const list: PowerFxRacer[] = [{
+      id: 'player', x: st.x, y: st.y, z: st.z, heading: st.heading,
+      shield: this.playerPowerUps.shieldActive, volt: st.voltSurgeActive,
+      boost: st.nitroActive || st.manualBoostActive, exhaustZ: -2.95,
+    }];
+    for (const e of this.opponentField.entries) {
+      if (this.eliminatedIds.has(e.spec.id)) continue;
+      const rs = e.racer.state;
+      list.push({
+        id: e.spec.id, x: rs.x, y: rs.y, z: rs.z, heading: rs.heading,
+        shield: e.racer.shielded, volt: (rs as { voltSurgeActive?: boolean }).voltSurgeActive ?? false, boost: false,
+      });
+    }
+    if (this.bossActive) {
+      const rs = this.rival.state;
+      list.push({ id: 'boss', x: rs.x, y: rs.y, z: rs.z, heading: rs.heading, shield: this.rival.shielded, volt: this.rival.voltActive, boost: false });
+    }
+    return list;
+  }
+
   dispose(): void {
     this.disposePodium();
     this.trackEvents.dispose();
@@ -995,6 +1075,12 @@ export class GameWorld {
     this.particles.dispose();
     this.skidmarks.dispose();
     this.wildlife.dispose();
+    this.cityTraffic.dispose();
+    this.vfx.dispose();
+    this.powerFx.dispose();
+    this.street?.dispose();
+    this.streetProps?.dispose();
+    this.postFx?.dispose();
     this.clearOpponentModels();
     this.opponentField.clear();
     window.removeEventListener('keydown', this.onPowerKey);
@@ -1062,20 +1148,30 @@ export class GameWorld {
       this.stats.shieldActivations += 1;
       this.audio.playShieldActivate();
       this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x3be8ff, 6.5, 0.45);
+      this.vfx.spawnDome(st.x, st.y, st.z, 0x3be8ff, 0xffffff, 7.5, 0.65);
+      this.powerFx.nova(st.x, st.y + 1.0, st.z, 0x3be8ff, 9, 0.7);
       this.showMessage('PLASMA SHIELD ON!', 1.2);
       this.triggerHaptic([25, 20, 25]);
     } else if (ev.powerUp === 'voltSurge') {
       this.stats.voltActivations += 1;
       this.physics.triggerVoltSurge(this.effects.voltDuration, V.maximum_speed * this.effects.topSpeedMul * 1.24);
       this.audio.playVoltSurge();
-      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x59f3ff, 8, 0.45);
+      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0x59f3ff, 9.5, 0.55);
+      this.vfx.spawnMachRing(st.x, st.y + 1.1, st.z, st.heading, 0x59f3ff, 0.55);
+      this.powerFx.nova(st.x, st.y + 1.0, st.z, 0xffd23f, 14, 0.85);
+      this.vfx.spawnLightning(st.x - 4, st.y + 9, st.z, st.x, st.y + 1.2, st.z, 0x59f3ff, 0.45, 1.5);
+      this.vfx.spawnLightning(st.x + 4, st.y + 9, st.z, st.x, st.y + 1.2, st.z, 0xffd23f, 0.45, 1.5);
       this.showMessage('VOLT SURGE!', 1.2);
       this.triggerHaptic([25, 15, 25]);
     } else if (ev.powerUp === 'nitro') {
       this.stats.nitroActivations += 1;
       this.physics.triggerManualBoost(POWERUP.nitro_duration, POWERUP.nitro_boost_strength);
       this.audio.playNitro();
-      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0xffb02e, 7, 0.45);
+      this.shockwaves.spawn(st.x, st.y - V.ride_height, st.z, 0xffb02e, 9, 0.5);
+      this.powerFx.nova(st.x, st.y + 1.0, st.z, 0xff9a2e, 16, 0.9);
+      this.vfx.spawnMachRing(st.x, st.y + 1.1, st.z, st.heading, 0xff9a2e, 0.52);
+      this.vfx.spawnMachRing(st.x - Math.sin(st.heading) * 2.8, st.y + 1.1, st.z - Math.cos(st.heading) * 2.8, st.heading, 0xffd23f, 0.48);
+      this.vfx.spawnDebris(st.x - Math.sin(st.heading) * 2, st.y + 0.5, st.z - Math.cos(st.heading) * 2, 0xffb02e, 10, 12);
       this.showMessage('NITRO BOOST!', 1.2);
       this.triggerHaptic([30, 20, 40]);
     } else if (ev.powerUp === 'energyBlast') {
@@ -1401,6 +1497,7 @@ export class GameWorld {
     }
     this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, 0xb28cff, 22, 10);
     this.spawnFlash(r.state.x, r.state.y + 0.6, r.state.z, 0xb28cff, 7, 0.32);
+    this.vfx.spawnGravityVortex(r.state.x, r.state.y + 0.5, r.state.z, 0xb28cff, 1.8);
     if (this.m8NearPlayer(targetId, 55)) this.spawnComic(7, r.state.x, r.state.y, r.state.z);
     return true;
   }
@@ -1427,6 +1524,7 @@ export class GameWorld {
     }
     this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, 0xff6bd9, 18, 9);
     this.spawnFlash(r.state.x, r.state.y + 0.5, r.state.z, 0xff6bd9, 6, 0.3);
+    this.vfx.spawnBeam(this.physics.state.x, this.physics.state.y + 1.2, this.physics.state.z, r.state.x, r.state.y + 1.0, r.state.z, 0xff6bd9, 0.45, 0.65);
     if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
     return true;
   }
@@ -1571,6 +1669,9 @@ export class GameWorld {
     if (!ra || !rb) return false;
     const nearLine = ra.index < 55 || ra.index > n - 55 || rb.index < 55 || rb.index > n - 55;
     if (nearLine && !this.training) return false; // training: swap anywhere, it's for testing
+    this.vfx.spawnPortal(ra.state.x, ra.state.y + 1.2, ra.state.z, 0x2de2e6, 0xffd23f, 0.95);
+    this.vfx.spawnPortal(rb.state.x, rb.state.y + 1.2, rb.state.z, 0xff3ea5, 0x2de2e6, 0.95);
+    this.vfx.spawnLightning(ra.state.x, ra.state.y + 1.2, ra.state.z, rb.state.x, rb.state.y + 1.2, rb.state.z, 0x2de2e6, 0.65, 1.4);
     // Capture both placements before either kart moves.
     const capA = aId === 'player'
       ? { prog: projectToTrack(this.track, ra.state.x, ra.state.z, ra.index).index, lat: projectToTrack(this.track, ra.state.x, ra.state.z, ra.index).lateral, speed: ra.state.forwardSpeed }
@@ -1825,6 +1926,9 @@ export class GameWorld {
     this.audio.playShockwave();
     this.shockwaves.spawn(st.x, gy, st.z, 0xffd23f, POWERUP.shockwave_radius, 0.85);
     this.shockwaves.spawn(st.x, gy + 0.4, st.z, 0x2de2e6, POWERUP.shockwave_radius * 0.62, 0.6);
+    this.vfx.spawnDome(st.x, gy, st.z, 0xffd23f, 0x2de2e6, POWERUP.shockwave_radius * 0.9, 0.95);
+    this.powerFx.nova(st.x, gy + 0.6, st.z, 0xffd23f, POWERUP.shockwave_radius * 1.25, 1.1);
+    this.vfx.spawnDebris(st.x, gy + 0.8, st.z, 0xffd23f, 16, 18);
     this.chase.shake(0.5);
     this.triggerHaptic([60, 40, 80]);
     let hits = 0;
@@ -1862,6 +1966,10 @@ export class GameWorld {
     this.audio.playEmpNova();
     this.shockwaves.spawn(st.x, gy, st.z, 0xb28cff, POWERUP.emp_radius, 0.7);
     this.shockwaves.spawn(st.x, gy + 0.4, st.z, 0x59f3ff, POWERUP.emp_radius * 0.62, 0.55);
+    this.vfx.spawnDome(st.x, gy, st.z, 0xb28cff, 0x59f3ff, POWERUP.emp_radius * 0.85, 0.85);
+    this.powerFx.nova(st.x, gy + 0.6, st.z, 0xb28cff, POWERUP.emp_radius * 1.1, 1.0);
+    this.vfx.spawnLightning(st.x - 10, gy + 12, st.z, st.x, gy + 1.5, st.z, 0x59f3ff, 0.55, 1.8);
+    this.vfx.spawnLightning(st.x + 10, gy + 12, st.z, st.x, gy + 1.5, st.z, 0xb28cff, 0.55, 1.8);
     this.chase.shake(0.45);
     this.triggerHaptic([50, 30, 70]);
     let hits = 0;
@@ -2097,6 +2205,9 @@ export class GameWorld {
     this.shockwaves.spawn(x, y, z, 0xff8a2b, 14, 0.65);
     this.shockwaves.spawn(x, y, z, 0xff4054, 9, 0.5);
     this.shockwaves.spawn(x, y + 0.3, z, 0xffffff, 5, 0.32);
+    this.vfx.spawnDome(x, y, z, 0xff4054, 0xffd23f, 12, 0.72);
+    this.powerFx.nova(x, y + 0.6, z, 0xff8a2b, 18, 0.85);
+    this.vfx.spawnDebris(x, y + 0.6, z, 0xff8a2b, 14, 17);
     this.spawnFlash(x, y + 0.5, z, 0xffb52e, 9.5, 0.3);
   }
 
@@ -2732,6 +2843,13 @@ export class GameWorld {
     this.playerPowerUps.shieldDuration = this.effects.shieldDuration;
     // Robot Champion character ability: start every race with one free Plasma Shield.
     if (this.effects.startShield) this.playerPowerUps.held = 'plasmaShield';
+    // Armed Daily Spin Perks: Turbo Start banks Nitro; Shield Wall activates opening barrier!
+    if (this.armedPerk === 'turboStart') {
+      this.playerPowerUps.held = 'nitro';
+    } else if (this.armedPerk === 'shieldWall') {
+      this.playerPowerUps.shieldActive = true;
+      this.playerPowerUps.shieldRemaining = this.effects.shieldDuration;
+    }
     this.mines.reset();
     this.mineDirector.reset();
     this.shockwaves.clear();
@@ -2823,6 +2941,9 @@ export class GameWorld {
     this.clearOpponentModels();
     for (const e of this.opponentField.entries) {
       const vm = createAlienVehicle(e.spec);
+      pbrUpgrade(vm.root);
+      boostEmissiveMaterials(vm.root, 2.0);
+      vm.root.scale.multiplyScalar(1.15);
       vm.root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh && m.material && !(m.material as THREE.Material).transparent) m.castShadow = true;
@@ -4197,6 +4318,7 @@ export class GameWorld {
           this.impactFlashTimer = 0.55;
           this.audio.playMineHit();
           this.shockwaves.spawn(me.x, me.y, me.z, 0xff4054, 14, 0.7);
+          this.powerFx.nova(me.x, me.y + 0.8, me.z, 0xff3b5c, 22, 1.0);
           this.shockwaves.spawn(me.x, me.y, me.z, 0xffb52e, 9, 0.45);
           this.shockwaves.spawn(me.x, me.y + 0.3, me.z, 0xffffff, 6, 0.35);
           this.spawnFlash(me.x, me.y + 0.6, me.z, 0xff8a2b, 10, 0.32);
@@ -4449,9 +4571,31 @@ export class GameWorld {
       this.mineVisualPool[i].update(liveMines[i], this.clock);
     }
     this.shockwaves.update(dt);
+    this.cityTraffic.update(dt, this.clock);
+    this.powerFx.update(dt, this.clock, this.powerFxRacers());
+    this.vfx.update(dt);
+    // Sustained Mach-cone sonic rings blazing off the car while Nitro Boost or Volt Surge runs!
+    const boosting = st.nitroActive || st.voltSurgeActive;
+    if (boosting) {
+      this.machRingTimer -= dt;
+      if (this.machRingTimer <= 0) {
+        this.machRingTimer = 0.19;
+        const cHex = st.voltSurgeActive ? 0x59f3ff : 0xff9a2e;
+        this.vfx.spawnMachRing(
+          st.x - Math.sin(st.heading) * 1.4,
+          st.y + 1.0,
+          st.z - Math.cos(st.heading) * 1.4,
+          st.heading,
+          cHex,
+          0.42,
+        );
+      }
+    } else {
+      this.machRingTimer = 0;
+    }
     this.updateEffectPools(dt);
-    this.shieldVisual.update(this.playerPowerUps.shieldActive, this.playerPowerUps.shieldRemaining, st.x, st.y, st.z, this.clock);
-    this.voltVisual.update(st.voltSurgeActive, st.x, st.y, st.z, this.clock);
+    this.shieldVisual.update(false, 0, st.x, st.y, st.z, this.clock);
+    this.voltVisual.update(false, 0, 0, 0, 0);
     if (this.bossActive) { const rs = this.rival.state; this.rivalVoltVisual.update(this.rival.voltActive, rs.x, rs.y, rs.z, this.clock); }
 
     // AI shield bubbles + Energy Blast projectiles in flight.
@@ -4466,6 +4610,7 @@ export class GameWorld {
     for (const p of this.projectiles) {
       if (!p.active) continue;
       p.mesh.position.set(p.x, p.y, p.z);
+      this.powerFx.puff(p.x, p.y, p.z, 0x7fe8ff, 1.6, 0.4);
       if (p.active) p.mesh.lookAt(p.x + p.vx, p.y, p.z + p.vz);
       const pulse = 1 + Math.sin(this.clock * 38) * 0.25;
       p.mesh.scale.setScalar(pulse);
@@ -4544,32 +4689,78 @@ export class GameWorld {
         cam.lookAt(this.camLookSm);
       }
     }
-    this.renderer.render(this.scene, this.chase.camera);
+    // Dynamic speed-driven HDR Bloom + Chromatic Aberration + Warm Boost Grade + FOV punch!
+    const speed01 = Math.min(1, Math.max(0, st.forwardSpeed / Math.max(1, V.maximum_speed)));
+    const isBoost = st.nitroActive || st.voltSurgeActive;
+    if (this.session.phase === 'racing') {
+      const targetFov = 58 + speed01 * 8 + (isBoost ? 10 : 0);
+      this.chase.camera.fov += (targetFov - this.chase.camera.fov) * Math.min(1, dt * 6);
+      this.chase.camera.updateProjectionMatrix();
+    }
+    if (this.postFx) {
+      this.postFx.setDynamics(speed01, isBoost, dt);
+      this.postFx.render();
+    } else {
+      this.renderer.render(this.scene, this.chase.camera);
+    }
   }
 
-  /** Grid introduction: the camera orbits the hero and the nearest rival (or the hero alone in solo races). */
+  /**
+   * Full-field cinematic grid introduction: sweeps sequentially through EVERY ACTUAL participating
+   * racer (all 6-7 AI opponents / stage boss + the player's chosen pilot & vehicle), then pulls
+   * smoothly back to establish the wide starting grid lineup!
+   */
   private updateIntroCamera(): void {
-    const p = 1 - this.session.introRemaining / RACE_INTRO_SECONDS;
+    const p = Math.min(1, Math.max(0, 1 - this.session.introRemaining / RACE_INTRO_SECONDS));
     const ease = p * p * (3 - 2 * p);
     const hero = this.physics.state;
-    let fx = hero.x, fz = hero.z, hasFocus = false;
-    if (this.bossActive) {
-      fx = this.rival.state.x; fz = this.rival.state.z; hasFocus = true;
-    } else if (this.opponentField.entries.length) {
-      let best = Infinity;
-      for (const e of this.opponentField.entries) {
-        const d = Math.hypot(e.racer.state.x - hero.x, e.racer.state.z - hero.z);
-        if (d < best) { best = d; fx = e.racer.state.x; fz = e.racer.state.z; hasFocus = true; }
-      }
+
+    const lineup: Array<{ x: number; y: number; z: number }> = [];
+    for (const e of this.opponentField.entries) {
+      lineup.push({ x: e.racer.state.x, y: e.racer.state.y, z: e.racer.state.z });
     }
-    const mid = new THREE.Vector3(hasFocus ? (hero.x + fx) / 2 : hero.x, hero.y + 1.1, hasFocus ? (hero.z + fz) / 2 : hero.z);
-    const angle = (this.track.headings[this.kartIndex] || 0) + 1.0 - ease * 1.55;
-    const radius = (hasFocus ? 8.6 : 6.4) - ease * 2.4;
+    if (this.bossActive) {
+      lineup.push({ x: this.rival.state.x, y: this.rival.state.y, z: this.rival.state.z });
+    }
+    lineup.push({ x: hero.x, y: hero.y, z: hero.z });
+
     const cam = this.chase.camera;
-    cam.position.set(mid.x + Math.sin(angle) * radius, mid.y + 1.5 - ease * 0.6, mid.z + Math.cos(angle) * radius);
-    cam.lookAt(mid);
-    cam.fov = 50;
-    cam.updateProjectionMatrix();
+    const baseHeading = this.track.headings[this.kartIndex] || 0;
+
+    if (p < 0.78 && lineup.length > 0) {
+      const sweepT = (p / 0.78) * (lineup.length - 1);
+      const i0 = Math.floor(sweepT);
+      const i1 = Math.min(lineup.length - 1, i0 + 1);
+      const local = sweepT - i0;
+      const s = local * local * (3 - 2 * local);
+      const a = lineup[i0];
+      const b = lineup[i1];
+      const fx = a.x + (b.x - a.x) * s;
+      const fy = a.y + (b.y - a.y) * s + 1.25;
+      const fz = a.z + (b.z - a.z) * s;
+      const orbit = baseHeading + 0.72 - ease * 0.9;
+      cam.position.set(fx + Math.sin(orbit) * 12.5, fy + 2.8, fz + Math.cos(orbit) * 12.5);
+      cam.lookAt(fx, fy, fz);
+      cam.fov = 50;
+      cam.updateProjectionMatrix();
+    } else {
+      // Wide establishing hero grid pullback straight into countdown!
+      const pull = (p - 0.78) / 0.22;
+      const pe = pull * pull * (3 - 2 * pull);
+      const fx = hero.x;
+      const fy = hero.y + 1.2;
+      const fz = hero.z;
+      const backX = -Math.sin(baseHeading);
+      const backZ = -Math.cos(baseHeading);
+      cam.position.set(
+        fx + backX * (13 + pe * 6) + Math.cos(baseHeading) * (3.2 * (1 - pe)),
+        fy + 2.6 + pe * 1.4,
+        fz + backZ * (13 + pe * 6) - Math.sin(baseHeading) * (3.2 * (1 - pe)),
+      );
+      cam.lookAt(fx + Math.sin(baseHeading) * 6, fy + 0.4, fz + Math.cos(baseHeading) * 6);
+      cam.fov = 54 + pe * 4;
+      cam.updateProjectionMatrix();
+    }
   }
 
   private spawnCrashSparks(x: number, y: number, z: number): void {
@@ -4701,6 +4892,7 @@ export class GameWorld {
     const h = this.container.clientHeight || window.innerHeight;
     this.renderer.setSize(w, h, false);
     this.chase.setAspect(w / Math.max(1, h));
+    this.postFx?.setSize(w, h);
   }
 }
 

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { GameWorld } from '../game/GameWorld';
 import { useHud } from '../hooks/useHud';
 import { PlayerSettings } from '../game/config/playerSettings';
-import { commitRaceResult, type CampaignSave, type RaceDef, type RacePerformance } from '../game/campaign/campaign';
+import { commitRaceResult, saveCampaign, type CampaignSave, type RaceDef, type RacePerformance } from '../game/campaign/campaign';
+import { consumeArmedPerk, loadDailyState, recordRaceForDailyMissions } from '../game/campaign/dailyRewards';
 import { RaceHud } from './RaceHud';
 import { TouchControls } from './TouchControls';
 import { RaceResults, type RaceOutcome } from './RaceResults';
@@ -71,6 +72,19 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
       hitsTaken: hud.hitsTaken,
     };
     const res = commitRaceResult(race.id, perf);
+    if (race.id !== 'training') {
+      // Credit verified race completion telemetry into today's Daily Missions & Achievements.
+      recordRaceForDailyMissions({ finished: perf.finished, position: perf.position, powerUpsUsed: perf.powerUpsUsed });
+      // Consume armed Daily Spin Perk (and apply Coin Magnet +60% bonus Tech Parts!).
+      const { used } = consumeArmedPerk(loadDailyState());
+      if (used === 'coinMagnet' && res.grant.tech > 0) {
+        const bonus = Math.max(10, Math.round(res.grant.tech * 0.6));
+        res.save.techParts += bonus;
+        res.grant.tech += bonus;
+        res.grant.lines.push(`🧲 Coin Magnet Perk · +${bonus} bonus Tech Parts`);
+        saveCampaign(res.save);
+      }
+    }
     const next: RaceOutcome = { save: res.save, grant: res.grant, perf, starsBefore: res.starsBefore, starsAfter: res.starsAfter };
     setOutcome(next);
     onSaveChange(res.save);

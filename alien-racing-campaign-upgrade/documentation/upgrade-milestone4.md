@@ -199,3 +199,25 @@ set, button reads pressed) and `F` leaves it again. The hub's campaign column no
 of clipping on short landscape screens (verified at 900×560, where it needs 577 px in a 450 px
 column), and the results/elimination screenshots are in `deliverables/screenshots/`
 (`elimination_result.jpg`, `elimination_result_panel.jpg`, `hub_small.jpg`).
+
+## Milestone 4f — arcade overhaul adopted, our own cars kept
+
+The `alien-racing-arcade-overhaul.zip` build (uploaded to the repo) was adopted as the new
+source: new city/environment dressing, post-processing, decals, dynamic track elements, daily
+rewards, the Pilot Archive tab with generated pilot portraits, and the cockpit-style race HUD.
+The one thing deliberately **not** taken from it was its vehicle swap — that build replaced the
+cars with modern real-world chassis (a Cybertruck-style pickup for Marcus, hypercars, sedans,
+haulers, bikes and trikes via `src/game/vehicle/modernChassis.ts`).
+
+Our own cars were kept instead:
+- `src/game/vehicle/racerVehicle.ts`, `alienVehicles.ts` and `vehicleClass.ts` restored to the
+  originals — Marcus drives the hand-built **Vanguard-1** kart (`createKartModel`), every
+  champion drives the alien machine they were beaten in (`createAlienVehicle`), and the garage
+  class reads "Balanced kart" again.
+- `modernChassis.ts` deleted; the now-unused `chassis?` field and the "Cybertruck-style pickup"
+  copy in `worldData.ts` removed, so nothing in the game advertises a car that isn't there.
+
+Verified: `tsc` clean, build 3,859.85 kB (gzip 1,822.35 kB — the eight inlined pilot portraits
+account for the growth), seven-world logic **358/358**, campaign logic **116/116**, and in the
+browser: hub, Pilot Archive (portraits render), garage (hero kart + Robot Champion's Battle Kart
+on the turntable), and a live race with the Vanguard-1 on track — no page errors.

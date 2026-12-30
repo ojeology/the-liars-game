@@ -298,7 +298,33 @@ export function RaceHud(props: RaceHudProps) {
           <div className="speed-lines" aria-hidden="true" style={{ opacity: hud.nitroState === 'active' ? 0.55 : hud.speedKph >= 135 ? 0.28 : 0, boxShadow: hud.nitroState === 'active' ? 'inset 0 0 150px rgba(255,190,60,0.35)' : undefined }} />
         </>
       )}
-      {intro && <IntroCard hud={hud} />}
+      {!intro && hud.armedPerkLabel && hud.phase === 'racing' && (
+        <div
+          style={{
+            position: 'absolute', left: '50%', top: '8px', transform: 'translateX(-50%)',
+            padding: '4px 12px', borderRadius: '999px', fontSize: '11px', fontWeight: 900,
+            background: 'rgba(18,6,38,0.78)', border: '1px solid rgba(255,210,63,0.55)',
+            color: '#ffd23f', letterSpacing: '0.06em', pointerEvents: 'none', zIndex: 8,
+          }}
+        >
+          PERK: {hud.armedPerkLabel}
+        </div>
+      )}
+      {intro && (
+        <>
+          <IntroCard hud={hud} />
+          <div style={{ position: 'absolute', bottom: '18px', left: '50%', transform: 'translateX(-50%)', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: '6px', maxWidth: '94vw', zIndex: 12, pointerEvents: 'none' }}>
+            {hud.racers.map((r) => (
+              <div key={r.name} style={{ display: 'flex', alignItems: 'center', gap: '5px', padding: '4px 10px', borderRadius: '999px', background: 'rgba(10,4,26,0.78)', border: `1px solid ${r.isPlayer ? '#ffd23f' : 'rgba(255,255,255,0.22)'}`, color: '#fff', fontSize: '11px', fontWeight: 900 }}>
+                <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: r.color }} />
+                <span>{r.name}</span>
+                {r.isPlayer && <span style={{ color: '#ffd23f' }}>YOU</span>}
+                {r.isBoss && <span style={{ color: '#ff5a6e' }}>BOSS</span>}
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       <EliminationBanner hud={hud} />
       <EventBanner hud={hud} />
       <ReversedWarning hud={hud} />

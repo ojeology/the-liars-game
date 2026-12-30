@@ -61,9 +61,9 @@ export const RECOVERY_SETTINGS = {
 export type CameraMode = 'normal' | 'close' | 'far';
 
 export const CAMERA_MODES: Record<CameraMode, { distance: number; height: number; fov: number }> = {
-  close: { distance: 4.4, height: 2.6, fov: 68 },
-  normal: { distance: 5.6, height: 3.0, fov: 64 },
-  far: { distance: 8.4, height: 3.9, fov: 61 },
+  close: { distance: 8.4, height: 3.4, fov: 64 },
+  normal: { distance: 10.8, height: 4.3, fov: 62 },
+  far: { distance: 15.5, height: 6.2, fov: 58 },
 };
 
 export const CAMERA_SETTINGS = {

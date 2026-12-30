@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { TrackData } from './trackData';
-import { PALETTE, colorOf } from '../render/palette';
+import { colorOf } from '../render/palette';
 import { makeCheckerTexture, makeRampChevronTexture, makeHazardStripeTexture, makeNitroCanisterTexture, makeCanvasTexture } from '../render/textures';
 import { POWERUP } from '../powerups/powerupTypes';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -159,16 +159,16 @@ const rand = () => (grain = (grain * 16807) % 2147483647) / 2147483647;
 
 function asphaltTexture(): THREE.CanvasTexture {
   return repeating(makeCanvasTexture(512, 512, (c, w, h) => {
-    c.fillStyle = '#463d6e';
+    c.fillStyle = '#3a3c42';
     c.fillRect(0, 0, w, h);
     // Large tonal patches: repairs and oil stains break up the flat base.
     for (let i = 0; i < 10; i++) {
-      c.fillStyle = i % 2 ? 'rgba(24,18,44,0.20)' : 'rgba(140,128,180,0.13)';
+      c.fillStyle = i % 2 ? 'rgba(20,20,24,0.22)' : 'rgba(150,150,156,0.10)';
       c.beginPath(); c.ellipse(rand() * w, rand() * h, 40 + rand() * 130, 24 + rand() * 80, rand() * 3, 0, Math.PI * 2); c.fill();
     }
-    for (let i = 0; i < 16000; i++) { const v = rand(); c.fillStyle = v < 0.5 ? `rgba(16,12,32,${0.16 + v * 0.38})` : `rgba(185,175,220,${(v - 0.5) * 0.5})`; c.fillRect(rand() * w, rand() * h, 1.7, 1.7); }
+    for (let i = 0; i < 16000; i++) { const v = rand(); c.fillStyle = v < 0.5 ? `rgba(14,14,18,${0.16 + v * 0.38})` : `rgba(200,200,205,${(v - 0.5) * 0.5})`; c.fillRect(rand() * w, rand() * h, 1.7, 1.7); }
     // Hairline cracks wandering across the surface.
-    c.strokeStyle = 'rgba(14,10,28,0.5)'; c.lineWidth = 1.4;
+    c.strokeStyle = 'rgba(10,10,12,0.5)'; c.lineWidth = 1.4;
     for (let i = 0; i < 9; i++) {
       c.beginPath(); let x = rand() * w, y = rand() * h; c.moveTo(x, y);
       for (let k = 0; k < 5; k++) { x += (rand() - 0.5) * 130; y += (rand() - 0.5) * 90; c.lineTo(x, y); }
@@ -182,7 +182,7 @@ function asphaltTexture(): THREE.CanvasTexture {
   }));
 }
 
-function vergeTexture(): THREE.CanvasTexture {
+export function vergeTexture(): THREE.CanvasTexture {
   return repeating(makeCanvasTexture(256, 256, (c, w, h) => {
     c.fillStyle = '#34c47e'; c.fillRect(0, 0, w, h);
     c.fillStyle = 'rgba(22,120,78,0.5)'; c.fillRect(0, 0, w / 2, h);
@@ -190,7 +190,7 @@ function vergeTexture(): THREE.CanvasTexture {
   }));
 }
 
-function kerbTexture(): THREE.CanvasTexture {
+export function kerbTexture(): THREE.CanvasTexture {
   return repeating(makeCanvasTexture(128, 64, (c, w, h) => {
     c.fillStyle = '#ffffff'; c.fillRect(0, 0, w, h);
     c.fillStyle = '#ff2e88'; c.fillRect(0, 0, w / 2, h);
@@ -200,7 +200,7 @@ function kerbTexture(): THREE.CanvasTexture {
 }
 
 /** 12 units of barrier: four panels with seams, bolts, chevrons and scuffed concrete below. */
-function barrierTexture(): THREE.CanvasTexture {
+export function barrierTexture(): THREE.CanvasTexture {
   return repeating(makeCanvasTexture(1024, 128, (c, w, h) => {
     const Y = (v: number) => h * (1 - v);
     c.fillStyle = '#8d90a6'; c.fillRect(0, Y(0.24), w, h * 0.24);
@@ -247,17 +247,17 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   group.add(new THREE.Mesh(profileStrip(track, [[-road, 0.02, 0], [road, 0.02, 1]], 10), new THREE.MeshStandardMaterial({ map: roadTex, bumpMap: roadTex, bumpScale: 0.4, roughness: 0.94, metalness: 0, side: THREE.DoubleSide })));
 
   // Grass verges that fall away to the plain
-  const verge = new THREE.MeshStandardMaterial({ map: vergeTexture(), roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  const verge = new THREE.MeshStandardMaterial({ color: 0x3a3d45, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.015, 0], [s * (shoulder + 0.8), 0.01, 1]], 10), verge));
-  const bank = new THREE.MeshStandardMaterial({ color: 0x25b576, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  const bank = new THREE.MeshStandardMaterial({ color: 0x5d5f66, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * (track.wallHalfWidth + 0.9), 0.0, 0], [s * (track.wallHalfWidth + 5), null, 1]], 10, false, groundAt), bank));
 
   // Raised kerbs with crisp painted blocks
-  const kerbMat = new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+  const kerbMat = new THREE.MeshStandardMaterial({ color: 0xc4c2b8, roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
   for (const s of [-1, 1]) group.add(new THREE.Mesh(profileStrip(track, [[s * road, 0.03, 0], [s * (road + 0.6), 0.17, 0.4], [s * (road + 1.7), 0.03, 1]], 5), kerbMat));
 
   // Glowing cyan edge lines inside the road and dashed centre line
-  const cyan = colorOf(PALETTE.cyan);
+  const cyan = colorOf(0xf4f4ef);
   const edgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   group.add(new THREE.Mesh(surfaceBand(track, road - 0.95, road - 0.25, 0.04, () => cyan), edgeMat));
   group.add(new THREE.Mesh(surfaceBand(track, -road + 0.25, -road + 0.95, 0.04, () => cyan), edgeMat));
@@ -265,7 +265,7 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   group.add(new THREE.Mesh(surfaceBand(track, road - 0.25, road - 0.05, 0.042, () => whiteLine), edgeMat));
   group.add(new THREE.Mesh(surfaceBand(track, -road + 0.05, -road + 0.25, 0.042, () => whiteLine), edgeMat));
 
-  const dashColor = colorOf(PALETTE.sun);
+  const dashColor = colorOf(0xf2c230);
   group.add(
     new THREE.Mesh(
       surfaceBand(track, -0.42, 0.42, 0.045, () => dashColor, (i) => i % 16 < 8),
@@ -275,11 +275,11 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
 
   // Safety barriers: a sloped concrete base, bolted sponsor panels and a rounded steel cap
   const wall = track.wallHalfWidth, wh = track.wallHeight;
-  const wallMat = new THREE.MeshStandardMaterial({ map: barrierTexture(), roughness: 0.55, metalness: 0.05, side: THREE.DoubleSide });
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xc9c7bf, roughness: 0.82, metalness: 0.03, side: THREE.DoubleSide });
   const whv = wh + 0.35;
   for (const s of [-1, 1]) {
     group.add(new THREE.Mesh(profileStrip(track, [[s * (wall - 0.1), 0, 0], [s * (wall + 0.18), 0.34, 0.24], [s * (wall + 0.24), whv * 0.55, 0.55], [s * (wall + 0.27), whv * 0.86, 0.84], [s * (wall + 0.34), whv * 0.97, 0.92], [s * (wall + 0.45), whv, 0.97], [s * (wall + 0.7), whv, 1]], 12, s > 0), wallMat));
-    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall + 0.7), whv, 0], [s * (wall + 0.95), 0, 1]], 12), new THREE.MeshStandardMaterial({ color: 0x5b5f7d, roughness: 0.8, metalness: 0.05, side: THREE.DoubleSide })));
+    group.add(new THREE.Mesh(profileStrip(track, [[s * (wall + 0.7), whv, 0], [s * (wall + 0.95), 0, 1]], 12), new THREE.MeshStandardMaterial({ color: 0x8d9096, roughness: 0.7, metalness: 0.2, side: THREE.DoubleSide })));
   }
 
   // Start / finish chequered line

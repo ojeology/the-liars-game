@@ -11,6 +11,9 @@ import {
 } from '../game/campaign/campaign';
 import { COSMETIC_SLOT_LABEL } from '../game/campaign/campaignData';
 import { FullscreenButton } from './FullscreenButton';
+import { RewardsView } from './RewardsView';
+import { PilotArchive } from './PilotArchive';
+import { freeSpinAvailable, loadDailyState, type DailyState } from '../game/campaign/dailyRewards';
 import { RACER_BY_ID, SPEC_LABELS, specsForRacer, type RacerSpecs } from '../game/campaign/worldData';
 import { GaragePreview } from './GaragePreview';
 import { renderRacerThumbnail } from '../game/garage/portraits';
@@ -27,7 +30,7 @@ interface CampaignHubProps {
   onSettingsChange: (next: PlayerSettings) => void;
 }
 
-type View = 'map' | 'garage' | 'pilots' | 'settings';
+type View = 'map' | 'garage' | 'rewards' | 'pilots' | 'settings';
 type GarageTab = 'racers' | 'tech' | 'shop';
 
 const hex = (n: number) => `#${n.toString(16).padStart(6, '0')}`;
@@ -59,6 +62,8 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [shopSlot, setShopSlot] = useState<CosmeticSlot>('paint');
   const [note, setNote] = useState<string | null>(null);
+  const [daily, setDaily] = useState<DailyState>(() => loadDailyState());
+  const spinReady = freeSpinAvailable(daily);
   const [unlockedBurst, setUnlockedBurst] = useState<string | null>(null);
 
   const stages = useMemo(() => stageProgress(save), [save]);
@@ -134,8 +139,11 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
   };
 
   const nav: Array<{ id: View; label: string }> = [
-    { id: 'map', label: 'Campaign' }, { id: 'garage', label: 'Garage' },
-    { id: 'pilots', label: 'Pilots' }, { id: 'settings', label: 'Settings' },
+    { id: 'map', label: 'Campaign' },
+    { id: 'garage', label: 'Garage' },
+    { id: 'rewards', label: spinReady ? 'Daily Spin ●' : 'Daily Spin' },
+    { id: 'pilots', label: 'Pilot Archive' },
+    { id: 'settings', label: 'Settings' },
   ];
 
   return (
@@ -501,52 +509,18 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
           </section>
         )}
 
+        {view === 'rewards' && (
+          <RewardsView
+            save={save}
+            daily={daily}
+            onSaveChange={(next) => apply(next)}
+            onDailyChange={setDaily}
+            onNote={setNote}
+          />
+        )}
+
         {view === 'pilots' && (
-          <section className="hub-panel" aria-label="Pilots">
-            <div className="panel-head">
-              <h2>Pilots</h2>
-              <span className="garage-wallet">Choose your racer · the vehicle and signature ability change with them</span>
-            </div>
-            <div className="pilot-grid">
-              {roster.map(({ racer, unlocked, selected: selectedNow, unlockHint }) => (
-                <div key={racer.id} className="pilot-card" data-locked={!unlocked} data-selected={selectedNow}>
-                  <div className="pilot-art" style={{ background: `linear-gradient(160deg, ${hex(racer.palette.body)}, ${hex(racer.palette.glow)})`, color: '#10131c' }} aria-hidden="true">
-                    {initials(racer.name)}
-                  </div>
-                  <div className="pilot-info">
-                    <span className="kicker">{unlocked ? racer.species : 'Locked racer'}</span>
-                    <h3>{racer.name}</h3>
-                    <p>{unlocked ? racer.description : `${racer.name} is a world champion — beat them in their boss race to unlock their machine.`}</p>
-                    <small><b>{racer.ability.name}:</b> {racer.ability.description}</small>
-                  </div>
-                  {unlocked ? (
-                    <button type="button" className={selectedNow ? 'btn-side btn-small' : 'btn-main btn-small'} disabled={selectedNow} onClick={() => {
-                      const r = selectCharacter(save, racer.id);
-                      if (r.ok) apply(r.save, `${racer.name} selected — they will drive in your next race`);
-                    }}>
-                      {selectedNow ? 'Selected' : 'Select'}
-                    </button>
-                  ) : (
-                    <span className="pilot-lock">LOCKED · {unlockHint}</span>
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className="rivals-strip">
-              <div className="kicker">RIVALS OF {stage.stage.name.toUpperCase()}</div>
-              <div className="rivals-row">
-                {[...stage.races.flatMap((r) => [...r.race.opponents, ...(r.race.boss ? [r.race.boss] : [])])]
-                  .filter((o, i, arr) => arr.findIndex((x) => x.id === o.id) === i)
-                  .map((o) => (
-                    <span key={o.id} className="rival-pill" title={o.strength}>
-                      <i style={{ background: hex(o.palette.body) }} />
-                      <b>{o.name}</b>
-                      <small>{o.vehicleLabel} · {o.personality}</small>
-                    </span>
-                  ))}
-              </div>
-            </div>
-          </section>
+          <PilotArchive save={save} activeStage={stage} onApply={apply} />
         )}
 
         {view === 'settings' && <SettingsView settings={settings} onChange={onSettingsChange} onReplayIntro={onReplayIntro} onResetProgress={resetProgress} />}
