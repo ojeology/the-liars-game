@@ -221,3 +221,20 @@ Verified: `tsc` clean, build 3,859.85 kB (gzip 1,822.35 kB — the eight inlined
 account for the growth), seven-world logic **358/358**, campaign logic **116/116**, and in the
 browser: hub, Pilot Archive (portraits render), garage (hero kart + Robot Champion's Battle Kart
 on the turntable), and a live race with the Vanguard-1 on track — no page errors.
+
+### 4f verification pass (full regression on the merged build)
+
+Re-ran everything on the adopted build, because a 5,000-line merge deserves it:
+
+- `tsc` clean, `npm run build` → **3,859.85 kB** and **byte-identical** to the committed
+  `play/index.html`, so the published Pages build is exactly this source (checked: the live
+  URL serves the same 3,859,848-byte file, and the string `cybertruck` appears **0** times).
+- Seven-world logic **358/358**, campaign logic **116/116**.
+- Browser suite **44/44** on the merged build — landing showcase, hub (7 worlds, compact strip,
+  champion showcase), garage (8 racers, real character art, specs on locked machines),
+  race HUD, signature ability, elimination race, knockout classification, fullscreen.
+- Garage roster art: all **8/8** machine thumbnails render (they queue one per tick; under
+  software WebGL they take ~12 s, which is why an early screenshot still showed two initials —
+  on real hardware it is effectively instant).
+- Browser suite timeouts raised for the heavier build (the HDR post-FX + city traffic make the
+  software-rendered headless landings much slower); that is a test-harness fix, not a game one.

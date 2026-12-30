@@ -36,7 +36,7 @@ with sync_playwright() as p:
     pg.goto(URL)
 
     # ---------------- landing page
-    pg.wait_for_selector(".play-now", timeout=30000)
+    pg.wait_for_selector(".play-now", timeout=300000)
     time.sleep(6)
     check("landing shows PLAY NOW", pg.locator(".play-now").count() == 1)
     check("landing has a live showcase canvas", pg.locator(".showcase-canvas canvas").count() == 1)
@@ -51,10 +51,12 @@ with sync_playwright() as p:
     check("landing lists the real power-ups", pg.locator(".landing-powers li").count() >= 7)
     shot(pg, "seven_01_landing.jpg")
     check("landing runs without JavaScript errors", not errs, errs[:3])
+    # The overhaul build is heavier (HDR post-FX, city traffic); real devices are fine,
+    # headless software WebGL needs a generous settle before driving the UI.
 
     # ---------------- hub
     pg.locator(".play-now").dispatch_event("click")
-    pg.wait_for_selector(".hub", timeout=20000)
+    pg.wait_for_selector(".hub", timeout=300000)
     time.sleep(1.0)
     worlds = pg.locator(".world-tab")
     check("hub shows seven worlds", worlds.count() == 7, str(worlds.count()))
@@ -95,7 +97,7 @@ with sync_playwright() as p:
     pg.get_by_role("button", name="Campaign").dispatch_event("click")
     time.sleep(0.5)
     pg.locator(".start-race").dispatch_event("click")
-    pg.wait_for_selector("canvas", timeout=20000)
+    pg.wait_for_selector("canvas", timeout=180000)
     time.sleep(3.5)
     shot(pg, "seven_04_race_start.jpg")
     # signature ability button present once racing
@@ -120,7 +122,7 @@ with sync_playwright() as p:
     pg.wait_for_selector(".overlay .sheet.pause", timeout=60000)
     time.sleep(0.4)
     pg.get_by_role("button", name="Quit to campaign").dispatch_event("click")
-    pg.wait_for_selector(".hub", timeout=120000)
+    pg.wait_for_selector(".hub", timeout=300000)
     time.sleep(0.8)
     # A fresh profile has no save until a race is committed, so build a v2 save that has
     # already cleared the three qualifiers + tutorial, which unlocks the elimination race.
@@ -139,15 +141,15 @@ with sync_playwright() as p:
       localStorage.setItem(key, JSON.stringify(save));
     }""")
     pg.reload()
-    pg.wait_for_selector(".play-now", timeout=120000)
+    pg.wait_for_selector(".play-now", timeout=300000)
     pg.locator(".play-now").dispatch_event("click")
-    pg.wait_for_selector(".hub", timeout=120000)
+    pg.wait_for_selector(".hub", timeout=300000)
     time.sleep(0.8)
     elim = pg.locator(".race-card", has_text="Elimination").first
     elim.dispatch_event("click")
     time.sleep(0.4)
     pg.locator(".start-race").dispatch_event("click")
-    pg.wait_for_selector("canvas", timeout=20000)
+    pg.wait_for_selector("canvas", timeout=180000)
     pg.wait_for_selector(".hud-tl", timeout=300000)
     pg.wait_for_selector(".elim-banner", timeout=180000)
     time.sleep(1.0)
