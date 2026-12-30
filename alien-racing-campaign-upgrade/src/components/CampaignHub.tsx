@@ -5,7 +5,7 @@ import type { CameraMode } from '../game/config/raceSettings';
 import {
   buyCosmetic, buyUpgrade, COSMETICS, COSMETIC_SLOTS, defaultSave, equipCosmetic, garageRoster,
   markRacerSeen, nextOpenRace, raceProgress, saveCampaign, selectCharacter, stageProgress, starsAvailableTotal,
-  totalStars, unequipCosmetic, upgradeCost, upgradeEffects, UPGRADE_STAR_REQUIREMENTS,
+  totalStars, unequipCosmetic, upgradeCost, upgradeEffects, replayTechReward, UPGRADE_COSTS, UPGRADE_STAR_REQUIREMENTS,
   CHARACTER_DEFS, RACE_BY_ID, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS,
   type CampaignSave, type CosmeticSlot, type RaceId, type StageId,
 } from '../game/campaign/campaign';
@@ -438,6 +438,11 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
 
             {garageTab === 'tech' && (
               <>
+                <div className="tech-bank" role="status">
+                  <span><b>{save.techParts}</b> Tech Parts in the bank</span>
+                  <span>New races pay 25–300 · replays pay <b>{replayTechReward({ techReward: 50 })}–{replayTechReward({ techReward: 300 })}</b></span>
+                  <span>Level 3 needs 14★ · level 4 needs 32★ · level 5 needs 52★</span>
+                </div>
                 <div className="upgrade-grid">
                   {UPGRADE_DEFS.map((def) => {
                     const lv = save.upgrades[def.id];
@@ -452,8 +457,14 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
                         <div className="pips">{Array.from({ length: UPGRADE_MAX_LEVEL }, (_, i) => <i key={i} data-on={i < lv} />)}</div>
                         <p>{def.blurb}</p>
                         <small>Per level: {def.perLevel}</small>
-                        <div className="up-foot">
-                          <span>{maxed ? 'MAXED' : locked ? `🔒 Lvl ${lv + 1} needs ${req}★ — you have ${stars}★` : `Next level: ${cost} Tech`}</span>
+                        <div className="up-foot" data-affordable={can}>
+                          <span>
+                            {maxed
+                              ? 'MAXED — level 5'
+                              : locked
+                                ? `🔒 Lvl ${lv + 1} needs ${req}★ — you have ${stars}★`
+                                : `Lvl ${lv + 1}: ${cost} Tech · you have ${save.techParts}`}
+                          </span>
                           <button type="button" className="btn-main btn-small" disabled={!can} onClick={() => {
                             const r = buyUpgrade(save, def.id);
                             if (r.ok) apply(r.save, `${def.name} upgraded to level ${lv + 1} — the change applies immediately in your next race.`);
@@ -463,6 +474,15 @@ export function CampaignHub({ settings, save, onChange, onStartRace, onStartTrai
                       </div>
                     );
                   })}
+                </div>
+                <div className="tech-ladder">
+                  <span className="uk">The ladder</span>
+                  {UPGRADE_COSTS.map((c, i) => (
+                    <span key={i} data-step={i + 1} data-reached={(save.upgrades.engine ?? 0) >= 0 && false}>
+                      L{i + 1} <b>{c}</b>
+                    </span>
+                  ))}
+                  <span className="ladder-total">{UPGRADE_COSTS.reduce((a, b) => a + b, 0)} to max one track · {UPGRADE_COSTS.reduce((a, b) => a + b, 0) * UPGRADE_DEFS.length} for all four</span>
                 </div>
                 <div className="garage-live">
                   <b>Live effects:</b> Top speed ×{eff.topSpeedMul.toFixed(2)} · Acceleration ×{eff.accelMul.toFixed(2)} · Gate cooldown {eff.gateCooldown.toFixed(1)}s · Volt Surge {eff.voltDuration.toFixed(2)}s · Shield {eff.shieldDuration.toFixed(1)}s · Recovery from mines {eff.mineDisrupt.toFixed(2)}s at {Math.round(eff.mineSpeedKeep * 100)}% speed

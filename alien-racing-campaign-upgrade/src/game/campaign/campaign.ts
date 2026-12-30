@@ -13,7 +13,7 @@
 import {
   CAMPAIGN_STORAGE_KEY, CHARACTER_DEFS, CHAMPIONS, COSMETICS, COSMETIC_SLOT_LABEL, LEGACY_STORAGE_KEY,
   RACER_BY_ID, RACERS, RACE_BY_ID, RACE_DEFS, SIGNATURE_ABILITIES, STAGE_BY_ID, STAGE_DEFS, STAGE_ORDER,
-  TRAINING_RACE_DEF, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS, racesOfStage, stageMaxStars,
+  TRAINING_RACE_DEF, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, UPGRADE_TUNING, WORLD_EVENTS, racesOfStage, stageMaxStars,
   vehiclesForRacer,
   type CampaignSaveShape, type CosmeticSlot, type RaceDef, type RaceId, type RacePerformance, type RaceSave,
   type SignatureAbility, type StageId, type UpgradeId,
@@ -26,7 +26,7 @@ export type { CampaignSaveShape as CampaignSave } from './worldData';
 export {
   CAMPAIGN_STORAGE_KEY, CHARACTER_DEFS, CHAMPIONS, COSMETICS, COSMETIC_SLOT_LABEL, LEGACY_STORAGE_KEY,
   RACER_BY_ID, RACERS, RACE_BY_ID, RACE_DEFS, SIGNATURE_ABILITIES, STAGE_BY_ID, STAGE_DEFS, STAGE_ORDER,
-  TRAINING_RACE_DEF, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, WORLD_EVENTS, racesOfStage, stageMaxStars,
+  TRAINING_RACE_DEF, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, UPGRADE_TUNING, WORLD_EVENTS, racesOfStage, stageMaxStars,
   vehiclesForRacer,
 };
 export type { RacerDef, StageDef, SignatureAbility, SignatureAbilityId, OpponentSpec, VehicleKind, TrackEventKind } from './worldData';
@@ -255,6 +255,15 @@ export function applyRaceResult(
     grant.lines.push(`First clear: +${race.techReward} Tech${race.styleReward ? ` · +${race.styleReward} Style` : ''}`);
   }
 
+  // ---- replays: a cleared race still pays a slice of Tech, so the garage can be finished
+  // by racing rather than by grinding a race that pays nothing at all.
+  if (prev.firstClear && success) {
+    const replay = replayTechReward(race);
+    save.techParts += replay;
+    grant.tech += replay;
+    grant.lines.push(`Replay: +${replay} Tech`);
+  }
+
   // ---- podium bonus (once per race)
   if (!prev.podiumRewarded && success && perf.position > 0 && perf.position <= 3) {
     next.podiumRewarded = true;
@@ -324,20 +333,28 @@ export interface UpgradeEffects {
 
 export function upgradeEffects(save: CampaignSaveShape, _racerId: string = save.selectedCharacter): UpgradeEffects {
   const lv = (id: UpgradeId) => Math.max(0, Math.min(UPGRADE_MAX_LEVEL, save.upgrades[id] ?? 0));
+  const T = UPGRADE_TUNING;
   return {
-    topSpeedMul: 1 + 0.022 * lv('engine'),
-    startShield: lv('shield') >= 3 ? 1.6 + 0.3 * (lv('shield') - 3) : 0,
-    accelMul: 1 + 0.05 * lv('engine'),
-    gateCooldown: Math.max(3.2, 6 - 0.35 * lv('energy')),
-    voltDuration: 3.4 + 0.28 * lv('energy'),
-    shieldDuration: 4 + 0.4 * lv('shield'),
-    mineDisrupt: Math.max(0.6, 1.6 - 0.14 * lv('recovery')),
-    mineSpeedKeep: Math.min(0.9, 0.55 + 0.05 * lv('recovery')),
+    topSpeedMul: 1 + T.engine.topSpeedPerLevel * lv('engine'),
+    startShield: lv('shield') >= T.shield.startShieldFromLevel
+      ? T.shield.startShieldBase + T.shield.startShieldPerLevel * (lv('shield') - T.shield.startShieldFromLevel)
+      : 0,
+    accelMul: 1 + T.engine.accelPerLevel * lv('engine'),
+    gateCooldown: Math.max(T.energy.gateCooldownFloor, 6 - T.energy.gateCooldownPerLevel * lv('energy')),
+    voltDuration: 3.4 + T.energy.voltPerLevel * lv('energy'),
+    shieldDuration: 4 + T.shield.durationPerLevel * lv('shield'),
+    mineDisrupt: Math.max(T.recovery.disruptFloor, 1.6 - T.recovery.disruptPerLevel * lv('recovery')),
+    mineSpeedKeep: Math.min(T.recovery.keepCeiling, 0.55 + T.recovery.keepPerLevel * lv('recovery')),
   };
 }
 
 /** Stars required before an upgrade can be bought at `nextLevel` (levels 4 and 5). */
-export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 4: 34, 5: 54 };
+export const UPGRADE_STAR_REQUIREMENTS: Record<number, number> = { 3: 14, 4: 32, 5: 52 };
+
+/** Tech paid for re-racing a race you have already cleared (25% of its first-clear reward). */
+export function replayTechReward(race: { techReward: number }): number {
+  return Math.max(6, Math.round(race.techReward * 0.25));
+}
 
 export function upgradeCost(nextLevel: number): number | null {
   if (nextLevel < 1 || nextLevel > UPGRADE_MAX_LEVEL) return null;

@@ -238,3 +238,45 @@ Re-ran everything on the adopted build, because a 5,000-line merge deserves it:
   on real hardware it is effectively instant).
 - Browser suite timeouts raised for the heavier build (the HDR post-FX + city traffic make the
   software-rendered headless landings much slower); that is a test-harness fix, not a game one.
+
+## Milestone 4g — garage upgrade economy (not too easy, not too hard)
+
+**Audit first.** `tools/economy_sim.ts` plays the whole campaign through the real reward and
+purchase logic three ways (careless / clean first pass / replaying) and prints what the player
+owns after each world. On the old numbers:
+
+| profile | after the campaign | problem |
+|---|---|---|
+| clean first pass | **20/20 levels, 4/4 tracks maxed**, 610 Tech spare | everything maxed by world 6, so the last world had nothing left to buy and there was never a choice |
+| careless | 16/20 levels | still most of the ladder for finishing badly |
+| replays | identical to first pass | **replays paid 0 Tech**, so grinding was worthless and a player who bought the "wrong" thing was stuck |
+
+Also found while auditing: the shop's "per level" copy did not match the physics — the Engine
+card promised **+3% acceleration / +1.2% top speed** while `upgradeEffects()` applied
+**+5% / +2.2%**; Energy promised −0.3 s and +0.08 s but applied −0.35 s and +0.28 s; Shield
+promised +0.5 s and applied +0.4 s. The garage was advertising numbers the game never used.
+
+**What changed**
+
+- **Cost ladder** `[30, 80, 190, 380, 700]` (was `[15, 40, 90, 200, 450]`): 1,380 Tech to max one
+  track, 5,520 for all four.
+- **Star gates pace it**: level 3 needs 14★, level 4 needs 32★, level 5 needs 52★ (was 4/5 only at
+  34★/54★), so the last levels land in the final worlds instead of all at once.
+- **Replays now pay** 25% of a race's first-clear reward (`replayTechReward`, 6–75 Tech, and never
+  the first-clear/podium/star bonuses again), so finishing the garage is possible by racing.
+- **Single source of truth for tuning** (`UPGRADE_TUNING` in `worldData.ts`) feeds both
+  `upgradeEffects()` and the generated per-level text, so the shop can never lie again.
+- **Garage UI**: a bank strip (what you hold, what races pay, what the gates need), per-card
+  "Lvl n: cost · you have X" with affordability colouring, the full cost ladder, and the existing
+  live-effects readout.
+
+**Resulting curve** (from the same simulation): clean first pass **17/20 levels, 1 track maxed**
+(Engine) — maxing everything is a deliberate choice; careless **13/20**; with replays **19/20 and
+3 tracks maxed**. First race pays 45 Tech against a 30 Tech level, so the first purchase is a real
+decision instead of three free upgrades.
+
+**Verification**: campaign logic **128/128** (new `[6b] Upgrade economy` block encodes the curve
+as a contract: a clean pass must buy 60–95% of the ladder, must max 1–2 tracks, replays must
+matter, and the first race must pay for exactly one level), seven-world logic **358/358**,
+`tsc` clean, and in the real garage: bank strip renders, buying Engine L1 took the wallet
+120 → 90 and the card to "Level 1 / 5", zero page errors (`deliverables/screenshots/garage_tech_economy.jpg`).

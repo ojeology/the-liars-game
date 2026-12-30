@@ -4,7 +4,7 @@
  */
 import {
   applyRaceResult, buyCosmetic, buyUpgrade, commitRaceResult, COSMETICS, COSMETIC_BY_ID, defaultSave, emptyGrant, equipCosmetic,
-  equippedLook, isRaceUnlocked, loadCampaign, nextOpenRace, qualifyingStars, selectCharacter, starsFor, unequipCosmetic, upgradeCost,
+  equippedLook, isRaceUnlocked, loadCampaign, nextOpenRace, qualifyingStars, replayTechReward, selectCharacter, totalStars, starsFor, unequipCosmetic, upgradeCost,
   upgradeEffects, UPGRADE_COSTS, UPGRADE_DEFS, UPGRADE_MAX_LEVEL, UPGRADE_STAR_REQUIREMENTS, TOTAL_QUALIFYING_STARS as TOTAL_STARS_AVAILABLE, BOSS_SPEC, RACE_BY_ID, RACE_DEFS, RacePerformance, saveCampaign,
 } from '../src/game/campaign/campaign';
 import { COSMETIC_BY_ID, STAGE_DEFS } from '../src/game/campaign/worldData';
@@ -96,9 +96,15 @@ res = applyRaceResult(save, 'race2', perf({ position: 4, overtakes: 1 })); save 
 ok(save.races.race2?.stars === 1 && res.grant.tech === RACE_BY_ID.race2.techReward, 'Race 2 first clear: 1 star and the race Tech reward');
 ok(isRaceUnlocked(save, 'race3'), 'Race 3 unlocks after clearing Race 2 (no podium needed)');
 res = applyRaceResult(save, 'race2', perf({ position: 2, overtakes: 3 })); save = res.save;
-ok(save.races.race2?.stars === 3 && res.grant.tech === 20 && res.grant.style > 0, 'Replay improving to 3 stars pays the podium bonus once', `tech ${res.grant.tech}, style ${res.grant.style}`);
+ok(save.races.race2?.stars === 3 && res.grant.tech === 20 + replayTechReward(RACE_BY_ID.race2) && res.grant.style > 0,
+  'Replay improving to 3 stars pays the podium bonus once plus the replay slice', `tech ${res.grant.tech}, style ${res.grant.style}`);
+const beforeRepeat = save.techParts;
 res = applyRaceResult(save, 'race2', perf({ position: 2, overtakes: 3 })); save = res.save;
-ok(res.grant.tech === 0 && save.races.race2?.stars === 3, 'Repeating the same result pays no duplicate bonus');
+ok(res.grant.tech === replayTechReward(RACE_BY_ID.race2) && res.grant.style === 0
+  && save.techParts === beforeRepeat + replayTechReward(RACE_BY_ID.race2) && save.races.race2?.stars === 3,
+  'Repeating the same result pays only the replay slice — never a second first-clear, podium or star bonus',
+  `tech ${res.grant.tech}, style ${res.grant.style}`);
+ok(replayTechReward(RACE_BY_ID.race2) < RACE_BY_ID.race2.techReward / 2, 'A replay is always worth less than half of a first clear');
 res = applyRaceResult(save, 'race2', perf({ position: 6, overtakes: 0, raceTimeMs: 99000 })); save = res.save;
 ok(save.races.race2?.stars === 3, 'A worse replay keeps the previously earned stars');
 for (const id of ['race3', 'race4', 'race5'] as const) {
@@ -172,16 +178,21 @@ console.log('\n[5] Upgrades');
     const more = buyUpgrade(s, def.id);
     ok(!more.ok && (more.reason ?? '').includes('maxed'), `${def.name} cannot exceed level 5`);
   }
-  ok(UPGRADE_COSTS.reduce((a, b) => a + b, 0) === 795, 'Each category costs 795 Tech Parts to max');
+  const trackCost = UPGRADE_COSTS.reduce((a, b) => a + b, 0);
+  ok(trackCost === 1380, `Each category costs ${trackCost} Tech Parts to max`, String(trackCost));
+  ok(UPGRADE_COSTS.every((c, i) => i === 0 || c > UPGRADE_COSTS[i - 1] * 1.7), 'Every level costs meaningfully more than the one before it');
+  ok(UPGRADE_COSTS[0] >= 30, 'The first upgrade costs real money (no free levels on race one)', String(UPGRADE_COSTS[0]));
   const e5 = upgradeEffects(s);
   ok(e5.topSpeedMul > 1.05 && e5.accelMul > 1.13 && e5.gateCooldown <= 4.25 && e5.shieldDuration > 5.5 && e5.mineDisrupt < 1.2 && e5.mineSpeedKeep > 0.6, 'Level 5 upgrades change every effect value', `top×${e5.topSpeedMul.toFixed(2)} accel×${e5.accelMul.toFixed(2)} gate ${e5.gateCooldown.toFixed(1)}s shield ${e5.shieldDuration.toFixed(1)}s`);
   ok(e5.startShield > 0, 'A maxed shield upgrade grants a Plasma Shield off the start line');
   const poor = buyUpgrade({ ...s0, techParts: 5 }, 'engine');
   ok(!poor.ok && (poor.reason ?? '').startsWith('Needs '), 'Upgrade is refused without enough Tech Parts', poor.reason);
   const gated = buyUpgrade({ ...s0, techParts: 999999, races: {}, upgrades: { ...s0.upgrades, engine: 3 } }, 'engine');
-  ok(!gated.ok && (gated.reason ?? '').includes('needs 34'), 'Level 4 is star-gated behind campaign progress', gated.reason ?? '');
+  ok(!gated.ok && (gated.reason ?? '').includes('needs 32'), 'Level 4 is star-gated behind campaign progress', gated.reason ?? '');
+  const gated3 = buyUpgrade({ ...s0, techParts: 999999, races: {}, upgrades: { ...s0.upgrades, energy: 2 } }, 'energy');
+  ok(!gated3.ok && (gated3.reason ?? '').includes('needs 14'), 'Level 3 is star-gated too, so upgrades pace with the campaign', gated3.reason ?? '');
   ok(UPGRADE_STAR_REQUIREMENTS[5] <= TOTAL_STARS_AVAILABLE, 'The level-5 star gate is reachable inside the campaign', `${UPGRADE_STAR_REQUIREMENTS[5]} of ${TOTAL_STARS_AVAILABLE}`);
-  ok(upgradeCost(1) === 15 && upgradeCost(6) === null, 'Upgrade cost table has five levels');
+  ok(upgradeCost(1) === UPGRADE_COSTS[0] && upgradeCost(6) === null, 'Upgrade cost table has five levels');
   const surf = { lateral: 0, rightX: 1, rightZ: 0, onShoulder: false };
   const p0 = new KartPhysics(); p0.reset(0, 0, 0, 0.4); for (let i = 0; i < 240; i++) p0.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
   const p1 = new KartPhysics(); p1.setUpgrades(e5.topSpeedMul, e5.accelMul); p1.reset(0, 0, 0, 0.4); for (let i = 0; i < 240; i++) p1.step(1 / 60, { steer: 0, autoDrift: false, brake: false }, surf, true);
@@ -220,6 +231,67 @@ console.log('\n[6] Cosmetics');
   const trail = equipCosmetic(buyCosmetic({ ...s, styleTokens: 40 }, 'trail-crimson').save, 'trail-crimson').save;
   ok(equippedLook(trail).trail === 0xff5a36, 'Equipped ion trail changes the exhaust/boost colour');
   ok(JSON.stringify(upgradeEffects(s0)) === JSON.stringify(upgradeEffects(eqOutfit)), 'Cosmetics never change vehicle performance');
+}
+
+
+// ---------------- 6b. Upgrade economy (the "not too easy, not too hard" contract)
+console.log('\n[6b] Upgrade economy');
+{
+  // Plays the whole campaign through the real reward + purchase logic and reports what a
+  // player actually owns. 'thorough' = clean first pass, 3 stars, podiums; 'casual' = finishes
+  // but finishes badly; 'grinder' = thorough plus two replays of every race.
+  const simulate = (profile: 'casual' | 'thorough' | 'grinder') => {
+    let sim = defaultSave();
+    for (const stage of STAGE_DEFS) {
+      for (const race of RACE_DEFS.filter((r) => r.stage === stage.id)) {
+        for (let play = 0; play < (profile === 'grinder' ? 3 : 1); play++) {
+          const good = profile !== 'casual';
+          const res = applyRaceResult(sim, race.id, perf({
+            position: good ? 1 : stage.id === 'robot' || stage.id === 'jungle' ? 2 : 5,
+            overtakes: good ? 4 : 1,
+          }));
+          sim = res.save;
+          for (let guard = 0; guard < 40; guard++) {
+            const cheapest = UPGRADE_DEFS
+              .map((d) => ({ id: d.id, cost: upgradeCost(sim.upgrades[d.id] + 1) }))
+              .filter((o) => o.cost !== null)
+              .sort((a, b) => (a.cost ?? 0) - (b.cost ?? 0))
+              .find((o) => buyUpgrade(sim, o.id).ok);
+            if (!cheapest) break;
+            sim = buyUpgrade(sim, cheapest.id).save;
+          }
+        }
+      }
+    }
+    const levels = UPGRADE_DEFS.reduce((a, d) => a + sim.upgrades[d.id], 0);
+    const maxedTracks = UPGRADE_DEFS.filter((d) => sim.upgrades[d.id] >= UPGRADE_MAX_LEVEL).length;
+    return { levels, maxedTracks, tech: sim.techParts, stars: totalStars(sim), save: sim };
+  };
+
+  const casual = simulate('casual');
+  const thorough = simulate('thorough');
+  const grinder = simulate('grinder');
+  const maxLevels = UPGRADE_DEFS.length * UPGRADE_MAX_LEVEL;
+
+  ok(thorough.levels / maxLevels > 0.6 && thorough.levels / maxLevels < 0.95,
+    `A clean first pass buys most but not all of the ladder (${thorough.levels}/${maxLevels})`);
+  ok(thorough.maxedTracks >= 1 && thorough.maxedTracks <= 2,
+    `A clean first pass can max ${thorough.maxedTracks} track(s) — maxing everything is a choice, not a given`);
+  ok(casual.levels < thorough.levels && casual.levels / maxLevels > 0.4,
+    `A careless player still progresses (${casual.levels}/${maxLevels}) without being handed the ladder`);
+  ok(grinder.levels > thorough.levels, `Replays are worth something (${thorough.levels} -> ${grinder.levels} levels)`);
+  ok(grinder.maxedTracks >= 3, 'Deliberate replaying can finish the garage');
+  ok(UPGRADE_COSTS.reduce((a, b) => a + b, 0) * UPGRADE_DEFS.length > RACE_DEFS.reduce((a, r) => a + r.techReward + 20, 0),
+    'The full ladder costs more than a perfect campaign pays, so it can never be maxed for free');
+
+  // Race one pays for exactly one level-1 upgrade — the first purchase is a decision.
+  const firstRace = applyRaceResult(defaultSave(), 'race1', perf({ position: 1, overtakes: 2 }));
+  const wallet = firstRace.save.techParts;
+  const oneLevel = UPGRADE_COSTS[0];
+  ok(wallet >= oneLevel && wallet < oneLevel * 2,
+    `The first race pays for one upgrade and not two (${wallet} Tech vs ${oneLevel} per level)`);
+  const firstBuy = buyUpgrade(firstRace.save, 'engine');
+  ok(firstBuy.ok && firstBuy.save.techParts < oneLevel, 'After the first upgrade there is not enough left for a second');
 }
 
 // ---------------- 7. Save persistence

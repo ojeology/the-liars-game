@@ -915,15 +915,48 @@ export const TRAINING_RACE_ID = 'training';
 export const TOTAL_QUALIFYING_STARS = STAGE_DEFS.reduce((sum, s) => sum + stageMaxStars(s.id), 0);
 export const BOSS_STAR_REQUIREMENT = STAGE_BY_ID.robot.bossStarRequirement;
 export const UPGRADE_MAX_LEVEL = 5;
-export const UPGRADE_COSTS: readonly number[] = [15, 40, 90, 200, 450];
+/**
+ * Upgrade cost ladder (Tech Parts), tuned against the campaign's real income with
+ * `tools/economy_sim.ts`: a clean first pass through all 36 races can buy roughly two thirds
+ * of the ladder, so maxing a track is a decision and maxing all four takes deliberate replays.
+ */
+export const UPGRADE_COSTS: readonly number[] = [30, 80, 190, 380, 700];
 
 export interface UpgradeDef { id: UpgradeId; name: string; blurb: string; perLevel: string }
 
+/**
+ * Upgrade tuning — the single source of truth. `upgradeEffects()` in campaign.ts reads these
+ * numbers, and the garage's "per level" text is generated from them, so the shop can never
+ * advertise a number the physics does not use (it used to: the card promised +3% acceleration
+ * while the game applied +5%, and +0.5 s of shield while the game applied +0.4 s).
+ */
+export const UPGRADE_TUNING = {
+  engine: { accelPerLevel: 0.05, topSpeedPerLevel: 0.022 },
+  energy: { gateCooldownPerLevel: 0.35, voltPerLevel: 0.28, gateCooldownFloor: 3.2 },
+  shield: { durationPerLevel: 0.4, startShieldFromLevel: 3, startShieldBase: 1.6, startShieldPerLevel: 0.3 },
+  recovery: { disruptPerLevel: 0.14, keepPerLevel: 0.05, disruptFloor: 0.6, keepCeiling: 0.9 },
+} as const;
+
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+const secs = (n: number) => `${n.toFixed(2).replace(/0$/, '')}s`;
+
 export const UPGRADE_DEFS: readonly UpgradeDef[] = [
-  { id: 'engine', name: 'Engine', blurb: 'Punchier acceleration and a higher controlled top speed.', perLevel: '+3% acceleration, +1.2% top speed' },
-  { id: 'energy', name: 'Energy Core', blurb: 'Green PowerGates recharge faster and Volt Surge lasts longer.', perLevel: 'Gate cooldown -0.3s, Volt Surge +0.08s' },
-  { id: 'shield', name: 'Plasma Shield', blurb: 'Plasma Shield stays active longer.', perLevel: '+0.5s shield duration' },
-  { id: 'recovery', name: 'Recovery System', blurb: 'Shorter disruption and more speed kept after a Pulse Mine hit.', perLevel: '-0.15s disruption, +5% speed kept' },
+  {
+    id: 'engine', name: 'Engine', blurb: 'Punchier acceleration and a higher controlled top speed.',
+    perLevel: `+${pct(UPGRADE_TUNING.engine.accelPerLevel)} acceleration, +${pct(UPGRADE_TUNING.engine.topSpeedPerLevel)} top speed`,
+  },
+  {
+    id: 'energy', name: 'Energy Core', blurb: 'Green PowerGates recharge faster and Volt Surge lasts longer.',
+    perLevel: `Gate cooldown −${secs(UPGRADE_TUNING.energy.gateCooldownPerLevel)}, Volt Surge +${secs(UPGRADE_TUNING.energy.voltPerLevel)}`,
+  },
+  {
+    id: 'shield', name: 'Plasma Shield', blurb: `Plasma Shield stays active longer. Level ${UPGRADE_TUNING.shield.startShieldFromLevel}+ also shields you off the start line.`,
+    perLevel: `+${secs(UPGRADE_TUNING.shield.durationPerLevel)} shield duration`,
+  },
+  {
+    id: 'recovery', name: 'Recovery System', blurb: 'Shorter disruption and more speed kept after a Pulse Mine hit.',
+    perLevel: `−${secs(UPGRADE_TUNING.recovery.disruptPerLevel)} disruption, +${pct(UPGRADE_TUNING.recovery.keepPerLevel)} speed kept`,
+  },
 ];
 
 export interface PlayableCharacterDef { id: string; name: string; title: string; description: string; abilityName: string; abilityDescription: string; unlock: 'start' | 'boss' }
