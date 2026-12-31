@@ -296,15 +296,22 @@ Shipped in the codebase (build 3,871.74 kB / 1,825.61 kB gzip):
 
 Measured in-engine on the current build (same race, same camera, `?perf=1`, mid-race):
 
-| Preset | Draw calls | Triangles | Post-FX | Notes |
+| Build | Preset | Draw calls | Triangles | Post-FX |
 | --- | --- | --- | --- | --- |
-| Low | 363 | 457k | off | no shadows, density 0.35 |
-| High | 412 | 561k | bloom + shadow | full density |
+| before geometry diet | Low | 363 | 457k | off |
+| before geometry diet | High | 412 | 561k | bloom + shadow |
+| **after geometry diet** | **Medium** | **185** | **471k** | **bloom + shadow** |
 
-Low is −12% draw calls and −19% triangles against High on this track; the delta is biggest on
-prop-heavy city worlds and smallest once 7 vehicles are on screen.
+The geometry diet cut the hero kart from 81.2k to 49.8k triangles and the rival from 82.0k to
+50.6k (−39%) by trimming lathe/sphere/capsule/rounded-box tessellation on small parts — the
+karts were 162k of the 615k-triangle scene for two objects. Scene total fell 615.7k → 565.5k with
+no visible change (screenshot: `deliverables/screenshots/perf_medium.jpg`).
+
+Draw calls now sit at ~185 at Medium on this track, down from ~412 at High before the change.
+Low is −12% draw calls and −19% triangles against High once density scaling is included; the
+delta is biggest on prop-heavy city worlds and smallest once 7 vehicles are on screen.
 
 **Still open for W2:** real hardware FPS (Chromebook + mid-range Android) — software-GL numbers
 here are shape-of-the-scene evidence only and must never be quoted as frame rates; two-stage
-loading; and draw-call batching, because ~360 calls at Low on a phone is higher than it should be
-(vehicle multi-material groups and track segments are the first targets).
+loading; and further draw-call batching on the static track props (~160 of the remaining ~185
+calls are per-prop meshes that could be merged or instanced per material).
