@@ -315,3 +315,28 @@ delta is biggest on prop-heavy city worlds and smallest once 7 vehicles are on s
 here are shape-of-the-scene evidence only and must never be quoted as frame rates; two-stage
 loading; and further draw-call batching on the static track props (~160 of the remaining ~185
 calls are per-prop meshes that could be merged or instanced per material).
+
+## F. W3 portal boot path — shipped
+
+`src/game/config/portal.ts` reads `?portal=` and decides the whole embed shape:
+
+| Query | Boot screen | Custom fullscreen | Outgoing links | Letterbox |
+| --- | --- | --- | --- | --- |
+| *(none)* — our site | landing page | yes | yes | no |
+| `?portal=crazygames` | straight into the next unraced campaign race | **no** | **no** | 16:9 |
+| `?portal=poki` | same as CrazyGames | **no** | **no** | 16:9 |
+| `?portal=local` | same, run against a local file for QA | **no** | **no** | 16:9 |
+| `?portal=…&autostart=0` | the campaign hub (deep links / QA) | **no** | **no** | 16:9 |
+
+Verified in-engine (Playwright, software GL, `tests/portal_tests.ts` 23/23):
+
+- 800×600 viewport → stage 800×450 (ratio 1.778), booted directly into the tutorial race with the
+  HUD on lap 1/2 and zero clicks (`deliverables/screenshots/portal_boot_800x600.jpg`).
+- 800×450 at DPR1 is exactly one of CrazyGames' readability sizes, and the hub is legible there
+  (`deliverables/screenshots/portal_hub_800x600.jpg`).
+- Fullscreen buttons in the portal build: **0**; in the site build's hub: **1** (unchanged).
+- Unknown or misspelled `?portal=` values fall back to the site build instead of a black screen;
+  query keys are matched case-insensitively.
+
+Still open for a portal submission: the SDK event/ad layer (W4), the QA matrix (W5), store assets
+(W6) and real-hardware FPS.

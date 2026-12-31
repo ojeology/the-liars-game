@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { readPortal } from '../game/config/portal';
 
 /**
  * Fullscreen support.
@@ -109,9 +110,12 @@ interface Props {
 /** The one fullscreen control. Place it once per screen. */
 export function FullscreenButton({ className = '', hotkey = true, compact = false }: Props) {
   const fs = useFullscreen();
+  // Both portals forbid a custom fullscreen control (CrazyGames rejects the build over it, and
+  // the Poki player supplies its own). Our own site build keeps it.
+  const allowed = readPortal().showFullscreen;
 
   useEffect(() => {
-    if (!hotkey) return;
+    if (!hotkey || !allowed) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'f' && e.key !== 'F') return;
       const target = e.target as HTMLElement | null;
@@ -122,6 +126,8 @@ export function FullscreenButton({ className = '', hotkey = true, compact = fals
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [fs, hotkey]);
+
+  if (!allowed) return null;
 
   return (
     <>

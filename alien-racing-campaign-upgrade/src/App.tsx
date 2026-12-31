@@ -4,8 +4,9 @@ import { LandingPage } from './components/LandingPage';
 import { CampaignHub } from './components/CampaignHub';
 import { RaceView } from './components/RaceView';
 import { loadSettings, PlayerSettings, saveSettings } from './game/config/playerSettings';
-import { loadCampaign, RACE_BY_ID, saveCampaign, type CampaignSave, type RaceId } from './game/campaign/campaign';
+import { loadCampaign, nextOpenRace, RACE_BY_ID, saveCampaign, type CampaignSave, type RaceId } from './game/campaign/campaign';
 import { TRAINING_RACE_DEF } from './game/campaign/campaignData';
+import { readPortal } from './game/config/portal';
 
 type Screen = 'landing' | 'cinematic' | 'hub' | 'race';
 
@@ -16,7 +17,14 @@ type Screen = 'landing' | 'cinematic' | 'hub' | 'race';
  * Campaign progress is stored in localStorage and survives restarts.
  */
 export default function App() {
-  const [screen, setScreen] = useState<Screen>('landing');
+  // Portal builds boot straight into gameplay: a portal player who has to pass a landing page
+  // and a hub loses about two thirds of their first session before the first lap.
+  const portal = readPortal();
+  // Portal builds never show the landing page: either straight into a race (default) or, with
+  // ?autostart=0, the hub — the landing page is a site-build artefact.
+  const [screen, setScreen] = useState<Screen>(
+    portal.autoStart ? 'race' : portal.isPortal ? 'hub' : 'landing',
+  );
   const [settings, setSettings] = useState<PlayerSettings>(() => {
     const loaded = loadSettings();
     // A QA build can force a tier with ?quality=low|medium|high (it is sticky afterwards).
@@ -24,7 +32,11 @@ export default function App() {
     return q === 'low' || q === 'medium' || q === 'high' ? { ...loaded, quality: q } : loaded;
   });
   const [save, setSave] = useState<CampaignSave>(() => loadCampaign());
-  const [raceId, setRaceId] = useState<RaceId | 'training' | null>(null);
+  const [raceId, setRaceId] = useState<RaceId | 'training' | null>(() => {
+    if (!portal.autoStart) return null;
+    // A finished campaign falls back to training so a returning portal player still lands in a car.
+    return nextOpenRace(loadCampaign()) ?? 'training';
+  });
 
   const updateSettings = useCallback((next: PlayerSettings) => {
     setSettings(next);
@@ -59,7 +71,7 @@ export default function App() {
     setScreen('hub');
   }, []);
 
-  return (
+  const body = (
     <>
       {screen === 'landing' && (
         <LandingPage
@@ -104,5 +116,14 @@ export default function App() {
         </div>
       </div>
     </>
+  );
+
+  if (!portal.letterbox) return body;
+  // Letterbox: portals embed us in iframes that are not always 16:9. The stage becomes the
+  // containing block for the game's `fixed inset-0` screens, so nothing spills past the bars.
+  return (
+    <div className="portal-frame">
+      <div className="portal-stage">{body}</div>
+    </div>
   );
 }

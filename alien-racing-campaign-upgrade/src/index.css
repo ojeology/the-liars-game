@@ -850,3 +850,24 @@ button {
 .perf-overlay dt { color: #8f84b5; }
 .perf-overlay dd { margin: 0; text-align: right; }
 .perf-overlay small { display: block; margin-top: 3px; color: #7d729f; font-size: 8.5px; }
+
+/* ---------------------------------------------------------------- portal stage
+   Portal embeds are not always 16:9. The stage carries a transform so it becomes the
+   containing block for the game's `fixed inset-0` screens; anything outside the frame
+   is the black letterbox the portal sees. */
+.portal-frame {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.portal-stage {
+  position: relative;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  transform: translateZ(0);
+  overflow: hidden;
+  background: #2a0f5c;
+}
