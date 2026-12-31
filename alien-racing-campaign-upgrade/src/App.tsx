@@ -17,7 +17,12 @@ type Screen = 'landing' | 'cinematic' | 'hub' | 'race';
  */
 export default function App() {
   const [screen, setScreen] = useState<Screen>('landing');
-  const [settings, setSettings] = useState<PlayerSettings>(() => loadSettings());
+  const [settings, setSettings] = useState<PlayerSettings>(() => {
+    const loaded = loadSettings();
+    // A QA build can force a tier with ?quality=low|medium|high (it is sticky afterwards).
+    const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('quality') : null;
+    return q === 'low' || q === 'medium' || q === 'high' ? { ...loaded, quality: q } : loaded;
+  });
   const [save, setSave] = useState<CampaignSave>(() => loadCampaign());
   const [raceId, setRaceId] = useState<RaceId | 'training' | null>(null);
 

@@ -574,6 +574,27 @@ function SettingsView({ settings, onChange, onReplayIntro, onResetProgress }: { 
           {cameras.map((m) => <button key={m} type="button" className="btn-side" aria-pressed={settings.cameraMode === m} onClick={() => onChange({ ...settings, cameraMode: m })}>{m[0].toUpperCase() + m.slice(1)}</button>)}
         </div>
       </div>
+      <div className="field">
+        <span>Graphics</span>
+        <div className="row">
+          {(['auto', 'low', 'medium', 'high'] as const).map((q) => (
+            <button
+              key={q}
+              type="button"
+              className="btn-side"
+              aria-pressed={settings.quality === q}
+              onClick={() => onChange({ ...settings, quality: q })}
+            >
+              {q === 'auto' ? 'Auto' : q[0].toUpperCase() + q.slice(1)}
+            </button>
+          ))}
+        </div>
+        <small>
+          Auto adapts the render scale to your device while you race (it drops resolution before it
+          drops frames, and recovers when it can). Low turns off bloom and shadows — the safest
+          choice on an older phone.
+        </small>
+      </div>
       <button type="button" className="btn-side" onClick={onReplayIntro}>Replay opening cinematic</button>
       <div className="field">
         <span>Start over</span>

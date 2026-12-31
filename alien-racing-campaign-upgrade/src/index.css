@@ -832,3 +832,21 @@ button {
 .tech-ladder span[data-step] { padding: 2px 8px; border-radius: 999px; background: rgba(107, 217, 255, 0.12); border: 1px solid rgba(107, 217, 255, 0.35); }
 .tech-ladder span[data-step] b { color: #fff; }
 .tech-ladder .ladder-total { margin-left: auto; color: #ffd23f; font-weight: 800; }
+
+/* ------------------------------- ?perf=1 overlay */
+.perf-overlay {
+  position: fixed; top: 8px; right: 8px; z-index: 95; pointer-events: none;
+  padding: 7px 10px; border-radius: 10px; min-width: 132px;
+  background: rgba(8, 3, 20, 0.86); border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #fff; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.perf-head { display: flex; align-items: baseline; gap: 6px; font-size: 9px; letter-spacing: 0.08em; text-transform: uppercase; color: #b9aede; }
+.perf-head b { font-size: 19px; color: #fff; letter-spacing: 0; }
+.perf-head span { margin-left: auto; padding: 1px 5px; border-radius: 4px; font-size: 8px; background: #2a1a4a; color: #cfc4ea; }
+.perf-head span[data-tier='low'] { background: #5a1f2a; color: #ffb0c0; }
+.perf-head span[data-tier='high'] { background: #1f5a3a; color: #b6ff3b; }
+.perf-overlay dl { display: grid; grid-template-columns: auto auto; gap: 0 8px; margin: 3px 0 0; }
+.perf-overlay dl > div { display: contents; }
+.perf-overlay dt { color: #8f84b5; }
+.perf-overlay dd { margin: 0; text-align: right; }
+.perf-overlay small { display: block; margin-top: 3px; color: #7d729f; font-size: 8.5px; }

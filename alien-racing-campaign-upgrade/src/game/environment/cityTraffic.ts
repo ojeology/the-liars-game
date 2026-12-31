@@ -142,14 +142,23 @@ function makeBillboardTexture(label: string, accent: string, bg: string): THREE.
   return tex;
 }
 
-export function createCityTraffic(scene: THREE.Scene, track: TrackData, theme: WorldTheme): CityTrafficSystem {
+export interface CityTrafficOptions {
+  /**
+   * Fraction of the skyline and traffic to build (quality tiers pass 0.35–1). Buildings stay
+   * on the horizon either way; the moving traffic is what costs per-frame updates.
+   */
+  density?: number;
+}
+
+export function createCityTraffic(scene: THREE.Scene, track: TrackData, theme: WorldTheme, opts: CityTrafficOptions = {}): CityTrafficSystem {
+  const density = Math.max(0.2, Math.min(1, opts.density ?? 1));
   const spec = CITY_THEMES[theme] ?? CITY_THEMES.robot;
   const group = new THREE.Group();
   group.name = 'city-traffic-system';
   const disposables: Array<{ dispose(): void }> = [];
 
   // 1. Towering Skyscraper Skyline & Illuminated Architecture Framing the Circuit!
-  const bldgCount = spec.denseCity ? 44 : 24;
+  const bldgCount = Math.max(10, Math.round((spec.denseCity ? 44 : 24) * Math.max(0.5, density)));
   const winTex = makeWindowTexture(spec.buildingBase, spec.buildingLit);
   const bldgGeo = new THREE.BoxGeometry(1, 1, 1);
   const bldgMat = new THREE.MeshStandardMaterial({
@@ -246,7 +255,7 @@ export function createCityTraffic(scene: THREE.Scene, track: TrackData, theme: W
   }
 
   // 3. ALIVE MOVING CITY TRAFFIC (Outer Scenic Lanes & Elevated Expressway — Fair & Non-Blocking!)
-  const trafficCount = spec.denseCity ? 26 : 16;
+  const trafficCount = Math.max(6, Math.round((spec.denseCity ? 26 : 16) * density));
   const units: TrafficUnit[] = [];
   const kinds: TrafficUnit['kind'][] = ['sedan', 'sports', 'bus', 'van', 'taxi', 'bike'];
 

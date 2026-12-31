@@ -146,7 +146,15 @@ function grazerGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSystem {
+export interface WildlifeOptions {
+  /** Fraction of birds and grazers to spawn (quality tiers pass 0.35–1). */
+  density?: number;
+}
+
+export function createWildlife(scene: THREE.Scene, track: TrackData, opts: WildlifeOptions = {}): WildlifeSystem {
+  const density = Math.max(0, Math.min(1, opts.density ?? 1));
+  const birdCount = Math.max(0, Math.round(BIRD_COUNT * density));
+  const grazerCount = Math.max(0, Math.round(GRAZER_COUNT * density));
   const rnd = seeded(90210);
   const GROUND = -0.6;
 
@@ -155,16 +163,16 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
   const birdMesh = new THREE.InstancedMesh(
     birdGeometry(),
     new THREE.MeshLambertMaterial({ color: 0xfff4ff }),
-    BIRD_COUNT,
+    birdCount,
   );
   const wingMesh = new THREE.InstancedMesh(
     wingGeometry(),
     new THREE.MeshLambertMaterial({ color: 0xfff4ff, side: THREE.DoubleSide }),
-    BIRD_COUNT * 2,
+    birdCount * 2,
   );
   birdMesh.frustumCulled = false;
   wingMesh.frustumCulled = false;
-  for (let i = 0; i < BIRD_COUNT; i++) {
+  for (let i = 0; i < birdCount; i++) {
     const idx = Math.floor(rnd() * track.count);
     const side = rnd() < 0.5 ? -1 : 1;
     const dist = 6 + rnd() * 30;
@@ -183,7 +191,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
     });
   }
   const plumage = [0xffffff, 0x2de2e6, 0xffb52e, 0xff8fb1, 0x9dff57];
-  for (let i = 0; i < BIRD_COUNT; i++) {
+  for (let i = 0; i < birdCount; i++) {
     tmpColor.setHex(plumage[Math.floor(rnd() * plumage.length)]);
     birdMesh.setColorAt(i, tmpColor);
     wingMesh.setColorAt(i * 2, tmpColor);
@@ -194,20 +202,20 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
 
   // ---- Grazers ---------------------------------------------------------------
   const grazers: Grazer[] = [];
-  const bodyMesh = new THREE.InstancedMesh(grazerGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff }), GRAZER_COUNT);
+  const bodyMesh = new THREE.InstancedMesh(grazerGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, grazerCount));
   const headMesh = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.3, 8, 6),
     new THREE.MeshLambertMaterial({ color: 0xffffff }),
-    GRAZER_COUNT,
+    Math.max(1, grazerCount),
   );
   const legMesh = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.09, 0.42, 0.09),
     new THREE.MeshLambertMaterial({ color: 0x2a1446 }),
-    GRAZER_COUNT * 6,
+    Math.max(1, grazerCount) * 6,
   );
-  const eyeMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0x0b0118 }), GRAZER_COUNT * 2);
+  const eyeMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0x0b0118 }), Math.max(1, grazerCount) * 2);
   const grazerColors = [PALETTE.lime, PALETTE.cyan, PALETTE.sun, 0xff8fb1];
-  for (let i = 0; i < GRAZER_COUNT; i++) {
+  for (let i = 0; i < grazerCount; i++) {
     let x = 0;
     let z = 0;
     let idx = 0;
@@ -397,7 +405,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
   return {
     update(dt, time, kartX, kartZ, kartIndex, racing) {
       // Birds: circle their path, wings flap. They are far from the track and high up.
-      for (let i = 0; i < BIRD_COUNT; i++) {
+      for (let i = 0; i < birds.length; i++) {
         const b = birds[i];
         const a = b.phase + time * b.speed * b.dir;
         const x = b.cx + Math.cos(a) * b.radius;
@@ -429,7 +437,7 @@ export function createWildlife(scene: THREE.Scene, track: TrackData): WildlifeSy
       wingMesh.instanceMatrix.needsUpdate = true;
 
       // Grazers: alternate between grazing and short walks near their home spot.
-      for (let i = 0; i < GRAZER_COUNT; i++) {
+      for (let i = 0; i < grazerCount; i++) {
         const g = grazers[i];
         g.timer -= dt;
         if (g.timer <= 0) {

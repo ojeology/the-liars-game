@@ -7,6 +7,7 @@ import { consumeArmedPerk, loadDailyState, recordRaceForDailyMissions } from '..
 import { RaceHud } from './RaceHud';
 import { TouchControls } from './TouchControls';
 import { RaceResults, type RaceOutcome } from './RaceResults';
+import { PerfOverlay } from './PerfOverlay';
 
 interface RaceViewProps {
   settings: PlayerSettings;
@@ -49,6 +50,7 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
 
   useEffect(() => { world?.setSteeringSensitivity(settings.steeringSensitivity); }, [world, settings.steeringSensitivity]);
   useEffect(() => { world?.setCameraMode(settings.cameraMode); }, [world, settings.cameraMode]);
+  useEffect(() => { world?.setQuality(settings.quality); }, [world, settings.quality]);
 
   // Commit the result once per finish. Restart clears it so the next attempt can be committed too.
   useEffect(() => {
@@ -115,6 +117,8 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
   }, [world, onExit]);
 
   const racingControls = (hud?.phase === 'countdown' || hud?.phase === 'racing') && !hud?.paused;
+  // ?perf=1 shows the frame-time overlay while playing (the evidence portal QA asks for).
+  const showPerf = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('perf') === '1';
 
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-[#2a0f5c]" style={{ touchAction: 'none' }}>
@@ -135,6 +139,7 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
           )}
 
           {racingControls && <TouchControls world={world} />}
+          {showPerf && <PerfOverlay world={world} />}
 
           {hud.phase === 'finished' && outcome && (
             <RaceResults hud={hud} race={race} outcome={outcome} onRetry={retry} onContinue={leave} />

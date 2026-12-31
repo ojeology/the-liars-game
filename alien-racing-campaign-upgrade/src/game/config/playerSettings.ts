@@ -1,5 +1,6 @@
 import { VEHICLE_SETTINGS } from './vehicleSettings';
 import type { CameraMode } from './raceSettings';
+import type { QualityChoice } from './quality';
 
 /** Player-adjustable options. Saved on the device so they survive restarts. */
 export interface PlayerSettings {
@@ -8,6 +9,8 @@ export interface PlayerSettings {
   sfxMuted: boolean;
   musicMuted: boolean;
   cameraMode: CameraMode;
+  /** Render quality: 'auto' adapts to the device, or lock a tier. */
+  quality: QualityChoice;
 }
 
 export const STEERING_SENSITIVITY_RANGE = { min: 0.5, max: 1.5, step: 0.05 } as const;
@@ -19,6 +22,7 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   sfxMuted: false,
   musicMuted: false,
   cameraMode: 'normal',
+  quality: 'auto',
 };
 
 export function loadSettings(): PlayerSettings {
@@ -34,6 +38,7 @@ export function loadSettings(): PlayerSettings {
       sfxMuted: Boolean(parsed.sfxMuted),
       musicMuted: Boolean(parsed.musicMuted),
       cameraMode: parsed.cameraMode === 'close' || parsed.cameraMode === 'far' ? parsed.cameraMode : 'normal',
+      quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high' ? parsed.quality : 'auto',
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

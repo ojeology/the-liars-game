@@ -12,6 +12,9 @@ import { buildStreet, buildStreetObstacles, type StreetHandle } from './city/str
 import { PowerFx, type PowerFxRacer } from './effects/powerFx';
 import { CinematicVfx } from './effects/cinematicVfx';
 import { PostFx, boostEmissiveMaterials } from './render/postfx';
+import {
+  AdaptiveResolution, perfSummary, resolveQuality, type PerfSummary, type QualityPreset, type QualityTier,
+} from './config/quality';
 import { createRacingEnvironment, pbrUpgrade } from './render/materials';
 import { loadDailyState, PERK_BY_ID, type PerkId } from './campaign/dailyRewards';
 import { createKartModel, KartModel, RaceResult } from './vehicle/kartModel';
@@ -493,9 +496,14 @@ export class GameWorld {
   private pendingSparks = 0;
   private rivalSparks = 0;
   private contactTimer = 0;
-  private qualityFrom = 0;
-  private qualityFrames = 0;
-  private qualityStep = 0;
+  /** Resolved render budget for this device (see config/quality.ts). */
+  private qualityPreset!: QualityPreset;
+  private qualityTier: QualityTier = 'medium';
+  private adaptiveResolution: AdaptiveResolution | null = null;
+  private readonly frameTimes: number[] = [];
+  private qualityDetected: QualityTier = 'medium';
+  private perf: PerfSummary = perfSummary([]);
+  private lastFrameStart = 0;
   private finishTime = 0;
   private readonly finishLook = new THREE.Vector3();
   private message: string | null = null;
@@ -539,12 +547,20 @@ export class GameWorld {
     // pair (Shield + Volt) during Race 1 itself.
     this.beginnerUnlocked = hasBeginnerPowerUps(save) || save.races?.race1?.completed === true;
 
+    // Render budget first: everything below is sized from it.
+    const { preset, adaptive, detected } = resolveQuality(settings.quality, this.deviceHints());
+    this.qualityPreset = preset;
+    this.qualityTier = preset.tier;
+    this.qualityDetected = detected;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
     this.renderer.setClearColor(PALETTE.skyTop);
-    // Shadows are on with a small map: one 1024px shadow map, tight area around the kart.
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Shadows: map size and count come from the quality preset (0 = no shadows at all).
+    this.renderer.shadowMap.enabled = preset.shadows;
+    this.renderer.shadowMap.type = preset.shadowMapSize >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    this.adaptiveResolution = adaptive
+      ? new AdaptiveResolution({ minScale: preset.minRenderScale, maxScale: 1, targetMs: 1000 / 60 })
+      : null;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     // Custom sky + neon strip PMREM reflection studio so hulls gleam like real arcade supercars!
@@ -633,9 +649,9 @@ export class GameWorld {
 
     this.particles = new ParticleSystem(this.scene, makeGlowDotTexture());
     this.skidmarks = new SkidmarkSystem(this.scene);
-    this.wildlife = createWildlife(this.scene, this.track);
+    this.wildlife = createWildlife(this.scene, this.track, { density: this.qualityPreset.wildlifeDensity });
     // Alive modern city skyscrapers, neon billboards & moving multi-lane traffic framing the circuit!
-    this.cityTraffic = createCityTraffic(this.scene, this.track, worldTheme);
+    this.cityTraffic = createCityTraffic(this.scene, this.track, worldTheme, { density: this.qualityPreset.propDensity });
     // Pooled 3D cinematic VFX: geodesic shock domes, chain lightning, beams, Mach rings & debris!
     this.vfx = new CinematicVfx(this.scene);
     this.powerFx = new PowerFx(this.scene);
@@ -732,7 +748,13 @@ export class GameWorld {
     } catch {
       fx = null;
     }
+    this.renderer.info.autoReset = false;
     this.postFx = fx;
+    if (fx) {
+      fx.setBloomEnabled(this.qualityPreset.postFx && this.qualityTier !== 'low');
+      fx.setSize(this.container.clientWidth || window.innerWidth, this.container.clientHeight || window.innerHeight);
+    }
+    this.applyParticleScale(this.qualityPreset.particleScale);
     this.chase.setMode(settings.cameraMode);
     this.setSteeringSensitivity(settings.steeringSensitivity);
     this.audio.setMuted(settings.sfxMuted);
@@ -2333,7 +2355,9 @@ export class GameWorld {
   /** Sparks burst helper shared by combat effects. */
   private burstSparks(x: number, y: number, z: number, colorHex: number, count: number, power: number, life = 0.55): void {
     const c = new THREE.Color(colorHex);
-    for (let k = 0; k < count; k++) {
+    // Quality tiers scale every burst (a low-tier phone still gets readable hits, just fewer).
+    const scaled = Math.max(1, Math.round(count * this.particleBudget));
+    for (let k = 0; k < scaled; k++) {
       this.particles.emit(
         x, y + 0.4, z,
         (Math.random() - 0.5) * power * 2, Math.random() * power, (Math.random() - 0.5) * power * 2,
@@ -3760,32 +3784,96 @@ export class GameWorld {
       if (steps >= MAX_SUBSTEPS) this.accumulator = 0;
     }
 
-    this.adaptQuality(now);
     const t0 = performance.now();
     this.render(dt);
     this.debugRenderMs = performance.now() - t0;
+    // Frame-time bookkeeping: driving adaptive resolution and the ?perf=1 overlay.
+    const frameMs = this.lastFrameStart ? now - this.lastFrameStart : 0;
+    this.lastFrameStart = now;
+    if (frameMs > 0 && frameMs < 2000 && !document.hidden) {
+      this.frameTimes.push(frameMs);
+      if (this.frameTimes.length > 180) this.frameTimes.shift();
+      const nextScale = this.adaptiveResolution?.sample(frameMs);
+      if (nextScale !== null && nextScale !== undefined) this.applyRenderScale(nextScale);
+      if (this.frameTimes.length % 15 === 0) this.perf = perfSummary(this.frameTimes);
+    }
     this.rafId = requestAnimationFrame(this.frame);
   };
 
-  /**
-   * Keeps slower phones playable: if a two-second window averages under 33 FPS, drop one
-   * quality step (sharper pixels first, then shadows). Quality never changes back mid-race.
-   */
-  private adaptQuality(now: number): void {
-    if (document.hidden || this.paused) { this.qualityFrom = 0; return; }
-    if (!this.qualityFrom) { this.qualityFrom = now; this.qualityFrames = 0; return; }
-    this.qualityFrames += 1;
-    const span = now - this.qualityFrom;
-    if (span < 2000) return;
-    const fps = (this.qualityFrames * 1000) / span;
-    this.qualityFrom = 0;
-    if (fps >= 33 || this.qualityStep >= 3) return;
-    this.qualityStep += 1;
-    if (this.qualityStep === 1) this.renderer.setPixelRatio(Math.min(this.renderer.getPixelRatio(), 1));
-    if (this.qualityStep === 2) this.scene.traverse((o) => { if (o instanceof THREE.DirectionalLight) o.castShadow = false; });
-    if (this.qualityStep === 3) this.renderer.setPixelRatio(0.75);
+  /** Device hints used to choose the starting quality tier. */
+  private deviceHints() {
+    const gl = this.renderer?.getContext?.() as WebGLRenderingContext | null | undefined;
+    let gpuRenderer = '';
+    let software = false;
+    try {
+      const dbg = gl?.getExtension('WEBGL_debug_renderer_info');
+      if (gl && dbg) {
+        gpuRenderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '');
+        software = /swiftshader|llvmpipe|software/i.test(gpuRenderer);
+      }
+    } catch { /* extension blocked: fall back to the other hints */ }
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    return {
+      isMobile: /Mobi|Android|iPhone|iPad/i.test(nav.userAgent || '') || Math.min(window.innerWidth, window.innerHeight) < 500,
+      deviceMemory: nav.deviceMemory,
+      cores: nav.hardwareConcurrency,
+      dpr: window.devicePixelRatio,
+      gpuRenderer,
+      software,
+      shortEdge: Math.min(window.innerWidth, window.innerHeight),
+    };
+  }
+
+  /** Applies a new render scale to the renderer and the post stack. */
+  private applyRenderScale(scale: number): void {
+    const ratio = Math.max(0.5, Math.min(this.qualityPreset.maxPixelRatio, (window.devicePixelRatio || 1) * scale, this.qualityPreset.maxPixelRatio * scale));
+    this.renderer.setPixelRatio(ratio);
+    this.postFx?.setPixelRatio(ratio);
     this.resize();
   }
+
+  /** Live quality/perf numbers for the ?perf=1 overlay and for portal QA evidence. */
+  getPerfStats(): {
+    tier: QualityTier; detected: QualityTier; renderScale: number; postFx: boolean; shadows: boolean;
+    drawCalls: number; triangles: number; renderMs: number; summary: PerfSummary;
+  } {
+    const info = this.renderer.info;
+    return {
+      tier: this.qualityTier,
+      detected: this.qualityDetected,
+      renderScale: this.renderer.getPixelRatio(),
+      postFx: Boolean(this.postFx) && this.qualityPreset.postFx,
+      shadows: this.renderer.shadowMap.enabled,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      renderMs: this.debugRenderMs,
+      summary: this.perf,
+    };
+  }
+
+  /** Changes quality mid-session (Settings → Quality). */
+  setQuality(choice: 'auto' | QualityTier): void {
+    const { preset, adaptive, detected } = resolveQuality(choice, this.deviceHints());
+    this.qualityPreset = preset;
+    this.qualityTier = preset.tier;
+    this.qualityDetected = detected;
+    this.renderer.shadowMap.enabled = preset.shadows;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.maxPixelRatio));
+    this.applyParticleScale(preset.particleScale);
+    this.postFx?.setBloomEnabled(preset.postFx);
+    this.adaptiveResolution = adaptive
+      ? new AdaptiveResolution({ minScale: preset.minRenderScale, maxScale: 1, targetMs: 1000 / 60 }, 1)
+      : null;
+    this.frameTimes.length = 0;
+    this.resize();
+  }
+
+  /** Particle budget: every burst is scaled, so a low-tier phone still gets readable hits. */
+  private particleBudget = 1;
+  private applyParticleScale(scale: number): void {
+    this.particleBudget = Math.max(0.2, scale);
+  }
+  get particleScale(): number { return this.particleBudget; }
 
   private capPlayerSpeed(v: number): void {
     const st = this.physics.state;
@@ -4697,7 +4785,10 @@ export class GameWorld {
       this.chase.camera.fov += (targetFov - this.chase.camera.fov) * Math.min(1, dt * 6);
       this.chase.camera.updateProjectionMatrix();
     }
-    if (this.postFx) {
+    // Draw-call / triangle counters are accumulated across the whole frame (scene + every
+    // post-FX pass), so `?perf=1` reports the real cost instead of just the last fullscreen pass.
+    this.renderer.info.reset();
+    if (this.postFx && this.qualityPreset.postFx) {
       this.postFx.setDynamics(speed01, isBoost, dt);
       this.postFx.render();
     } else {
