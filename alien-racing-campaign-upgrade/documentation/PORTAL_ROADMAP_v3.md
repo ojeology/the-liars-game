@@ -274,3 +274,37 @@ Slack: if W2 slips (it is the least predictable), W3–W4 still fit, and the Cra
    PT-BR and ID before the Poki Web Fit Test, where the audience mix pays for it.
 4. Keep our own site build (launcher, custom fullscreen button, links to Biro Flick): yes — the
    portal build is a separate artefact from the same source.
+
+## E. W2 performance — what shipped and what it measures
+
+Shipped in the codebase (build 3,871.74 kB / 1,825.61 kB gzip):
+
+- `src/game/config/quality.ts` — three presets, device tier detection, `AdaptiveResolution`.
+  Low = no post-FX, no shadows, DPR ≤ 1, render scale floor 0.6, particle budget 0.45,
+  prop/wildlife density 0.35, 120 m cull. Medium = bloom 0.3, 1024 shadows, DPR 1.25, MSAA 2.
+  High = bloom 0.4, 2048 shadows, DPR 1.5, MSAA 4, full density, 320 m cull.
+- Player-facing **Settings → Graphics**: Auto / Low / Medium / High, persisted in the save file;
+  `?quality=low|medium|high` overrides it for a single boot (QA / portal embed testing).
+- Adaptive resolution inside the frame loop: one 0.1 step down after a sustained >1.25× frame
+  budget (instant on a >2.6× panic frame), one 0.05 step up only after 4× longer under 0.92×,
+  clamped 0.6–1.0 and quantised to 0.05 — verified non-oscillating in `tests/quality_tests.ts`.
+- Density scaling for background clutter (`cityTraffic.ts` buildings + traffic, `wildlife.ts`
+  birds/grazers) driven by the active preset.
+- `?perf=1` overlay: FPS, P50/P95/P99 frame time, renderer draw calls and triangles for the whole
+  frame (post-FX passes included — `renderer.info.autoReset` is off and reset per frame),
+  render scale, and which effects are active. This is the artefact to hand a portal QA reviewer.
+
+Measured in-engine on the current build (same race, same camera, `?perf=1`, mid-race):
+
+| Preset | Draw calls | Triangles | Post-FX | Notes |
+| --- | --- | --- | --- | --- |
+| Low | 363 | 457k | off | no shadows, density 0.35 |
+| High | 412 | 561k | bloom + shadow | full density |
+
+Low is −12% draw calls and −19% triangles against High on this track; the delta is biggest on
+prop-heavy city worlds and smallest once 7 vehicles are on screen.
+
+**Still open for W2:** real hardware FPS (Chromebook + mid-range Android) — software-GL numbers
+here are shape-of-the-scene evidence only and must never be quoted as frame rates; two-stage
+loading; and draw-call batching, because ~360 calls at Low on a phone is higher than it should be
+(vehicle multi-material groups and track segments are the first targets).
