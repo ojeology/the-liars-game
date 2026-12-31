@@ -20,3 +20,33 @@ gantries and every texture are made by this project's own code. So are all sound
 ## Software
 
 Three.js, React, Vite and Tailwind CSS are used under the MIT licence.
+
+## 2D character portraits (Pilot Archive)
+
+Eight character portraits ship in `src/assets/pilots/` and are shown in the Pilot Archive:
+
+| File | Character |
+|---|---|
+| `marcus.jpg` | Marcus Vale |
+| `r0z1k.jpg` | R0-Z1K |
+| `vesperbloom.jpg` | Vesper Bloom |
+| `magmara.jpg` | Magmara |
+| `frostmaw.jpg` | Frostmaw Krell |
+| `duneka.jpg` | Duneka Rai |
+| `nerida.jpg` | Nerida Abyss |
+| `astravorn.jpg` | Astra Vorn |
+
+**Provenance (declared by the project owner):** generated with ChatGPT's image generation
+(OpenAI) on **2026-12-28**, from prompts written for this game's own characters. They are
+original character designs for ALIEN RACING — no third-party character, franchise, logo, brand
+or identifiable living person was referenced, and no image was traced, edited or derived from
+an existing artwork.
+
+**Usage:** OpenAI's terms grant the user commercial use of generated outputs; the project owner
+holds the prompts and originals as evidence of generation. These portraits are used only as
+in-game character art, never as store covers, thumbnails or preview videos — those are captured
+from live gameplay instead.
+
+**Fallback:** `VITE_PORTRAIT_SOURCE=render` swaps the eight files for portraits rendered from the
+game's own 3D driver rigs, in case a platform reviewer ever asks for art with a purely internal
+chain of title.
