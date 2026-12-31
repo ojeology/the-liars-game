@@ -190,3 +190,89 @@ So "submit to Poki **and** CrazyGames" is only possible in one of these shapes:
 2. **How far do we go on localisation** before the first submission? (minimum: EN; recommended: ES + PT-BR + ID, the three biggest cheap wins on these portals.)
 3. **Do we keep our own site build** (the launcher at `ojeology.github.io/the-liars-game`) live with the custom fullscreen button and outgoing links? (My answer: yes — that is our own build, the portal build is a separate artefact from the same source.)
 4. **Pilot portrait provenance** — where did the eight images come from, so we can document the licence honestly?
+
+---
+
+# v3.1 — decisions and a dated sprint (written 2026-12-29)
+
+## A. Pilot portraits are AI-generated → we replace them with engine renders
+
+The eight pilot portraits (`src/assets/pilots/*.jpg`, 689 KB inlined) are AI-generated art. That is
+the weakest link in an IP review: both portals put a human on the build, both say clones/asset
+flips are rejected, and neither of us can produce a clean licence chain for a generated image that
+depicts a specific character in our own game. It is also the single biggest art asset in the bundle.
+
+**Decision: delete them, and render the pilot portraits out of the game itself.**
+
+We already own every piece needed:
+- `src/game/garage/portraits.ts` renders a machine + driver from the *same* factory the race uses,
+- `src/components/GaragePreview.tsx` drives a live 3D turntable,
+- the driver rigs, alien bodies and karts are our own code (the CC0 Quaternius meshes are documented).
+
+Work item (half a day): a `tools/render-portraits.ts` script that boots the vehicle/driver factory
+off-screen, renders each racer at 512×640 against a themed backdrop, writes 8 WebP files (<20 KB
+each), and the Pilot Archive uses those. Result: **−670 KB bundle, zero AI art, art that matches
+gameplay exactly** (which is also what both portals want for covers).
+
+Same rule for every store asset: **covers, thumbnails and the preview videos are captured from the
+running game**, never generated. We can stage a hero pose in the hub, screenshot at 1920×1080 and
+1080×1620, and record the preview video from real gameplay — that also guarantees the thumbnail
+"closely matches real gameplay" (Poki's rule) instead of risking a mismatch.
+
+## B. Which portal gives us a better chance — with CrazyGames closed until 10 January
+
+Calendar (today is 29 Dec, CrazyGames reopens **10 Jan**):
+
+| | Poki | CrazyGames |
+|---|---|---|
+| Submissions | open now (P4D is a hand-reviewed closed beta — access is not guaranteed and can take days to weeks) | **closed until 10 Jan** |
+| Gate to being live | playtests → Player Fit Test (~500 players, **avg playtime > 3 min, ≥25% of plays > 3 min**) → Web Fit Test (~10k players) → final review → soft release 2–3 weeks | QA play → **Basic Launch** (7–21 days, ≥500 plays, ads off) → metrics review → Full Launch |
+| Exclusivity | **yes, web exclusive** | no |
+| Audience fit for a 3D single-player kart racer | strong (huge mobile reach, arcade/racing categories) | good, more desktop-leaning, but far larger tolerance for a mid-size 3D game |
+| Revenue | 100% on direct traffic, 50/50 on Poki traffic | ad revenue share through the SDK |
+| Risk to us | the 3-minute retention bar is the exact thing we are weakest at today (3 clicks to racing) | lower bar to get live, and the data arrives 1–3 weeks sooner |
+
+**Recommendation: CrazyGames is our better first shot, and Poki is the bigger but riskier prize.**
+
+Reasoning, honestly:
+1. **Exclusivity is one-way.** CrazyGames Basic Launch does not block Poki later; taking Poki first
+   blocks CrazyGames forever on the open web. Doing the reversible one first is strictly better
+   information-gathering.
+2. **Their gate is about the game being finished, not about retention.** CrazyGames' Basic Launch
+   bar is QA + 500 plays; Poki's Player Fit Test is a hard retention threshold we have never been
+   measured against. We should not spend our first attempt on the test we are least prepared for.
+3. **CrazyGames reopens the day our build will be ready.** Poki access may not even be granted by
+   then (closed beta, hand-reviewed).
+4. **Poki is still worth pursuing in parallel — up to the point of signing.** Applying for P4D and
+   running their playtests (10 recordings, results in hours) gives us the retention data we need
+   regardless of which portal we launch on. We only accept exclusivity **after** we see: Poki
+   Player Fit numbers, and CrazyGames Basic Launch numbers. Decision point, not a default.
+
+So: **submit to CrazyGames on 10 January; apply to Poki now and use their playtests as free user
+research; make the exclusivity call in February with both numbers in hand.**
+
+## C. Dated sprint, 29 Dec → 10 Jan (11 working days, one workstream at a time)
+
+| Date | Workstream | Ship criteria for that day |
+|---|---|---|
+| **29–30 Dec** | Replace AI portraits with engine renders; purge unused assets | Pilot Archive uses our own renders, bundle drops to ~3.0 MB, no AI art in the build |
+| **30–31 Dec** | W1 perf instrumentation: `?perf=1` overlay + frame-time baseline per world | Numbers for P50/P95/P99 per world on this machine; a written mobile budget |
+| **31 Dec–3 Jan** | W2 performance: quality tiers (Low/Med/High), adaptive resolution, culling for traffic/props/FX, WebP + two-stage load | 60 fps avg / ≥30 fps P95 on our reference devices; first playable <10 s throttled 3G |
+| **3–4 Jan** | W3 portal boot path: `?portal=`, straight into the next race, hide fullscreen button + outgoing links, 16:9 letterbox, touch forced on tablets | Cold load in an 800×450 iframe → one tap → racing |
+| **4–6 Jan** | W4 SDK adapter (Poki + CrazyGames + local), event state machine, ad placements with the compliant button hierarchy, CrazyGames Data module for saves | Event log correct for start / pause / resume / finish / replay / quit |
+| **6–7 Jan** | W5 QA: full 36-race + 7-boss playthrough on the portal build, save/incognito/adblock matrix, 144/165 Hz physics parity, DPR1 readability at 907×510 and 800×450 | Zero blocking bugs, parity test green |
+| **7–8 Jan** | W6 assets: covers 1920×1080 / 800×1200 / 800×800 captured in-engine, square text-free thumbnail, animated thumbnail, two 15–20 s preview videos, metadata, in-game privacy policy, licence manifest | Asset pack complete, policy URL live |
+| **9 Jan** | Submit to Poki P4D (access request + first playtest request), dry-run the CrazyGames preview tool locally | P4D application in; build accepted by the preview tool |
+| **10 Jan** | **CrazyGames submission** as soon as they reopen | Submitted for QA |
+
+Slack: if W2 slips (it is the least predictable), W3–W4 still fit, and the CrazyGames date moves to
+12–13 Jan rather than shipping a build that stutters on a mid-range phone.
+
+## D. Updated open decisions
+
+1. ~~Which portal first?~~ **Decided: CrazyGames on 10 Jan; Poki in parallel up to exclusivity.**
+2. ~~Pilot portrait provenance?~~ **Answered: AI-generated → being replaced with engine renders.**
+3. Localisation before first submission: EN only for CrazyGames (they require English); add ES,
+   PT-BR and ID before the Poki Web Fit Test, where the audience mix pays for it.
+4. Keep our own site build (launcher, custom fullscreen button, links to Biro Flick): yes — the
+   portal build is a separate artefact from the same source.
