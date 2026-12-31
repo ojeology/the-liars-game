@@ -195,29 +195,26 @@ So "submit to Poki **and** CrazyGames" is only possible in one of these shapes:
 
 # v3.1 — decisions and a dated sprint (written 2026-12-29)
 
-## A. Pilot portraits are AI-generated → we replace them with engine renders
+## A. Pilot portraits are AI-generated → they stay (owner's call), with a documented chain
 
-The eight pilot portraits (`src/assets/pilots/*.jpg`, 689 KB inlined) are AI-generated art. That is
-the weakest link in an IP review: both portals put a human on the build, both say clones/asset
-flips are rejected, and neither of us can produce a clean licence chain for a generated image that
-depicts a specific character in our own game. It is also the single biggest art asset in the bundle.
+**Owner decision (29 Dec): the portraits stay.** They are the character of the Pilot Archive and
+they are loved, so they are not being deleted.
 
-**Decision: delete them, and render the pilot portraits out of the game itself.**
+What we do instead, so a reviewer can tick the IP box:
 
-We already own every piece needed:
-- `src/game/garage/portraits.ts` renders a machine + driver from the *same* factory the race uses,
-- `src/components/GaragePreview.tsx` drives a live 3D turntable,
-- the driver rigs, alien bodies and karts are our own code (the CC0 Quaternius meshes are documented).
-
-Work item (half a day): a `tools/render-portraits.ts` script that boots the vehicle/driver factory
-off-screen, renders each racer at 512×640 against a themed backdrop, writes 8 WebP files (<20 KB
-each), and the Pilot Archive uses those. Result: **−670 KB bundle, zero AI art, art that matches
-gameplay exactly** (which is also what both portals want for covers).
-
-Same rule for every store asset: **covers, thumbnails and the preview videos are captured from the
-running game**, never generated. We can stage a hero pose in the hub, screenshot at 1920×1080 and
-1080×1620, and record the preview video from real gameplay — that also guarantees the thumbnail
-"closely matches real gameplay" (Poki's rule) instead of risking a mismatch.
+1. **Document provenance honestly** in `documentation/asset_licenses.md`: the tool used, the date
+   range, the prompt intent (original characters designed for this game), and the explicit statement
+   that no third-party character, logo or living person was referenced. AI art is not banned by
+   either portal — *clones and asset flips* are — but an undocumented generated image is the thing
+   that gets questioned.
+2. **Recompress, don't redraw**: the eight JPEGs are 689 KB inlined; as WebP at the same visual
+   quality they are ~150 KB. Same art, −540 KB of load time.
+3. **Keep the engine-render fallback behind a build flag** (`VITE_PORTRAIT_SOURCE=ai|render`). If a
+   reviewer objects, or if we ever want a store thumbnail that is guaranteed to match gameplay, one
+   command swaps in portraits rendered from our own driver rigs. Nothing is lost either way.
+4. Portraits stay **inside the game** (Pilot Archive only). Store covers, the square thumbnail and
+   the preview videos are still captured from **running gameplay**, which is both what Poki asks for
+   ("visuals closely match real gameplay") and avoids leaning on generated art for the storefront.
 
 ## B. Which portal gives us a better chance — with CrazyGames closed until 10 January
 
@@ -255,7 +252,7 @@ research; make the exclusivity call in February with both numbers in hand.**
 
 | Date | Workstream | Ship criteria for that day |
 |---|---|---|
-| **29–30 Dec** | Replace AI portraits with engine renders; purge unused assets | Pilot Archive uses our own renders, bundle drops to ~3.0 MB, no AI art in the build |
+| **29–30 Dec** | Keep the portraits, recompress to WebP, document provenance; add the render fallback flag; purge unused assets | Same art, bundle drops ~540 KB, licence manifest answers the AI question in one paragraph |
 | **30–31 Dec** | W1 perf instrumentation: `?perf=1` overlay + frame-time baseline per world | Numbers for P50/P95/P99 per world on this machine; a written mobile budget |
 | **31 Dec–3 Jan** | W2 performance: quality tiers (Low/Med/High), adaptive resolution, culling for traffic/props/FX, WebP + two-stage load | 60 fps avg / ≥30 fps P95 on our reference devices; first playable <10 s throttled 3G |
 | **3–4 Jan** | W3 portal boot path: `?portal=`, straight into the next race, hide fullscreen button + outgoing links, 16:9 letterbox, touch forced on tablets | Cold load in an 800×450 iframe → one tap → racing |
@@ -271,7 +268,8 @@ Slack: if W2 slips (it is the least predictable), W3–W4 still fit, and the Cra
 ## D. Updated open decisions
 
 1. ~~Which portal first?~~ **Decided: CrazyGames on 10 Jan; Poki in parallel up to exclusivity.**
-2. ~~Pilot portrait provenance?~~ **Answered: AI-generated → being replaced with engine renders.**
+2. ~~Pilot portrait provenance?~~ **Answered: AI-generated, and the owner wants them kept → they stay,
+   documented, recompressed to WebP, with an engine-render fallback behind a build flag.**
 3. Localisation before first submission: EN only for CrazyGames (they require English); add ES,
    PT-BR and ID before the Poki Web Fit Test, where the audience mix pays for it.
 4. Keep our own site build (launcher, custom fullscreen button, links to Biro Flick): yes — the
