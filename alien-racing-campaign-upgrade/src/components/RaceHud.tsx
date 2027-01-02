@@ -302,6 +302,35 @@ function RivalCallout({ hud }: { hud: RaceHudProps['hud'] }) {
   );
 }
 
+/**
+ * Broadcast ticker: the race commentating on itself. One scrolling strap of the last few
+ * things that happened — places won and lost, hits, eliminations, lap times — so the world
+ * reads as a televised event rather than a closed loop. Compositor-only animation: the track
+ * is a single transformed layer, so it costs nothing per frame.
+ */
+function RaceTicker({ hud }: { hud: HudSnapshot }) {
+  const items = hud.ticker;
+  if (hud.phase !== 'racing' || hud.paused || items.length === 0) return null;
+  const shown = items.slice(0, 6);
+  // The strap loops by translating exactly one copy of the content. Thin feeds get extra
+  // copies so the track is always wider than the window and the seam never shows a gap.
+  const copies = shown.length >= 4 ? 2 : 4;
+  return (
+    <div className="race-ticker" aria-hidden="true">
+      <b className="ticker-tag">FEED</b>
+      <div className="ticker-window">
+        <div className="ticker-track" style={{ ['--ticker-shift' as string]: `${-100 / copies}%` }}>
+          {Array.from({ length: copies }, (_, c) =>
+            shown.map((it) => (
+              <span key={`${c}-${it.id}`} className={`ticker-item tone-${it.tone}`}>{it.text}<i>◆</i></span>
+            )),
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function RaceHud(props: RaceHudProps) {
   const { hud, world } = props;
   const intro = hud.phase === 'intro';
@@ -393,6 +422,7 @@ export function RaceHud(props: RaceHudProps) {
         </div>
       )}
       {hud.replayWipe > 0 && <div className="replay-wipe" key={hud.replayWipe} aria-hidden="true" />}
+      <RaceTicker hud={hud} />
     </div>
   );
 }

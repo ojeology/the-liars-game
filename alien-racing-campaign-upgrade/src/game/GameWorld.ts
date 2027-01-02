@@ -247,6 +247,8 @@ export interface HudSnapshot {
   comicImpact: number;
   /** Increments each time the player takes a hit; drives the broadcast replay wipe. */
   replayWipe: number;
+  /** Broadcast ticker: recent race events, newest first (capped). */
+  ticker: Array<{ id: number; text: string; tone: 'up' | 'down' | 'flat' }>;
   /** Rival callout: who is talking, what they said, and how much of the timer is left. */
   rivalCallout: { id: string; name: string; text: string; life: number } | null;
   /** Nitro or volt surge running: drives the screen-speed lines. */
@@ -484,6 +486,11 @@ export class GameWorld {
   private rivalTauntCooldown = 6;
   /** Broadcast layer: counter bumped when the player takes a hit (drives the replay wipe). */
   private replayWipeSeq = 0;
+  private tickerItems: Array<{ id: number; text: string; tone: 'up' | 'down' | 'flat' }> = [];
+  private tickerSeq = 0;
+  private tickerCooldown = 0;
+  /** Set by an elimination so the place change it causes is not credited as an overtake. */
+  private suppressPlaceCredit = false;
   private comicImpactTimer = 0;
   private comicImpactSeq = 0;
   private slotFullHintTimer = 0;
@@ -1072,6 +1079,7 @@ export class GameWorld {
       shrinkActive: this.physics.state.shrinkRemaining > 0,
       comicImpact: this.comicImpactTimer > 0 ? this.comicImpactSeq : 0,
       replayWipe: this.replayWipeSeq,
+      ticker: this.tickerItems,
       rivalCallout: this.rivalCallout
         ? { id: this.rivalCallout.id, name: this.rivalCallout.name, text: this.rivalCallout.text, life: Math.max(0, this.rivalCallout.ttl / this.rivalCallout.total) }
         : null,
@@ -1640,6 +1648,25 @@ export class GameWorld {
   }
 
   /**
+   * Broadcast ticker: one line of race commentary, newest first. Cheap by design — a short
+   * array and a single CSS-transform marquee, no per-frame work. Only racing laps produce
+   * lines, so the countdown and results screens stay quiet.
+   */
+  private pushTicker(text: string, tone: 'up' | 'down' | 'flat' = 'flat'): void {
+    if (this.session.phase !== 'racing') return;
+    // Position can flap while the pack is nose-to-tail. Repeat lines are dropped, and
+    // place-change lines are rate-limited, so the feed reads as commentary, not noise.
+    if (this.tickerItems[0]?.text === text) return;
+    if (tone !== 'flat') {
+      if (this.tickerCooldown > 0) return;
+      this.tickerCooldown = 1.2;
+    }
+    this.tickerSeq += 1;
+    this.tickerItems.unshift({ id: this.tickerSeq, text, tone });
+    if (this.tickerItems.length > 8) this.tickerItems.length = 8;
+  }
+
+  /**
    * Shared power-cast staging: hit-stop, screen flash, camera kick, a thick two-tone beam,
    * expanding shockwave rings and a comic word that is always drawn (previously it was
    * distance-gated, so the shots that mattered most — the distant hits — had no word at all).
@@ -1650,7 +1677,7 @@ export class GameWorld {
     targetId: string,
     color: number,
     word: number,
-    opts: { beamRadius?: number; shake?: number; flashPeak?: number; ringRadius?: number; freeze?: number; domeColor?: number; taunt?: string } = {},
+    opts: { beamRadius?: number; shake?: number; flashPeak?: number; ringRadius?: number; freeze?: number; domeColor?: number; taunt?: string; label?: string } = {},
   ): void {
     const r = this.resolveRacer(targetId);
     if (!r) return;
@@ -1680,6 +1707,12 @@ export class GameWorld {
     this.powerHitMarker = { id: targetId, t: 5.0, color };
     // The victim reacts, in their own voice, while their kart is still sparking.
     this.callRival(targetId, opts.taunt ?? 'HEY!');
+    if (opts.label) {
+      this.pushTicker(
+        targetId === 'player' ? `${opts.label} — YOU ARE HIT` : `${this.racerLabel(targetId)} ${opts.label === 'ALIEN EGG' ? 'EGGED' : 'ZAPPED'}`,
+        targetId === 'player' ? 'down' : 'up',
+      );
+    }
     void this.showMessage;
   }
 
@@ -1704,7 +1737,7 @@ export class GameWorld {
       if (this.m8NearPlayer(targetId)) this.audio.playShrinkRay();
     }
     // Staged cast: hit-stop, screen flash, thick beam, shockwaves, always-on ZAP! word.
-    this.stagePowerCast(targetId, 0xff6bd9, 3, { beamRadius: 1.15, ringRadius: 20, flashPeak: 0.6, taunt: 'WHO TURNED OUT THE LIGHTS?' });
+    this.stagePowerCast(targetId, 0xff6bd9, 3, { beamRadius: 1.15, ringRadius: 20, flashPeak: 0.6, taunt: 'WHO TURNED OUT THE LIGHTS?', label: 'SHRINK RAY' });
     return true;
   }
 
@@ -1729,7 +1762,7 @@ export class GameWorld {
       this.audio.playEggAttach();
     }
     if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
-    this.stagePowerCast(targetId, 0x9dff5c, 0, { beamRadius: 1.0, ringRadius: 16, flashPeak: 0.5, taunt: 'GET IT OFF ME!' });
+    this.stagePowerCast(targetId, 0x9dff5c, 0, { beamRadius: 1.0, ringRadius: 16, flashPeak: 0.5, taunt: 'GET IT OFF ME!', label: 'ALIEN EGG' });
     return true;
   }
 
@@ -2355,8 +2388,14 @@ export class GameWorld {
       if (st.age >= st.life) { st.sprite.visible = false; continue; }
       st.age += dt;
       const t = Math.min(1, st.age / st.life);
+      // A hit you take yourself lands centimetres from the lens, where a fixed world size
+      // covers the whole screen. The star is therefore capped by camera distance: still a
+      // punch at close range, never a blind-out.
+      const cam = this.chase.camera.position;
+      const camDist = Math.hypot(st.sprite.position.x - cam.x, st.sprite.position.y - cam.y, st.sprite.position.z - cam.z);
+      const capped = Math.min(st.size, Math.max(1.4, camDist * 0.34));
       // Pop out fast, then drift back and fade: a comic burst, not a glow.
-      const scale = st.size * (0.35 + 0.9 * Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5));
+      const scale = capped * (0.35 + 0.9 * Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5));
       st.sprite.scale.set(scale, scale, 1);
       (st.sprite.material as THREE.SpriteMaterial).opacity = t < 0.25 ? t / 0.25 : 1 - (t - 0.25) / 0.75;
       st.sprite.material.rotation += dt * 1.6 * st.spin;
@@ -3103,6 +3142,8 @@ export class GameWorld {
     for (const f of this.flashPool) f.age = f.life;
     for (const c of this.comicPool) c.age = 99;
     this.slotFullHintTimer = 0;
+    this.tickerItems.length = 0;
+    this.tickerCooldown = 0;
     this.pulseMineJustUnlocked = false;
     this.handMineProp.visible = false;
     this.heroHandMineProp.visible = false;
@@ -3279,8 +3320,13 @@ export class GameWorld {
     });
     if (this.bossActive && this.rivalLap) { if (this.rivalFinished || this.rivalLap.getProgress() > score + 0.5) ahead++; }
     const place = Math.max(1, Math.min(this.totalRacers, 1 + ahead));
+    const suppress = this.suppressPlaceCredit;
+    this.suppressPlaceCredit = false;
     if (this.session.phase === 'racing') {
-      if (place < this.lastPlaceForOvertakes) {
+      if (suppress) {
+        // Losing a rival to elimination moves you up the order, but nobody was passed.
+        this.lastPlaceForOvertakes = place;
+      } else if (place < this.lastPlaceForOvertakes) {
         this.overtakes += this.lastPlaceForOvertakes - place;
         // Name the racer who was just passed, not a generic "overtake" flash.
         const passed = this.opponentField.entries
@@ -3288,6 +3334,18 @@ export class GameWorld {
           .filter((x) => !this.eliminatedIds.has(`opp-${x.i}`) && x.gap >= 0 && x.gap < 0.02)
           .sort((a, b) => a.gap - b.gap)[0];
         if (passed) this.callRival(`opp-${passed.i}`, 'NICE MOVE...', 2.2);
+        const who = passed ? (this.opponentField.entries[passed.i]?.spec.name ?? null) : null;
+        if (place === 1) this.pushTicker(`LEAD CHANGE — ${this.heroName} TO P1`, 'up');
+        else this.pushTicker(who ? `YOU TAKE P${place} — ${who} PASSED` : `YOU TAKE P${place}`, 'up');
+      } else if (place > this.lastPlaceForOvertakes) {
+        // Losing a place: name the racer who went past, so the feed explains the drop.
+        const passedBy = this.opponentField.entries
+          .map((e, i) => ({ e, i, gap: this.opponentField.progressOf(e) - score }))
+          .filter((x) => !this.eliminatedIds.has(`opp-${x.i}`) && x.gap > 0 && x.gap < 0.03)
+          .sort((a, b) => a.gap - b.gap)[0];
+        const who = passedBy ? (this.opponentField.entries[passedBy.i]?.spec.name ?? null) : this.bossActive ? this.bossName() : null;
+        if (this.lastPlaceForOvertakes === 1) this.pushTicker(`LEAD CHANGE — ${who ?? 'A RIVAL'} TAKES P1`, 'down');
+        else this.pushTicker(who ? `${who} PASSES YOU — P${place}` : `YOU DROP TO P${place}`, 'down');
       }
       this.lastPlaceForOvertakes = place;
     }
@@ -3355,6 +3413,7 @@ export class GameWorld {
         this.audio.playLap(e.isBest);
         if (e.isBest) this.newBest = true;
         this.showMessage(`LAP ${e.lapNumber}  ${formatTime(e.lapMs)}${e.isBest ? '  NEW BEST!' : ''}`, 2.5);
+        this.pushTicker(`LAP ${e.lapNumber} — ${formatTime(e.lapMs)}${e.isBest ? ' · FASTEST' : ''}`, 'flat');
         this.triggerHaptic([30, 40, 50]);
         break;
       case 'finish': {
@@ -3728,6 +3787,7 @@ export class GameWorld {
   private applyElimination(id: string): void {
     if (this.eliminatedIds.has(id)) return;
     this.eliminatedIds.add(id);
+    this.suppressPlaceCredit = true;
     if (id === 'player') {
       this.physics.capSpeed(0);
       this.showMessage('YOU ARE ELIMINATED!', 3);
@@ -3761,6 +3821,7 @@ export class GameWorld {
     this.chase.shake(0.3);
     this.eliminationStatusText = `${this.racerLabel(id)} ELIMINATED!`;
     this.eliminationStatusTimer = 2.4;
+    this.pushTicker(`${this.racerLabel(id)} ELIMINATED — OUT OF THE RACE`, 'flat');
     this.showMessage(this.eliminationStatusText, 2.2);
     this.triggerHaptic([40, 30, 60]);
   }
@@ -4680,6 +4741,7 @@ export class GameWorld {
     if (this.impactFlashTimer > 0) this.impactFlashTimer = Math.max(0, this.impactFlashTimer - dt);
     if (this.powerFlashTimer > 0) this.powerFlashTimer = Math.max(0, this.powerFlashTimer - dt);
     if (this.comicImpactTimer > 0) this.comicImpactTimer = Math.max(0, this.comicImpactTimer - dt);
+    if (this.tickerCooldown > 0) this.tickerCooldown = Math.max(0, this.tickerCooldown - dt);
     if (this.rivalCallout) {
       this.rivalCallout.ttl -= dt;
       if (this.rivalCallout.ttl <= 0) this.rivalCallout = null;

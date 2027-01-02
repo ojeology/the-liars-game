@@ -1077,3 +1077,94 @@ button {
   22% { opacity: 0.9; clip-path: inset(0 0 0 0); }
   100% { opacity: 0; clip-path: inset(100% 0 0 0); }
 }
+
+/* ---------------------------------------------------------------- broadcast ticker
+   The scrolling feed under the on-air badge. Landscape: a strap at the top centre, between
+   the standings and the race map. Portrait: the bottom edge between the steer buttons, since
+   portrait moves the speedo up top. Animation is a single GPU transform of one text layer. */
+.race-ticker {
+  position: absolute;
+  top: calc(max(10px, env(safe-area-inset-top)) + 30px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  width: min(560px, 46vw);
+  height: 24px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: linear-gradient(90deg, rgba(12, 5, 24, 0.82), rgba(30, 8, 46, 0.72));
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 45, 85, 0.5);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: ticker-in 320ms ease-out both;
+}
+
+@keyframes ticker-in {
+  from { opacity: 0; transform: translateX(-50%) translateY(-6px); }
+  to { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+.ticker-tag {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  padding: 0 8px;
+  background: #ff2d55;
+  color: #1a0410;
+  font: 900 9px / 1 system-ui, sans-serif;
+  letter-spacing: 0.16em;
+}
+
+.ticker-window { position: relative; flex: 1 1 auto; overflow: hidden; }
+
+.ticker-track {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  width: max-content;
+  will-change: transform;
+  animation: ticker-scroll 26s linear infinite;
+}
+
+@keyframes ticker-scroll {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(var(--ticker-shift, -50%), 0, 0); }
+}
+
+.ticker-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding-right: 10px;
+  white-space: nowrap;
+  font: 800 11px / 1 system-ui, sans-serif;
+  letter-spacing: 0.08em;
+  color: #f3eaff;
+  text-transform: uppercase;
+}
+.ticker-item i { font-style: normal; font-size: 8px; color: rgba(255, 45, 85, 0.8); }
+.ticker-item.tone-up { color: #b6ff3b; }
+.ticker-item.tone-down { color: #ff9db0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; }
+  .race-ticker { animation-duration: 0.01s; }
+}
+
+@media (orientation: portrait) {
+  .race-ticker {
+    top: auto;
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 4px);
+    width: min(56vw, 260px);
+    height: 22px;
+  }
+  .ticker-tag { display: none; }
+  .ticker-item { font-size: 10px; }
+}
+
+@media (max-width: 900px) and (orientation: landscape) {
+  .race-ticker { width: min(420px, 52vw); height: 22px; }
+  .ticker-item { font-size: 10px; }
+}

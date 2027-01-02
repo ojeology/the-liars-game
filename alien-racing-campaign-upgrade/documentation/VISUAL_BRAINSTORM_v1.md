@@ -173,3 +173,31 @@ Notes:
 Bug fixed while wiring the taunts: the overtake window compared progress in *laps* against a
 metre-sized threshold (6), so "the racer you just passed" was effectively any racer behind you.
 Both windows now use 0.02 of a lap, which is a few kart lengths.
+
+## Phase 3 — broadcast ticker (shipped)
+
+The feed is the race commentating on itself: a scrolling strap under the ● LIVE badge, in the
+gap between the standings and the race map (bottom edge between the steer buttons in portrait).
+
+| Line | Fires from | Tone |
+| --- | --- | --- |
+| `LEAD CHANGE — VALE TO P1` / `… TAKES P1` | `updateStandings` place 1 ↔ not-1 | up / down |
+| `YOU TAKE P2 — ZIPPIT PASSED` | player gains a place (loser named by progress gap < 0.02 lap) | up |
+| `ZIPPIT PASSES YOU — P3` | player loses a place | down |
+| `BLOOP ZAPPED` / `SHRINK RAY — YOU ARE HIT` | `stagePowerCast` via `opts.label` | up / down |
+| `SKITTER ELIMINATED — OUT OF THE RACE` | `applyElimination` | flat |
+| `LAP 2 — 0:41.25 · FASTEST` | `handleEvent` `lap` | flat |
+
+Rules that keep it readable: newest first, cap 8, identical consecutive lines dropped, place-change
+lines rate-limited to one per 1.2 s (`tickerCooldown`), and `pushTicker` ignores every phase but
+`racing` so the countdown and results screens stay quiet. The strap loops by translating exactly
+one copy of the content (`--ticker-shift`), and thin feeds render 4 copies so the seam never gaps.
+
+### Two bugs found while wiring it
+- **Eliminations were credited as overtakes.** Losing a rival to a knockout raises your place, and
+  `updateStandings` counted that as a pass (inflating `hud.overtakes` and firing a pass line).
+  `applyElimination` now sets `suppressPlaceCredit`, which resyncs the place without credit.
+- **A hit you take yourself blinded the screen.** `spawnStar` used a fixed world size, so a star
+  landing at your own kart ~11 m from the chase camera covered the whole viewport (measured
+  screen fraction ≈ 1.65). The star is now capped by camera distance (`min(size, camDist * 0.34)`):
+  the same self-hit measures 0.19 of screen height, while distant rival hits keep full size.
