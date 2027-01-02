@@ -206,6 +206,10 @@ export interface HudSnapshot {
   mineDisruptRemaining: number;
   /** Short non-blocking screen tint after a mine impact. */
   impactFlash: number;
+  /** 0..1 screen flash in the casting power's colour (power-cast staging). */
+  powerFlash: number;
+  /** CSS colour of that flash. */
+  powerFlashColor: string;
   /** Whether a green gate near the kart is currently recharging. */
   nearbyCoolingGate: number;
   /** Brief hint when the player enters a ready gate while holding a power-up. */
@@ -410,6 +414,18 @@ export class GameWorld {
   /** Recoil spike per racer id (decays in render). */
   private readonly strikeRecoil = new Map<string, number>();
   private impactFlashTimer = 0;
+  /**
+   * Power-cast staging: a short hit-stop, a screen flash in the power's colour and a
+   * fixed-cost sequence of world effects. Powers used to fire 18 sparks and a 0.3 s sprite
+   * 40 m away, which nobody could see; the cast is now an event the camera, the screen and
+   * the HUD all acknowledge.
+   */
+  private castFreeze = 0;
+  private powerFlashTimer = 0;
+  private powerFlashColor = 0xffffff;
+  private powerFlashPeak = 0.5;
+  /** Victim of the last power cast: drives a marker that rides above them while it lasts. */
+  private powerHitMarker: { id: string; t: number; color: number } | null = null;
   private slotFullHintTimer = 0;
   private pulseMineJustUnlocked = false;
   /** Earth Shockwave: consumed for the rest of this race once used. */
@@ -990,6 +1006,8 @@ export class GameWorld {
       eggActive: this.m8EggFx.has('player'),
       mineDisruptRemaining: this.physics.state.mineDisruptRemaining,
       impactFlash: this.impactFlashTimer > 0 ? Math.min(0.24, this.impactFlashTimer * 0.7) : 0,
+      powerFlash: this.powerFlashTimer > 0 ? Math.min(1, this.powerFlashTimer / 0.55) * this.powerFlashPeak : 0,
+      powerFlashColor: `#${this.powerFlashColor.toString(16).padStart(6, '0')}`,
       nearbyCoolingGate: this.nearbyCoolingSeconds(),
       slotFullHint: this.slotFullHintTimer > 0,
       pulseMineUnlocked: isPulseMineUnlocked(),
@@ -1524,6 +1542,44 @@ export class GameWorld {
     return true;
   }
 
+  /**
+   * Shared power-cast staging: hit-stop, screen flash, camera kick, a thick two-tone beam,
+   * expanding shockwave rings and a comic word that is always drawn (previously it was
+   * distance-gated, so the shots that mattered most — the distant hits — had no word at all).
+   *
+   * Everything here is pooled or fixed-cost, so it stays inside the Low preset's budget.
+   */
+  private stagePowerCast(
+    targetId: string,
+    color: number,
+    word: number,
+    opts: { beamRadius?: number; shake?: number; flashPeak?: number; ringRadius?: number; freeze?: number; domeColor?: number } = {},
+  ): void {
+    const r = this.resolveRacer(targetId);
+    if (!r) return;
+    const fromY = this.physics.state.y + 1.15;
+    const toY = r.state.y + 1.0;
+    // 1. lock + cast: the world drops to 15% speed and the screen washes in the power colour.
+    this.castFreeze = Math.max(this.castFreeze, opts.freeze ?? 0.1);
+    this.powerFlashTimer = 0.55;
+    this.powerFlashColor = color;
+    this.powerFlashPeak = opts.flashPeak ?? 0.55;
+    this.chase.shake(opts.shake ?? 0.55);
+    this.triggerHaptic([40, 25, 40]);
+    // 2. connection: thick outer beam + white-hot core, both longer-lived than a shot.
+    this.vfx.spawnBeam(this.physics.state.x, fromY, this.physics.state.z, r.state.x, toY, r.state.z, color, opts.beamRadius ?? 1.15, 0.9);
+    this.vfx.spawnBeam(this.physics.state.x, fromY, this.physics.state.z, r.state.x, toY, r.state.z, 0xffffff, (opts.beamRadius ?? 1.15) * 0.4, 0.65);
+    // 3. impact: three staggered shockwaves centred on the victim.
+    this.vfx.spawnMachRing(r.state.x, r.state.y + 0.9, r.state.z, r.state.heading, color, 0.55);
+    this.vfx.spawnDome(r.state.x, r.state.y + 0.8, r.state.z, color, opts.domeColor ?? 0xffffff, opts.ringRadius ?? 22, 0.8);
+    this.spawnFlash(r.state.x, r.state.y + 0.8, r.state.z, color, 14, 0.5);
+    this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, color, 30, 13, 0.7);
+    // 4. the word, at any distance — this is the "I hit that one" beat.
+    this.spawnComic(word, r.state.x, r.state.y, r.state.z);
+    this.powerHitMarker = { id: targetId, t: 5.0, color };
+    void this.showMessage;
+  }
+
   /** Shrink Ray on a target: tiny + slow for a few seconds. */
   private m8ApplyShrink(targetId: string): boolean {
     const r = this.resolveRacer(targetId);
@@ -1544,10 +1600,8 @@ export class GameWorld {
       this.m8ShrinkDur.set(targetId, POWERUP.shrink_seconds);
       if (this.m8NearPlayer(targetId)) this.audio.playShrinkRay();
     }
-    this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, 0xff6bd9, 18, 9);
-    this.spawnFlash(r.state.x, r.state.y + 0.5, r.state.z, 0xff6bd9, 6, 0.3);
-    this.vfx.spawnBeam(this.physics.state.x, this.physics.state.y + 1.2, this.physics.state.z, r.state.x, r.state.y + 1.0, r.state.z, 0xff6bd9, 0.45, 0.65);
-    if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
+    // Staged cast: hit-stop, screen flash, thick beam, shockwaves, always-on ZAP! word.
+    this.stagePowerCast(targetId, 0xff6bd9, 3, { beamRadius: 1.15, ringRadius: 20, flashPeak: 0.6 });
     return true;
   }
 
@@ -1571,6 +1625,7 @@ export class GameWorld {
       this.audio.playEggAttach();
     }
     if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
+    this.stagePowerCast(targetId, 0x9dff5c, 0, { beamRadius: 1.0, ringRadius: 16, flashPeak: 0.5 });
     return true;
   }
 
@@ -3767,8 +3822,12 @@ export class GameWorld {
 
   private readonly frame = (now: number): void => {
     if (this.disposed) return;
-    const dt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastTime) / 1000));
+    const rawDt = Math.min(MAX_FRAME_DT, Math.max(0, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    // Hit-stop: the world crawls to 15% speed for ~90 ms on a power cast, so the impact lands
+    // before the cars keep moving. Simulated time only — rendering and the HUD stay real-time.
+    const dt = this.castFreeze > 0 ? rawDt * 0.15 : rawDt;
+    if (this.castFreeze > 0) this.castFreeze = Math.max(0, this.castFreeze - rawDt);
 
     if (!this.paused) {
       this.clock += dt;
@@ -4450,6 +4509,17 @@ export class GameWorld {
     }
 
     if (this.impactFlashTimer > 0) this.impactFlashTimer = Math.max(0, this.impactFlashTimer - dt);
+    if (this.powerFlashTimer > 0) this.powerFlashTimer = Math.max(0, this.powerFlashTimer - dt);
+    if (this.powerHitMarker) {
+      this.powerHitMarker.t -= dt;
+      // A pulsing plume over the victim, so "who did I just hit" survives the 0.9 s beam.
+      const m = this.powerHitMarker;
+      const r = this.resolveRacer(m.id);
+      if (m.t <= 0 || !r) this.powerHitMarker = null;
+      else if (Math.floor(m.t / 0.25) !== Math.floor((m.t + dt) / 0.25)) {
+        this.burstSparks(r.state.x, r.state.y + 2.0, r.state.z, m.color, 3, 3.5, 0.4);
+      }
+    }
     if (this.slotFullHintTimer > 0) this.slotFullHintTimer = Math.max(0, this.slotFullHintTimer - dt);
     this.updateRecovery(dt);
   }

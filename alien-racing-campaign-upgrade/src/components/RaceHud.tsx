@@ -341,6 +341,17 @@ export function RaceHud(props: RaceHudProps) {
       {hud.impactFlash > 0 && (
         <div className="pointer-events-none absolute inset-0" style={{ boxShadow: `inset 0 0 ${Math.round(90 * hud.impactFlash / 0.24)}px rgba(255, 58, 40, ${hud.impactFlash.toFixed(2)})` }} />
       )}
+      {/* Power-cast staging: the whole screen takes the colour of the power you just fired. */}
+      {hud.powerFlash > 0 && (
+        <div
+          className="power-flash"
+          style={{ opacity: hud.powerFlash, background: `radial-gradient(circle at 50% 42%, ${hud.powerFlashColor}cc 0%, ${hud.powerFlashColor}55 45%, transparent 78%)` }}
+        />
+      )}
+      {/* Being shrunk: the world crowds in, so the HUD crowds in too. */}
+      {hud.shrinkActive && <div className="shrink-vignette" />}
+      {/* Alien egg latched on: slime on the edges of the visor. */}
+      {hud.eggActive && <div className="egg-vignette" />}
       <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: hud.fade }} />
     </>
   );
