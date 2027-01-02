@@ -1101,8 +1101,11 @@ button {
   animation: ticker-in 320ms ease-out both;
 }
 
+/* The strap is never allowed to start invisible: on a slow first frame a 0 -> 1 fade can sit
+   at zero for the whole frame, and a broadcast overlay that is missing is worse than one that
+   slides in from 40% opacity. */
 @keyframes ticker-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(-6px); }
+  from { opacity: 0.4; transform: translateX(-50%) translateY(-6px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 
