@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createKartModel, RaceResult } from './kartModel';
+import { loftHull } from './loft';
 import { createDriverRig, DriverRig, DriverPose, RigAction } from '../characters/driverRig';
 import type { OpponentSpec, VehicleKind } from '../campaign/campaignData';
 import type { KartState } from './kartPhysics';
@@ -271,7 +272,18 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   if (kind === 'speedster') {
     const k = new Kit();
     // Low, long arrow body with twin tail fins.
-    k.add(box(1.45, 0.42, 3.5), p.body, 0, 0.5, 0).add(cone(0.7, 1.7, 4), p.accent, 0, 0.5, 2.3, Math.PI / 2, 0, 0).add(box(1.0, 0.2, 1.6), p.body2, 0, 0.74, 0.2)
+    // Lofted arrow hull: pinched nose, full hips, squared tail.
+    k.add(loftHull([
+      { z: 1.72, w: 0.14, h: 0.07, y: 0.52, power: 2.2 },
+      { z: 1.55, w: 0.34, h: 0.14, y: 0.52 },
+      { z: 1.20, w: 0.56, h: 0.21, y: 0.53 },
+      { z: 0.70, w: 0.70, h: 0.26, y: 0.55 },
+      { z: 0.10, w: 0.74, h: 0.29, y: 0.56 },
+      { z: -0.55, w: 0.71, h: 0.28, y: 0.57 },
+      { z: -1.15, w: 0.62, h: 0.25, y: 0.58 },
+      { z: -1.62, w: 0.44, h: 0.20, y: 0.59 },
+    ], 16, 3.0), p.body)
+      .add(cone(0.7, 1.7, 4), p.accent, 0, 0.5, 2.3, Math.PI / 2, 0, 0).add(box(1.0, 0.2, 1.6), p.body2, 0, 0.74, 0.2)
       .add(box(0.14, 0.7, 1.0), p.accent, -0.6, 0.88, -1.5, -0.25, 0, 0).add(box(0.14, 0.7, 1.0), p.accent, 0.6, 0.88, -1.5, -0.25, 0, 0)
       .add(box(1.85, 0.09, 0.42), p.glow, 0, 1.08, -1.55, 0, 0, 0, true).add(cyl(0.14, 0.18, 0.36), p.body2, -0.32, 0.68, -1.85, Math.PI / 2, 0, 0).add(cyl(0.14, 0.18, 0.36), p.body2, 0.32, 0.68, -1.85, Math.PI / 2, 0, 0);
     body.add(k.build(litMat, glowMat));
@@ -298,7 +310,15 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
     wheelObj.position.set(0, 1.3, 0.62); wheelObj.rotation.x = 0.2;
   } else if (kind === 'truck') {
     const k = new Kit();
-    k.add(box(1.95, 1.15, 1.35), p.body, 0, 1.45, 1.05).add(box(1.85, 0.75, 0.1), p.body2, 0, 1.95, 1.72, 0.12, 0, 0).add(box(2.0, 1.55, 2.25), p.body2, 0, 1.72, -0.72)
+    // Lofted cab: upright windscreen, rounded roof, flared shoulders over the front wheels.
+    k.add(loftHull([
+      { z: 1.74, w: 0.72, h: 0.26, y: 1.24, power: 4.5 },
+      { z: 1.58, w: 0.92, h: 0.46, y: 1.38, power: 4.2 },
+      { z: 1.20, w: 0.97, h: 0.58, y: 1.46, power: 4.0 },
+      { z: 0.70, w: 0.96, h: 0.58, y: 1.48, power: 4.0 },
+      { z: 0.40, w: 0.88, h: 0.50, y: 1.44, power: 3.8 },
+    ], 14, 4.0), p.body)
+      .add(box(1.85, 0.75, 0.1), p.body2, 0, 1.95, 1.72, 0.12, 0, 0).add(box(2.0, 1.55, 2.25), p.body2, 0, 1.72, -0.72)
       .add(box(2.04, 0.16, 0.16), p.glow, 0, 2.45, -0.72, 0, 0, 0, true).add(box(0.12, 1.1, 0.12), p.accent, -0.98, 2.4, 1.95, 0.1, 0, 0).add(box(0.12, 1.1, 0.12), p.accent, 0.98, 2.4, 1.95, 0.1, 0, 0)
       .add(cyl(0.13, 0.15, 1.1), p.accent, -0.8, 2.85, 0.35, 0.1, 0, 0).add(cyl(0.13, 0.15, 1.1), p.accent, -0.8, 2.85, 0.35, 0.1, 0, 0).add(cyl(0.13, 0.15, 1.0), p.accent, -0.78, 2.95, 0.95, 0.05, 0, 0)
       .add(box(1.5, 0.1, 0.1), p.glow, 0, 1.15, 3.0, 0, 0, 0, true).add(box(2.05, 0.16, 0.2), p.body2, 0, 1.1, 2.85).add(box(0.14, 0.55, 0.14), p.accent, -0.9, 2.4, -1.78).add(box(0.14, 0.55, 0.14), p.accent, 0.9, 2.4, -1.78);
@@ -309,7 +329,16 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
     // ROBOT CHAMPION: a walking-machine style battle kart — four legs' worth of wheels,
     // a glowing reactor core, armoured pauldrons and two claw arms reaching forward.
     const k = new Kit();
-    k.add(box(2.0, 0.55, 3.0), p.body, 0, 1.05, 0).add(box(1.7, 0.75, 1.4), p.body2, 0, 1.55, 0.35)
+    // Squared-off armour chassis: the section power keeps the mechanical read.
+    k.add(loftHull([
+      { z: 1.55, w: 0.72, h: 0.16, y: 1.05, power: 5.0 },
+      { z: 1.30, w: 0.95, h: 0.26, y: 1.05, power: 5.0 },
+      { z: 0.80, w: 1.02, h: 0.30, y: 1.06, power: 5.0 },
+      { z: 0.00, w: 1.05, h: 0.31, y: 1.06, power: 5.0 },
+      { z: -0.90, w: 1.00, h: 0.29, y: 1.06, power: 5.0 },
+      { z: -1.45, w: 0.86, h: 0.24, y: 1.06, power: 5.0 },
+    ], 14, 5.0), p.body)
+      .add(box(1.7, 0.75, 1.4), p.body2, 0, 1.55, 0.35)
       .add(box(2.35, 0.35, 0.6), p.accent, 0, 1.15, 1.6).add(box(2.25, 0.3, 0.5), p.body2, 0, 1.2, -1.55)
       .add(cyl(0.42, 0.42, 0.5), p.body2, -0.85, 1.85, -0.3, 0, 0, Math.PI / 2).add(cyl(0.42, 0.42, 0.5), p.body2, 0.85, 1.85, -0.3, 0, 0, Math.PI / 2)
       .add(new THREE.SphereGeometry(0.3, 14, 10), p.glow, 0, 1.62, 0.78, 0, 0, 0, true)
@@ -374,7 +403,16 @@ export function createAlienVehicle(spec: OpponentSpec): VehicleModel {
   } else {
     // trike: one front wheel, two wide rear wheels, low wedge with a single seat.
     const k = new Kit();
-    k.add(box(1.45, 0.38, 2.4), p.body, 0, 0.66, -0.1).add(cone(0.55, 1.3, 5), p.accent, 0, 0.62, 1.55, Math.PI / 2, 0, 0).add(box(0.9, 0.3, 0.9), p.body2, 0, 0.86, -0.25)
+    // Lofted wedge: blunt nose, broad middle, cut tail.
+    k.add(loftHull([
+      { z: 1.30, w: 0.30, h: 0.13, y: 0.66, power: 2.6 },
+      { z: 1.00, w: 0.52, h: 0.19, y: 0.66 },
+      { z: 0.50, w: 0.68, h: 0.24, y: 0.67 },
+      { z: -0.10, w: 0.72, h: 0.26, y: 0.68 },
+      { z: -0.75, w: 0.68, h: 0.25, y: 0.69 },
+      { z: -1.20, w: 0.54, h: 0.21, y: 0.70 },
+    ], 14, 3.2), p.body)
+      .add(cone(0.55, 1.3, 5), p.accent, 0, 0.62, 1.55, Math.PI / 2, 0, 0).add(box(0.9, 0.3, 0.9), p.body2, 0, 0.86, -0.25)
       .add(box(0.14, 0.56, 0.14), p.accent, -0.6, 1.1, -0.95).add(box(0.14, 0.56, 0.14), p.accent, 0.6, 1.1, -0.95).add(box(1.75, 0.12, 0.4), p.accent, 0, 1.48, -1.1)
       .add(box(0.12, 0.14, 0.7), p.glow, -0.66, 0.82, -0.5, 0, 0, 0, true).add(box(0.12, 0.14, 0.7), p.glow, 0.66, 0.82, -0.5, 0, 0, 0, true);
     body.add(k.build(litMat, glowMat));
