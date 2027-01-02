@@ -123,3 +123,20 @@ Genuinely distinctive but it fights readability at speed. Not recommended.
 
 Each phase is independently shippable and independently verifiable in-game, which is the only way
 this stays honest.
+
+---
+
+## Phase 1 status — shipped
+
+| Beat | State |
+| --- | --- |
+| Cast grammar (hit-stop, screen flash, thick beam, shockwaves, always-on comic word, victim plume) | **in game** — `documentation/visuals/power_cast_shrink.jpg` |
+| Shrink ray staging | **in game** — ZAP! word, pink wash, white-hot beam column, dome shockwave |
+| Being shrunk (freak-out) | **in game** — FOV +16°, pink pulsing vignette, HUD scaled to 0.86, toast (`power_cast_shrunk_full.jpg`) |
+| Alien egg | **in game** — cockpit-sized (scale 2.0), wobbles, fissure ring pulses faster as the hatch nears, hatch now fires a 34-spark burst + flash + dome |
+| Boost | **in game** — 50 ms world kick, cyan screen wash, two stacked mach rings, radial speed streaks (`boost_speed_lines.jpg`) |
+| Comic impact layer, pilots on track, broadcast HUD | **next** (phase 2/3) |
+
+Tuning knobs if it reads as too much or too little: `powerFlashPeak` per cast (0.42 boost, 0.55 default,
+0.6 shrink), `.speed-lines` alpha/opacity in `index.css`, `.shrink-vignette` / `.egg-vignette` shadow
+strength, and `castFreeze` duration (0.05 boost, 0.1 powers).

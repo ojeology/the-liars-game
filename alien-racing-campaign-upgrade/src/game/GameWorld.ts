@@ -206,6 +206,8 @@ export interface HudSnapshot {
   mineDisruptRemaining: number;
   /** Short non-blocking screen tint after a mine impact. */
   impactFlash: number;
+  /** Nitro or volt surge running: drives the screen-speed lines. */
+  boostActive: boolean;
   /** 0..1 screen flash in the casting power's colour (power-cast staging). */
   powerFlash: number;
   /** CSS colour of that flash. */
@@ -1003,6 +1005,7 @@ export class GameWorld {
       powerPoolSize: this.powerGates.pool.length,
       gravityActive: this.physics.state.gravityRemaining > 0,
       shrinkActive: this.physics.state.shrinkRemaining > 0,
+      boostActive: this.physics.state.nitroActive || this.physics.state.voltSurgeActive,
       eggActive: this.m8EggFx.has('player'),
       mineDisruptRemaining: this.physics.state.mineDisruptRemaining,
       impactFlash: this.impactFlashTimer > 0 ? Math.min(0.24, this.impactFlashTimer * 0.7) : 0,
@@ -1362,15 +1365,24 @@ export class GameWorld {
   /** Alien Egg prop that rides on the victim's kart until it hatches. */
   private buildEggProp(): THREE.Group {
     const g = new THREE.Group();
-    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12), new THREE.MeshLambertMaterial({ color: 0xd8ffd0 }));
-    shell.scale.set(1, 1.25, 1);
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.62, 18, 14), new THREE.MeshLambertMaterial({ color: 0xd8ffd0 }));
+    shell.scale.set(1, 1.28, 1);
     g.add(shell);
     const spotMat = new THREE.MeshLambertMaterial({ color: 0x7ed957 });
-    for (const [x, y, z] of [[-0.25, 0.3, 0.4], [0.3, -0.1, 0.42], [0.1, 0.45, 0.35], [-0.35, -0.2, 0.38]] as Array<[number, number, number]>) {
-      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), spotMat);
+    for (const [x, y, z] of [[-0.25, 0.34, 0.45], [0.34, -0.1, 0.45], [0.1, 0.5, 0.38], [-0.38, -0.2, 0.42]] as Array<[number, number, number]>) {
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), spotMat);
       spot.position.set(x, y, z);
       g.add(spot);
     }
+    // Glowing fissure ring: the tell that it is about to open. Pulsed in advanceM8Effects.
+    const fissure = new THREE.Mesh(
+      new THREE.TorusGeometry(0.6, 0.055, 6, 22),
+      new THREE.MeshBasicMaterial({ color: 0x9dff5c, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
+    );
+    fissure.rotation.x = Math.PI / 2;
+    fissure.position.y = 0.06;
+    fissure.name = 'egg-fissure';
+    g.add(fissure);
     return g;
   }
 
@@ -1612,8 +1624,9 @@ export class GameWorld {
     if (!r || !root || this.m8EggFx.has(targetId)) return false;
     if (this.m8TryAbsorb(targetId)) return true;
     const prop = this.buildEggProp();
-    prop.position.set(0, 2.45, -1.15);
-    prop.scale.setScalar(1.25);
+    // Cockpit-sized, not a prop on the bumper: it has to be legible at racing distance.
+    prop.position.set(0, 2.55, -0.55);
+    prop.scale.setScalar(2.0);
     root.add(prop);
     this.m8EggFx.set(targetId, { phase: 'attached', t: POWERUP.alien_egg_attach_seconds, prop });
     if (targetId === 'player') {
@@ -1809,6 +1822,22 @@ export class GameWorld {
       fx.t -= dt;
       const r = this.resolveRacer(id);
       if (!r) { this.disposePropTree(fx.prop); this.m8EggFx.delete(id); continue; }
+      if (fx.phase === 'attached') {
+        // Wobble the egg and pulse the fissures faster as the hatch approaches.
+        const elapsed = Math.max(0, POWERUP.alien_egg_attach_seconds - fx.t);
+        const urgency = Math.min(1, elapsed / POWERUP.alien_egg_attach_seconds);
+        fx.prop.rotation.z = Math.sin(elapsed * (8 + urgency * 22)) * (0.06 + urgency * 0.16);
+        fx.prop.rotation.y += dt * (1.2 + urgency * 5);
+        const fissure = fx.prop.getObjectByName('egg-fissure');
+        if (fissure) {
+          const mat = (fissure as THREE.Mesh).material as THREE.MeshBasicMaterial;
+          mat.opacity = 0.45 + 0.55 * Math.abs(Math.sin(elapsed * (7 + urgency * 20)));
+          fissure.scale.setScalar(1 + urgency * 0.18);
+        }
+        if (urgency > 0.75 && Math.random() < dt * 12) {
+          this.burstSparks(r.state.x, r.state.y + 2.2, r.state.z, 0x9dff5c, 2, 4, 0.35);
+        }
+      }
       if (fx.phase === 'attached' && fx.t <= 0) {
         fx.phase = 'creature';
         fx.t = POWERUP.alien_egg_creature_seconds;
@@ -1830,7 +1859,9 @@ export class GameWorld {
           this.findAiRacer(id)?.applyEggCreature();
           if (this.m8NearPlayer(id)) this.audio.playEggHatch();
         }
-        this.burstSparks(r.state.x, r.state.y + 1, r.state.z, 0xb6ff3b, 16, 8);
+        this.burstSparks(r.state.x, r.state.y + 1, r.state.z, 0xb6ff3b, 34, 14, 0.8);
+        this.spawnFlash(r.state.x, r.state.y + 1.2, r.state.z, 0x9dff5c, 16, 0.5);
+        this.vfx.spawnDome(r.state.x, r.state.y + 1, r.state.z, 0x9dff5c, 0xffffff, 18, 0.7);
       } else if (fx.phase === 'creature' && fx.t <= 0) {
         this.disposePropTree(fx.prop);
         this.m8EggFx.delete(id);
@@ -4361,6 +4392,15 @@ export class GameWorld {
         const msg = st.activeNitroTier === 3 ? 'HYPER NITRO!' : st.activeNitroTier === 2 ? 'SUPER NITRO!' : 'NITRO BOOST!';
         this.showMessage(msg, 1.2);
         this.triggerHaptic([35, 30, 35]);
+        // Boost is a launch, not a tint: a 50 ms world kick, a cyan screen wash, and two
+        // mach rings stacked so the speed change is felt in the first frame.
+        this.castFreeze = Math.max(this.castFreeze, 0.05);
+        this.powerFlashTimer = 0.4;
+        this.powerFlashColor = 0x2de2e6;
+        this.powerFlashPeak = 0.42;
+        this.vfx.spawnMachRing(st.x, st.y, st.z, st.heading, 0x2de2e6, 0.45);
+        this.vfx.spawnMachRing(st.x, st.y, st.z, st.heading, 0xffffff, 0.7);
+        this.burstSparks(st.x, st.y + 0.5, st.z, 0x2de2e6, 26, 13, 0.5);
       }
 
       // Skidmarks
@@ -4851,7 +4891,9 @@ export class GameWorld {
     const speed01 = Math.min(1, Math.max(0, st.forwardSpeed / Math.max(1, V.maximum_speed)));
     const isBoost = st.nitroActive || st.voltSurgeActive;
     if (this.session.phase === 'racing') {
-      const targetFov = 58 + speed01 * 8 + (isBoost ? 10 : 0);
+      // Being shrunk widens the lens: the road, the cones and the barriers all tower over you.
+      const shrinkFov = this.physics.state.shrinkRemaining > 0 ? 16 : 0;
+      const targetFov = 58 + speed01 * 8 + (isBoost ? 10 : 0) + shrinkFov;
       this.chase.camera.fov += (targetFov - this.chase.camera.fov) * Math.min(1, dt * 6);
       this.chase.camera.updateProjectionMatrix();
     }

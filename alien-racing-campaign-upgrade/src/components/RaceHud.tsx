@@ -278,7 +278,7 @@ export function RaceHud(props: RaceHudProps) {
   const { hud, world } = props;
   const intro = hud.phase === 'intro';
   return (
-    <>
+    <div className={`hud-root${hud.shrinkActive ? ' is-tiny' : ''}`}>
       {!intro && (
         <>
           <div className="hud-tl"><Standing hud={hud} /></div>
@@ -353,6 +353,8 @@ export function RaceHud(props: RaceHudProps) {
       {/* Alien egg latched on: slime on the edges of the visor. */}
       {hud.eggActive && <div className="egg-vignette" />}
       <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: hud.fade }} />
-    </>
+      {/* Nitro / volt surge: radial speed streaks, so a boost reads as velocity, not a tint. */}
+      {hud.boostActive && <div className="speed-lines" aria-hidden="true" />}
+    </div>
   );
 }
