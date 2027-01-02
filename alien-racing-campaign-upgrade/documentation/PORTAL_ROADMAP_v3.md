@@ -340,3 +340,40 @@ Verified in-engine (Playwright, software GL, `tests/portal_tests.ts` 23/23):
 
 Still open for a portal submission: the SDK event/ad layer (W4), the QA matrix (W5), store assets
 (W6) and real-hardware FPS.
+
+## CrazyGames SDK v3 bridge — shipped (`src/game/portal/crazySdk.ts`)
+
+The submission blocker below the store assets. A single module owns every portal call, and the
+whole thing degrades to a no-op so our own site build, offline play and a blocked CDN all run.
+
+| Call | When |
+| --- | --- |
+| `game.loadingStart()` | before `SDK.init()` on a `?portal=crazygames` boot |
+| `game.loadingStop()` | the first time gameplay actually starts (not on boot) |
+| `game.gameplayStart()` | entering the race screen |
+| `game.gameplayStop()` | leaving the race screen |
+| `game.happytime()` | race won (or eliminated-race survived), once per finish |
+| `ad.requestAd('midgame')` | returning to the hub **after a completed race**, max 1 per 3 min |
+| `ad.requestAd('rewarded')` | available via `requestAd('rewarded')`, not yet wired to a reward |
+
+**Late-init ordering.** The boot race (portal auto-start) mounts before the SDK script resolves, so
+`gameplayStart()` was being dropped on the floor. The bridge now remembers the intent
+(`wantGameplay`) and replays it the moment `SDK.init()` resolves — verified: boot order is
+`loadingStart → init → gameplayStart`.
+
+**Verification without the portal.** `?sdkstub=1` installs a fake SDK that records calls into
+`window.__cgCalls`, and the bridge is exposed as `window.__arSdk` whenever that flag or
+`__AR_DEBUG` is set. Browser run on the real build:
+
+```
+boot calls: ["loadingStart","init","gameplayStart"]      status: ready
+ads: first -> "finished"   second -> "skipped"   calls: [...,"ad:midgame"]
+```
+
+Degradation runs, both with zero page errors:
+- own build (`no ?portal=`) → `not a crazygames build`, no SDK script injected.
+- `?portal=crazygames` with the CDN unreachable → `sdk unavailable: …`, game still boots.
+
+**Still open on the SDK gate:** `SDK.data` (saves currently live in `localStorage`, which works but
+does not follow the player across devices), rewarded-video placement for a real reward, and
+`inviteLink` for the multiplayer invites — none of which block a submission on their own.

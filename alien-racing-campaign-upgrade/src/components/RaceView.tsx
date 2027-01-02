@@ -7,6 +7,7 @@ import { consumeArmedPerk, loadDailyState, recordRaceForDailyMissions } from '..
 import { RaceHud } from './RaceHud';
 import { TouchControls } from './TouchControls';
 import { RaceResults, type RaceOutcome } from './RaceResults';
+import { happytime } from '../game/portal/crazySdk';
 import { PerfOverlay } from './PerfOverlay';
 
 interface RaceViewProps {
@@ -17,7 +18,8 @@ interface RaceViewProps {
   /** Snapshot of the campaign save at race start (upgrades, cosmetics, character). */
   save: CampaignSave;
   /** Leave the race and return to the campaign hub. */
-  onExit: () => void;
+  /** finished = the player completed the race (results screen), not a mid-race quit. */
+  onExit: (finished?: boolean) => void;
   /** Called whenever the save changes (race reward committed), so the hub can refresh. */
   onSaveChange: (save: CampaignSave) => void;
 }
@@ -89,6 +91,8 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
     }
     const next: RaceOutcome = { save: res.save, grant: res.grant, perf, starsBefore: res.starsBefore, starsAfter: res.starsAfter };
     setOutcome(next);
+    // A win is a genuine moment of delight: tell the portal so it can score the session.
+    if (perf.finished && (perf.position === 1 || race.kind === 'elimination')) happytime();
     onSaveChange(res.save);
   }, [hud, race.id, outcome, onSaveChange]);
 
@@ -113,7 +117,7 @@ export function RaceView({ settings, onSettingsChange, race, save, onExit, onSav
 
   const leave = useCallback(() => {
     world?.playUiClick();
-    onExit();
+    onExit(world?.getHud().phase === 'finished');
   }, [world, onExit]);
 
   const racingControls = (hud?.phase === 'countdown' || hud?.phase === 'racing') && !hud?.paused;

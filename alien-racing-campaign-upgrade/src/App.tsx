@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CinematicView } from './components/CinematicView';
 import { LandingPage } from './components/LandingPage';
 import { CampaignHub } from './components/CampaignHub';
@@ -7,6 +7,7 @@ import { loadSettings, PlayerSettings, saveSettings } from './game/config/player
 import { loadCampaign, nextOpenRace, RACE_BY_ID, saveCampaign, type CampaignSave, type RaceId } from './game/campaign/campaign';
 import { TRAINING_RACE_DEF } from './game/campaign/campaignData';
 import { readPortal } from './game/config/portal';
+import { gameplayStart, gameplayStop, initPortalSdk, requestMidgameAd } from './game/portal/crazySdk';
 
 type Screen = 'landing' | 'cinematic' | 'hub' | 'race';
 
@@ -38,6 +39,18 @@ export default function App() {
     return nextOpenRace(loadCampaign()) ?? 'training';
   });
 
+  // Portal SDK: one boot attempt, then gameplay start/stop around every race. A missing SDK
+  // (our own build, offline, blocked CDN) leaves the game completely playable.
+  useEffect(() => {
+    void initPortalSdk();
+  }, []);
+
+  useEffect(() => {
+    if (screen !== 'race') return undefined;
+    gameplayStart();
+    return () => gameplayStop();
+  }, [screen]);
+
   const updateSettings = useCallback((next: PlayerSettings) => {
     setSettings(next);
     saveSettings(next);
@@ -65,10 +78,13 @@ export default function App() {
     saveCampaign(next);
   }, []);
 
-  const exitRace = useCallback(() => {
+  const exitRace = useCallback((finished = false) => {
     // Re-load so the hub always shows exactly what is persisted.
     setSave(loadCampaign());
     setScreen('hub');
+    // A finished race is the only safe place for a midgame ad: the player is between races,
+    // never mid-lap. The bridge rate limits this to one every few minutes.
+    if (finished) void requestMidgameAd();
   }, []);
 
   const body = (
