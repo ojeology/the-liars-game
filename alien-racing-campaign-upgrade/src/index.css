@@ -1031,3 +1031,49 @@ button {
   18% { opacity: 0.85; transform: scale(1); }
   100% { opacity: 0; transform: scale(1.04); }
 }
+
+/* ---------------------------------------------------------------- broadcast layer
+   The race is presented as a live feed: a permanent on-air badge and a replay wipe when the
+   player takes a hit, which reads as "the replay shows what just happened to you". */
+.broadcast-badge {
+  position: absolute;
+  top: clamp(10px, 1.6vh, 18px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(12, 5, 24, 0.6);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  font: 900 clamp(10px, 1.4vh, 13px) / 1 system-ui, sans-serif;
+  letter-spacing: 0.22em;
+  color: #ffd7e6;
+  pointer-events: none;
+}
+.broadcast-badge i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff2d55;
+  box-shadow: 0 0 10px #ff2d55;
+  animation: on-air 1.4s ease-in-out infinite;
+}
+@keyframes on-air { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+.replay-wipe {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.5) 0 2px, rgba(255, 255, 255, 0.04) 2px 4px),
+    linear-gradient(180deg, rgba(255, 45, 85, 0.35), transparent 55%);
+  animation: replay-wipe 620ms ease-out forwards;
+  mix-blend-mode: screen;
+}
+@keyframes replay-wipe {
+  0% { opacity: 0; clip-path: inset(0 0 100% 0); }
+  22% { opacity: 0.9; clip-path: inset(0 0 0 0); }
+  100% { opacity: 0; clip-path: inset(100% 0 0 0); }
+}

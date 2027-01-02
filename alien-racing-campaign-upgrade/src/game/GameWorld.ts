@@ -76,6 +76,43 @@ function makeComicWordTexture(word: string, fill: string): THREE.CanvasTexture {
   });
 }
 
+/**
+ * Comic impact star: a spiked burst with an ink outline. Drawn once per colour and cached —
+ * the point is a shape the eye reads in a single frame, which a round glow flash never is.
+ */
+const starTextures = new Map<string, THREE.CanvasTexture>();
+function makeImpactStarTexture(fill: string): THREE.CanvasTexture {
+  const hit = starTextures.get(fill);
+  if (hit) return hit;
+  const tex = makeCanvasTexture(256, 256, (c, w, h) => {
+    c.clearRect(0, 0, w, h);
+    const cx = w / 2, cy = h / 2;
+    const spikes = 12;
+    c.beginPath();
+    for (let i = 0; i < spikes * 2; i++) {
+      const a = (i / (spikes * 2)) * Math.PI * 2 - Math.PI / 2;
+      const r = i % 2 === 0 ? w * 0.47 : w * 0.2;
+      const x = cx + Math.cos(a) * r;
+      const y = cy + Math.sin(a) * r;
+      if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.closePath();
+    c.lineJoin = 'round';
+    c.strokeStyle = '#160a2e';
+    c.lineWidth = 16;
+    c.stroke();
+    c.fillStyle = fill;
+    c.fill();
+    // white-hot core so the star reads against a bright road
+    c.beginPath();
+    c.arc(cx, cy, w * 0.15, 0, Math.PI * 2);
+    c.fillStyle = 'rgba(255,255,255,0.92)';
+    c.fill();
+  });
+  starTextures.set(fill, tex);
+  return tex;
+}
+
 /** Physics runs at a fixed 60 Hz regardless of device frame rate. */
 const FIXED_DT = 1 / 60;
 /** Caps the real frame time so a stall (tab switch, GC) cannot teleport the kart. */
@@ -208,6 +245,8 @@ export interface HudSnapshot {
   impactFlash: number;
   /** Non-zero while a comic halftone punch frame is on screen; the value changes each hit. */
   comicImpact: number;
+  /** Increments each time the player takes a hit; drives the broadcast replay wipe. */
+  replayWipe: number;
   /** Rival callout: who is talking, what they said, and how much of the timer is left. */
   rivalCallout: { id: string; name: string; text: string; life: number } | null;
   /** Nitro or volt surge running: drives the screen-speed lines. */
@@ -373,6 +412,8 @@ export class GameWorld {
   /** Pooled comic-book impact word sprites (WHAM!/BOOM!/POW!/ZAP!/FRIED!). */
   private readonly comicPool: Array<{ sprite: THREE.Sprite; age: number; baseY: number }> = [];
   private comicTextures: THREE.CanvasTexture[] = [];
+  /** Pooled comic impact stars (spiked bursts with an ink outline) for the big hits. */
+  private readonly starPool: Array<{ sprite: THREE.Sprite; age: number; life: number; size: number; spin: number }> = [];
   /** Advanced powers (M8): live Alien Egg props, shrink durations, black holes, decoys, UFO. */
   private readonly m8EggFx = new Map<string, { phase: 'attached' | 'creature'; t: number; prop: THREE.Group }>();
   private readonly m8ShrinkDur = new Map<string, number>();
@@ -439,6 +480,10 @@ export class GameWorld {
    */
   private rivalCallout: { id: string; name: string; text: string; ttl: number; total: number } | null = null;
   /** Halftone punch frame on the biggest hits (phase 2 comic impact layer). */
+  /** Proactive taunts: a rival within a couple of kart lengths behind you talks first. */
+  private rivalTauntCooldown = 6;
+  /** Broadcast layer: counter bumped when the player takes a hit (drives the replay wipe). */
+  private replayWipeSeq = 0;
   private comicImpactTimer = 0;
   private comicImpactSeq = 0;
   private slotFullHintTimer = 0;
@@ -708,6 +753,13 @@ export class GameWorld {
         sp.visible = false;
         this.scene.add(sp);
         this.flashPool.push({ sprite: sp, age: 1, life: 0.32, maxScale: 6 });
+      }
+      for (let i = 0; i < 6; i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeImpactStarTexture('#ffffff'), transparent: true, opacity: 0, depthWrite: false, depthTest: false }));
+        sp.visible = false;
+        sp.renderOrder = 200; // above beams and domes: the star is the headline shape
+        this.scene.add(sp);
+        this.starPool.push({ sprite: sp, age: 1, life: 0.5, size: 10, spin: 0 });
       }
       const words: Array<[string, string]> = [['WHAM!', '#ff4054'], ['BOOM!', '#ff9a2e'], ['POW!', '#ffd23f'], ['ZAP!', '#59f3ff'], ['FRIED!', '#b28cff'], ['SWAP!', '#ffd23f'], ['YOINK!', '#7dff8a'], ['WHOOP!', '#b28cff'], ['POP!', '#ff6bd9']];
       this.comicTextures = words.map(([w, c]) => makeComicWordTexture(w, c));
@@ -1019,6 +1071,7 @@ export class GameWorld {
       gravityActive: this.physics.state.gravityRemaining > 0,
       shrinkActive: this.physics.state.shrinkRemaining > 0,
       comicImpact: this.comicImpactTimer > 0 ? this.comicImpactSeq : 0,
+      replayWipe: this.replayWipeSeq,
       rivalCallout: this.rivalCallout
         ? { id: this.rivalCallout.id, name: this.rivalCallout.name, text: this.rivalCallout.text, life: Math.max(0, this.rivalCallout.ttl / this.rivalCallout.total) }
         : null,
@@ -1617,9 +1670,11 @@ export class GameWorld {
     this.vfx.spawnMachRing(r.state.x, r.state.y + 0.9, r.state.z, r.state.heading, color, 0.55);
     this.vfx.spawnDome(r.state.x, r.state.y + 0.8, r.state.z, color, opts.domeColor ?? 0xffffff, opts.ringRadius ?? 22, 0.8);
     this.spawnFlash(r.state.x, r.state.y + 0.8, r.state.z, color, 14, 0.5);
+    this.spawnStar(r.state.x, r.state.y + 1.2, r.state.z, color, 17, 0.6);
     this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, color, 30, 13, 0.7);
     // 4. the word, at any distance — this is the "I hit that one" beat.
     this.spawnComic(word, r.state.x, r.state.y, r.state.z);
+    if (targetId === 'player') this.replayWipeSeq += 1;
     this.comicImpactTimer = 0.22;
     this.comicImpactSeq += 1;
     this.powerHitMarker = { id: targetId, t: 5.0, color };
@@ -2260,6 +2315,26 @@ export class GameWorld {
     f.sprite.visible = true;
   }
 
+  /**
+   * Spawns a comic impact star: a spiked burst that pops to full size in ~80 ms and spins out.
+   * Used on the hits that deserve a shape as well as a colour (powers, eliminations, boss hits).
+   */
+  private spawnStar(x: number, y: number, z: number, colorHex: number, size = 10, life = 0.5): void {
+    const item = this.starPool.find((p) => p.age >= p.life) ?? this.starPool[0];
+    if (!item) return;
+    const css = `#${colorHex.toString(16).padStart(6, '0')}`;
+    const mat = item.sprite.material as THREE.SpriteMaterial;
+    mat.map = makeImpactStarTexture(css);
+    mat.opacity = 1;
+    mat.needsUpdate = true;
+    item.sprite.position.set(x, y, z);
+    item.sprite.visible = true;
+    item.age = 0;
+    item.life = life;
+    item.size = size;
+    item.spin = Math.random() < 0.5 ? 1 : -1;
+  }
+
   /** Bursts a comic-book impact word (0 WHAM! · 1 BOOM! · 2 POW! · 3 ZAP! · 4 FRIED!) at a point. */
   private spawnComic(word: number, x: number, y: number, z: number): void {
     const c = this.comicPool.find((p) => p.age >= 1.5) ?? this.comicPool[0];
@@ -2276,6 +2351,16 @@ export class GameWorld {
 
   /** Advances flash/comic sprite pools, finish confetti and the win trigger. */
   private updateEffectPools(dt: number): void {
+    for (const st of this.starPool) {
+      if (st.age >= st.life) { st.sprite.visible = false; continue; }
+      st.age += dt;
+      const t = Math.min(1, st.age / st.life);
+      // Pop out fast, then drift back and fade: a comic burst, not a glow.
+      const scale = st.size * (0.35 + 0.9 * Math.sin(Math.min(1, t * 1.6) * Math.PI * 0.5));
+      st.sprite.scale.set(scale, scale, 1);
+      (st.sprite.material as THREE.SpriteMaterial).opacity = t < 0.25 ? t / 0.25 : 1 - (t - 0.25) / 0.75;
+      st.sprite.material.rotation += dt * 1.6 * st.spin;
+    }
     for (const f of this.flashPool) {
       if (f.age >= f.life) { f.sprite.visible = false; continue; }
       f.age += dt;
@@ -3200,7 +3285,7 @@ export class GameWorld {
         // Name the racer who was just passed, not a generic "overtake" flash.
         const passed = this.opponentField.entries
           .map((e, i) => ({ e, i, gap: score - this.opponentField.progressOf(e) }))
-          .filter((x) => !this.eliminatedIds.has(`opp-${x.i}`) && x.gap >= 0 && x.gap < 6)
+          .filter((x) => !this.eliminatedIds.has(`opp-${x.i}`) && x.gap >= 0 && x.gap < 0.02)
           .sort((a, b) => a.gap - b.gap)[0];
         if (passed) this.callRival(`opp-${passed.i}`, 'NICE MOVE...', 2.2);
       }
@@ -4598,6 +4683,21 @@ export class GameWorld {
     if (this.rivalCallout) {
       this.rivalCallout.ttl -= dt;
       if (this.rivalCallout.ttl <= 0) this.rivalCallout = null;
+    }
+    // Proactive taunts: the racer breathing down your neck talks first, on a long cooldown so it
+    // never becomes chatter. Progress is in laps (1.0 = one lap), so 0.02 is a few kart lengths.
+    this.rivalTauntCooldown = Math.max(0, this.rivalTauntCooldown - dt);
+    if (!this.rivalCallout && !this.paused && this.session.phase === 'racing' && this.rivalTauntCooldown <= 0 && this.opponentField.entries.length) {
+      const score = this.lapTracker ? this.lapTracker.getProgress() : 0;
+      const behind = this.opponentField.entries
+        .map((e, i) => ({ i, gap: this.opponentField.progressOf(e) - score }))
+        .filter((x) => !this.eliminatedIds.has(`opp-${x.i}`) && x.gap < 0 && x.gap > -0.02)
+        .sort((a, b) => b.gap - a.gap)[0];
+      if (behind) {
+        const lines = ['I CAN SMELL YOUR ENGINE.', "YOU'RE IN MY WAY.", 'NOT TODAY, VALE.', 'MOVE OVER!', 'NICE MIRRORS. SHAME ABOUT THE REST.'];
+        this.callRival(`opp-${behind.i}`, lines[Math.floor(Math.random() * lines.length)], 2.4);
+        this.rivalTauntCooldown = 14;
+      }
     }
     if (this.powerHitMarker) {
       this.powerHitMarker.t -= dt;

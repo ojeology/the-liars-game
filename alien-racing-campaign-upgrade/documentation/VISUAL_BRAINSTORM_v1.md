@@ -158,3 +158,18 @@ Notes:
 - Failure mode found while wiring this: in-race racer ids are `player` / `boss` / `opp-<index>`, not
   the spec ids. Passing a spec id to a power silently no-ops (`resolveRacer` returns null). Worth
   remembering for every future power.
+
+## Phase 2/3 status — shipped after the callouts
+
+| Item | State |
+| --- | --- |
+| Comic impact stars | **in game** — pooled spiked-burst sprites with an ink outline and white-hot core, drawn above the beam (`renderOrder 200`), pop-then-spin decay |
+| Proactive taunts | **in game** — a rival within a few kart lengths *behind* you speaks first, random line from a small table, 14 s cooldown, never over an active callout |
+| Broadcast badge | **in game** — ● LIVE pill, top centre, pulsing dot (`documentation/visuals/racing_hud_broadcast.jpg`) |
+| Replay wipe | **in game** — scanline + red sweep when the *player* takes a hit (`hud.replayWipe` increments per hit) |
+| Ticker feed, ink outline pass | **next** |
+| Store covers / previews | **next, and blocking for the CrazyGames submission** |
+
+Bug fixed while wiring the taunts: the overtake window compared progress in *laps* against a
+metre-sized threshold (6), so "the racer you just passed" was effectively any racer behind you.
+Both windows now use 0.02 of a lap, which is a few kart lengths.

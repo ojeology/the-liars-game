@@ -386,6 +386,13 @@ export function RaceHud(props: RaceHudProps) {
       {hud.boostActive && <div className="speed-lines" aria-hidden="true" />}
       {/* Comic impact layer: a halftone punch frame on the biggest hits. */}
       {hud.comicImpact > 0 && <div className="comic-impact" key={hud.comicImpact} aria-hidden="true" />}
+      {/* Broadcast layer: the race is a show, and you are watching it back when you get hit. */}
+      {hud.phase !== 'intro' && (
+        <div className="broadcast-badge" aria-hidden="true">
+          <i /> LIVE
+        </div>
+      )}
+      {hud.replayWipe > 0 && <div className="replay-wipe" key={hud.replayWipe} aria-hidden="true" />}
     </div>
   );
 }
