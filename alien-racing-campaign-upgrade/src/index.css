@@ -954,3 +954,80 @@ button {
   50% { opacity: 0.8; transform: scale(1.08); }
   100% { opacity: 0.42; transform: scale(1); }
 }
+
+/* ---------------------------------------------------------------- rival callout
+   A rival's face and one line of attitude. Comic speech-bubble silhouette so it belongs to
+   the impact language rather than looking like a system notification. */
+.rival-callout {
+  position: absolute;
+  left: clamp(12px, 2vw, 28px);
+  top: clamp(96px, 17vh, 190px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(46vw, 520px);
+  padding: 10px 18px 10px 10px;
+  background: linear-gradient(100deg, rgba(18, 8, 38, 0.94), rgba(52, 16, 78, 0.9));
+  border: 2px solid var(--hud-accent, #b6ff3b);
+  border-radius: 999px 22px 22px 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 24px rgba(182, 255, 59, 0.22);
+  transform-origin: left center;
+  animation: rival-in 260ms cubic-bezier(0.2, 0.9, 0.2, 1) both;
+  pointer-events: none;
+}
+
+@keyframes rival-in {
+  from { opacity: 0; transform: translateX(-18px) scale(0.9) rotate(-1.5deg); }
+  to { opacity: 1; transform: translateX(0) scale(1) rotate(0deg); }
+}
+
+.rival-face {
+  width: clamp(46px, 7vh, 66px);
+  height: clamp(46px, 7vh, 66px);
+  border-radius: 50%;
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: radial-gradient(circle at 30% 30%, #4a2a72, #1b0d30);
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  display: grid;
+  place-items: center;
+}
+
+.rival-face img { width: 100%; height: 100%; object-fit: cover; }
+
+.rival-initials {
+  font: 900 clamp(15px, 2.3vh, 20px) / 1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+  color: #ffe9a8;
+}
+
+.rival-line { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rival-line b {
+  font: 900 clamp(12px, 1.8vh, 16px) / 1.1 system-ui, sans-serif;
+  letter-spacing: 0.1em;
+  color: #fff;
+  text-transform: uppercase;
+}
+.rival-line span {
+  font: 700 clamp(12px, 1.9vh, 17px) / 1.2 system-ui, sans-serif;
+  color: #ffe9a8;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+/* Comic impact frame: a white halftone punch on the biggest hits, on top of everything. */
+.comic-impact {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: #fff;
+  background-image: radial-gradient(rgba(0, 0, 0, 0.55) 1.6px, transparent 1.7px);
+  background-size: 9px 9px;
+  mix-blend-mode: screen;
+  animation: comic-impact 220ms ease-out forwards;
+}
+
+@keyframes comic-impact {
+  0% { opacity: 0; transform: scale(1.02); }
+  18% { opacity: 0.85; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.04); }
+}

@@ -5,6 +5,7 @@ import { RaceMap } from './RaceMap';
 import { FullscreenButton } from './FullscreenButton';
 import { EmpNovaIcon, PowerUpIcon, PowerUpSlot, ShockwaveIcon } from './PowerUpSlot';
 import type { PlayerPowerUp } from '../game/powerups/powerupTypes';
+import { pilotPortrait } from '../game/campaign/pilotPortraits';
 
 interface RaceHudProps {
   hud: HudSnapshot;
@@ -274,6 +275,33 @@ function WrongWayWarning({ hud }: { hud: HudSnapshot }) {
   );
 }
 
+/**
+ * Rival callout: the face of whoever just did something to you (or to whom you just did
+ * something). Mid-grid rivals have no portrait artwork, so they get a comic name chip instead
+ * of a blank circle — the point is that the cast has names in the race, not that every card
+ * is a photo.
+ */
+function RivalCallout({ hud }: { hud: RaceHudProps['hud'] }) {
+  const call = hud.rivalCallout;
+  if (!call) return null;
+  const portrait = pilotPortrait(call.id);
+  const words = call.name.split(/[\s-]+/).filter(Boolean);
+  const initials = words.length > 1 ? words.map((w) => w[0]).join('').slice(0, 2) : call.name.slice(0, 2);
+  return (
+    <div className="rival-callout" key={`${call.id}-${call.text}`}>
+      <div className="rival-face">
+        {portrait
+          ? <img src={portrait} alt="" />
+          : <span className="rival-initials">{initials}</span>}
+      </div>
+      <div className="rival-line">
+        <b>{call.name}</b>
+        <span>{call.text}</span>
+      </div>
+    </div>
+  );
+}
+
 export function RaceHud(props: RaceHudProps) {
   const { hud, world } = props;
   const intro = hud.phase === 'intro';
@@ -331,6 +359,7 @@ export function RaceHud(props: RaceHudProps) {
       <WrongWayWarning hud={hud} />
       <TutorialCue hud={hud} />
       {hud.message && <div className="toast" key={hud.message} role="status">{hud.message}</div>}
+      <RivalCallout hud={hud} />
       {hud.phase === 'countdown' && (
         <div className="count" key={hud.countdown}>
           {hud.countdown > 0 ? hud.countdown : 'GO!'}
@@ -355,6 +384,8 @@ export function RaceHud(props: RaceHudProps) {
       <div className="pointer-events-none absolute inset-0 bg-black" style={{ opacity: hud.fade }} />
       {/* Nitro / volt surge: radial speed streaks, so a boost reads as velocity, not a tint. */}
       {hud.boostActive && <div className="speed-lines" aria-hidden="true" />}
+      {/* Comic impact layer: a halftone punch frame on the biggest hits. */}
+      {hud.comicImpact > 0 && <div className="comic-impact" key={hud.comicImpact} aria-hidden="true" />}
     </div>
   );
 }

@@ -140,3 +140,21 @@ this stays honest.
 Tuning knobs if it reads as too much or too little: `powerFlashPeak` per cast (0.42 boost, 0.55 default,
 0.6 shrink), `.speed-lines` alpha/opacity in `index.css`, `.shrink-vignette` / `.egg-vignette` shadow
 strength, and `castFreeze` duration (0.05 boost, 0.1 powers).
+
+## Phase 2 status — shipped
+
+| Item | State |
+| --- | --- |
+| Rival callouts (identity direction D) | **in game** — a rival's face or initials chip plus one line of attitude, 3.2 s, triggered when you shrink/egg them and when you pass them (`documentation/visuals/rival_callout.jpg`) |
+| Shared portrait map | **in game** — `src/game/campaign/pilotPortraits.ts`; the eight AI portraits are now referenced from one module and resolvable by stage id, champion racer id, and the hero |
+| Comic impact frame | **in game** — halftone punch frame (`.comic-impact`) on every staged power cast |
+| Comic stars / ink outline / freeze-frame on the biggest hits | **next** |
+| Broadcast HUD (B) | **next** |
+
+Notes:
+- Mid-grid rivals (ZIPPIT, SKITTER, BLOOP, TRI-JAX) have no portrait artwork — they get a comic
+  initials chip instead of a blank circle. Champions resolve to their painted portrait, because the
+  callout now carries the *spec* id rather than the internal `boss` / `opp-n` id.
+- Failure mode found while wiring this: in-race racer ids are `player` / `boss` / `opp-<index>`, not
+  the spec ids. Passing a spec id to a power silently no-ops (`resolveRacer` returns null). Worth
+  remembering for every future power.

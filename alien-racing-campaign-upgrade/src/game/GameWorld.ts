@@ -206,6 +206,10 @@ export interface HudSnapshot {
   mineDisruptRemaining: number;
   /** Short non-blocking screen tint after a mine impact. */
   impactFlash: number;
+  /** Non-zero while a comic halftone punch frame is on screen; the value changes each hit. */
+  comicImpact: number;
+  /** Rival callout: who is talking, what they said, and how much of the timer is left. */
+  rivalCallout: { id: string; name: string; text: string; life: number } | null;
   /** Nitro or volt surge running: drives the screen-speed lines. */
   boostActive: boolean;
   /** 0..1 screen flash in the casting power's colour (power-cast staging). */
@@ -428,6 +432,15 @@ export class GameWorld {
   private powerFlashPeak = 0.5;
   /** Victim of the last power cast: drives a marker that rides above them while it lasts. */
   private powerHitMarker: { id: string; t: number; color: number } | null = null;
+  /**
+   * In-race rival callout (phase 2 of the visual plan): a rival's face plus one line of
+   * personality when something happens between them and the player. The roster of opponents is
+   * anonymous without it — you are racing coloured machines, not characters.
+   */
+  private rivalCallout: { id: string; name: string; text: string; ttl: number; total: number } | null = null;
+  /** Halftone punch frame on the biggest hits (phase 2 comic impact layer). */
+  private comicImpactTimer = 0;
+  private comicImpactSeq = 0;
   private slotFullHintTimer = 0;
   private pulseMineJustUnlocked = false;
   /** Earth Shockwave: consumed for the rest of this race once used. */
@@ -1005,6 +1018,10 @@ export class GameWorld {
       powerPoolSize: this.powerGates.pool.length,
       gravityActive: this.physics.state.gravityRemaining > 0,
       shrinkActive: this.physics.state.shrinkRemaining > 0,
+      comicImpact: this.comicImpactTimer > 0 ? this.comicImpactSeq : 0,
+      rivalCallout: this.rivalCallout
+        ? { id: this.rivalCallout.id, name: this.rivalCallout.name, text: this.rivalCallout.text, life: Math.max(0, this.rivalCallout.ttl / this.rivalCallout.total) }
+        : null,
       boostActive: this.physics.state.nitroActive || this.physics.state.voltSurgeActive,
       eggActive: this.m8EggFx.has('player'),
       mineDisruptRemaining: this.physics.state.mineDisruptRemaining,
@@ -1554,6 +1571,21 @@ export class GameWorld {
     return true;
   }
 
+  /** Shows a rival's face and one line of attitude for a couple of seconds. */
+  private callRival(id: string, text: string, seconds = 3.2): void {
+    if (!id || id === 'player') return;
+    // Racer ids are 'player' | 'boss' | 'opp-<index>'; the spec carries the identity.
+    const m = /^opp-(\d+)$/.exec(id);
+    const boss = this.raceDef.boss;
+    const spec = m ? this.opponentField.entries[Number(m[1])]?.spec : id === 'boss' ? boss : undefined;
+    const name = spec?.name ?? id.toUpperCase();
+    // The HUD resolves portraits by id, so pass the *spec* id (champion ids have artwork; the
+    // internal 'boss'/'opp-n' ids do not).
+    const portraitKey = spec?.id ?? id;
+    // Never stack callouts: the newest line wins, which keeps the screen readable.
+    this.rivalCallout = { id: portraitKey, name, text, ttl: seconds, total: seconds };
+  }
+
   /**
    * Shared power-cast staging: hit-stop, screen flash, camera kick, a thick two-tone beam,
    * expanding shockwave rings and a comic word that is always drawn (previously it was
@@ -1565,7 +1597,7 @@ export class GameWorld {
     targetId: string,
     color: number,
     word: number,
-    opts: { beamRadius?: number; shake?: number; flashPeak?: number; ringRadius?: number; freeze?: number; domeColor?: number } = {},
+    opts: { beamRadius?: number; shake?: number; flashPeak?: number; ringRadius?: number; freeze?: number; domeColor?: number; taunt?: string } = {},
   ): void {
     const r = this.resolveRacer(targetId);
     if (!r) return;
@@ -1588,7 +1620,11 @@ export class GameWorld {
     this.burstSparks(r.state.x, r.state.y + 0.5, r.state.z, color, 30, 13, 0.7);
     // 4. the word, at any distance — this is the "I hit that one" beat.
     this.spawnComic(word, r.state.x, r.state.y, r.state.z);
+    this.comicImpactTimer = 0.22;
+    this.comicImpactSeq += 1;
     this.powerHitMarker = { id: targetId, t: 5.0, color };
+    // The victim reacts, in their own voice, while their kart is still sparking.
+    this.callRival(targetId, opts.taunt ?? 'HEY!');
     void this.showMessage;
   }
 
@@ -1613,7 +1649,7 @@ export class GameWorld {
       if (this.m8NearPlayer(targetId)) this.audio.playShrinkRay();
     }
     // Staged cast: hit-stop, screen flash, thick beam, shockwaves, always-on ZAP! word.
-    this.stagePowerCast(targetId, 0xff6bd9, 3, { beamRadius: 1.15, ringRadius: 20, flashPeak: 0.6 });
+    this.stagePowerCast(targetId, 0xff6bd9, 3, { beamRadius: 1.15, ringRadius: 20, flashPeak: 0.6, taunt: 'WHO TURNED OUT THE LIGHTS?' });
     return true;
   }
 
@@ -1638,7 +1674,7 @@ export class GameWorld {
       this.audio.playEggAttach();
     }
     if (this.m8NearPlayer(targetId, 55)) this.spawnComic(8, r.state.x, r.state.y, r.state.z);
-    this.stagePowerCast(targetId, 0x9dff5c, 0, { beamRadius: 1.0, ringRadius: 16, flashPeak: 0.5 });
+    this.stagePowerCast(targetId, 0x9dff5c, 0, { beamRadius: 1.0, ringRadius: 16, flashPeak: 0.5, taunt: 'GET IT OFF ME!' });
     return true;
   }
 
@@ -3159,7 +3195,15 @@ export class GameWorld {
     if (this.bossActive && this.rivalLap) { if (this.rivalFinished || this.rivalLap.getProgress() > score + 0.5) ahead++; }
     const place = Math.max(1, Math.min(this.totalRacers, 1 + ahead));
     if (this.session.phase === 'racing') {
-      if (place < this.lastPlaceForOvertakes) this.overtakes += this.lastPlaceForOvertakes - place;
+      if (place < this.lastPlaceForOvertakes) {
+        this.overtakes += this.lastPlaceForOvertakes - place;
+        // Name the racer who was just passed, not a generic "overtake" flash.
+        const passed = this.opponentField.entries
+          .map((e, i) => ({ e, i, gap: score - this.opponentField.progressOf(e) }))
+          .filter((x) => !this.eliminatedIds.has(`opp-${x.i}`) && x.gap >= 0 && x.gap < 6)
+          .sort((a, b) => a.gap - b.gap)[0];
+        if (passed) this.callRival(`opp-${passed.i}`, 'NICE MOVE...', 2.2);
+      }
       this.lastPlaceForOvertakes = place;
     }
     this.currentPlace = place;
@@ -4550,6 +4594,11 @@ export class GameWorld {
 
     if (this.impactFlashTimer > 0) this.impactFlashTimer = Math.max(0, this.impactFlashTimer - dt);
     if (this.powerFlashTimer > 0) this.powerFlashTimer = Math.max(0, this.powerFlashTimer - dt);
+    if (this.comicImpactTimer > 0) this.comicImpactTimer = Math.max(0, this.comicImpactTimer - dt);
+    if (this.rivalCallout) {
+      this.rivalCallout.ttl -= dt;
+      if (this.rivalCallout.ttl <= 0) this.rivalCallout = null;
+    }
     if (this.powerHitMarker) {
       this.powerHitMarker.t -= dt;
       // A pulsing plume over the victim, so "who did I just hit" survives the 0.9 s beam.
