@@ -201,3 +201,28 @@ one copy of the content (`--ticker-shift`), and thin feeds render 4 copies so th
   landing at your own kart ~11 m from the chase camera covered the whole viewport (measured
   screen fraction ≈ 1.65). The star is now capped by camera distance (`min(size, camDist * 0.34)`):
   the same self-hit measures 0.19 of screen height, while distant rival hits keep full size.
+
+## Phase 3 — bioluminescent world, first slice (shipped)
+
+Empty stretches of track were the quietest thing in the build. The road edge is now alive:
+
+- **Living verge.** Both kerbs carry an additive shader band (`livingEdgeMat`) with two
+  travelling waves at different speeds plus a breathing base, so light runs along the circuit
+  instead of lying still. The band is bright at the racing edge and fades to 8% by the outside
+  of the kerb (`aSide`), so it reads as glow, not a painted stripe.
+- **It responds to you.** `trackVisuals.update(time, charge)` takes a 0..1 charge derived from
+  `forwardSpeed / 42`, cut to 0.72x unless nitro or volt surge is running: pushing hard makes the
+  verge burn brighter, boosting makes it flare.
+- **Per-world colour.** The accent is `WORLD_THEMES[theme].lake` — the vivid colour in each
+  palette, not the warm `lamp` white — so the verge is teal in the ocean world, violet in orbit,
+  lava-orange at the caldera.
+- **Glow motes.** One `THREE.Points` cloud, 150 spores seeded along both shoulders, drifting and
+  twinkling entirely in the vertex shader. Point size is clamped to 9 px and faded inside 9 m, so
+  a mote passing the lens is a spark, not a blob.
+
+Cost: **+2 draw calls and +1 points draw for the whole circuit**, zero per-frame CPU (all motion is
+in the shaders). Nothing here touches lights, shadows or the post chain, so it holds on Low.
+
+### Also in this pass
+`PilotArchive.tsx` now imports `pilotPortrait()` and its local `PORTRAITS` map plus eight duplicate
+`?inline` image imports are gone — `pilotPortraits.ts` is the only module that touches the artwork.

@@ -28,7 +28,8 @@ export interface NitroPickupInfo {
 export interface TrackVisuals {
   group: THREE.Group;
   nitroPickups: NitroPickupInfo[];
-  update(time: number): void;
+  /** time in seconds; charge 0..1 is how hard the player is currently pushing (speed + boost). */
+  update(time: number, charge?: number): void;
 }
 
 /**
@@ -79,6 +80,24 @@ function buildStrip(
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Adds an `aAlong` attribute (0..1 around the lap) to a strip built by buildStrip, which
+ * emits two vertices per sample. The living-edge shader uses it to run a pulse along the road
+ * on the GPU, so animating the verge costs nothing per frame on the CPU.
+ */
+function withAlong(geo: THREE.BufferGeometry, count: number): THREE.BufferGeometry {
+  const verts = geo.getAttribute('position').count;
+  const along = new Float32Array(verts);
+  const side = new Float32Array(verts);
+  for (let v = 0; v < verts; v++) {
+    along[v] = Math.floor(v / 2) / count;
+    side[v] = v % 2;
+  }
+  geo.setAttribute('aAlong', new THREE.BufferAttribute(along, 1));
+  geo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
   return geo;
 }
 
@@ -234,7 +253,7 @@ function frameAt(track: TrackData, i: number): { right: THREE.Vector3; up: THREE
   return { right, up, forward, centre };
 }
 
-export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'ridge', groundAt?: (x: number, z: number) => number): TrackVisuals {
+export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'ridge', groundAt?: (x: number, z: number) => number, accentHex = 0x2de2e6): TrackVisuals {
   const layout = TRACK_LAYOUTS[layoutId];
   const group = new THREE.Group();
   group.name = 'track';
@@ -272,6 +291,126 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
       edgeMat,
     ),
   );
+
+  // ---------------------------------------------------------------- bioluminescent world
+  // The verge itself is alive: a travelling pulse runs along both road edges, so empty
+  // stretches of track still carry light. Pure GPU work — one shader per band, one draw call.
+  const accent = new THREE.Color(accentHex);
+  const livingEdgeMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uCharge: { value: 0 },
+      uColor: { value: accent.clone() },
+      uCore: { value: accent.clone().lerp(new THREE.Color(0xffffff), 0.55) },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: `
+      attribute float aAlong;
+      attribute float aSide;
+      varying float vAlong;
+      varying float vSide;
+      void main() {
+        vAlong = aAlong;
+        vSide = aSide;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uCharge;
+      uniform vec3 uColor;
+      uniform vec3 uCore;
+      varying float vAlong;
+      varying float vSide;
+      void main() {
+        // Two waves at different speeds read as light flowing along the verge.
+        float w1 = sin((vAlong * 9.0 - uTime * 0.42) * 6.2831853);
+        float w2 = sin((vAlong * 23.0 - uTime * 0.9) * 6.2831853);
+        float pulse = pow(max(w1, 0.0), 3.0) + 0.45 * pow(max(w2, 0.0), 6.0);
+        float breathe = 0.34 + 0.10 * sin(uTime * 1.6 + vAlong * 40.0);
+        float k = clamp(pulse + uCharge, 0.0, 1.25);
+        vec3 col = mix(uColor, uCore, clamp(k * 0.45, 0.0, 1.0));
+        // Bright at the racing edge, gone by the outside of the kerb: a glow, not a stripe.
+        float edge = mix(1.0, 0.08, vSide);
+        float a = clamp(breathe + k * 0.8, 0.0, 1.0) * edge;
+        gl_FragColor = vec4(col * (0.5 + 0.8 * k), a);
+      }
+    `,
+  });
+  // The band sits on top of the kerb, where a real circuit puts its chase lights: the glow
+  // traces the shape of the corner instead of hiding on the asphalt.
+  for (const s of [-1, 1]) {
+    const band = withAlong(
+      surfaceBand(track, s * (road - 0.08), s * (road + 0.78), 0.186, () => accent),
+      track.count,
+    );
+    group.add(new THREE.Mesh(band, livingEdgeMat));
+  }
+
+  // Glow motes: one Points cloud for the whole circuit, drifting and twinkling on the GPU.
+  const MOTES = 150;
+  const motePos = new Float32Array(MOTES * 3);
+  const moteSeed = new Float32Array(MOTES);
+  const moteSize = new Float32Array(MOTES);
+  for (let m = 0; m < MOTES; m++) {
+    const i = Math.floor((m / MOTES) * track.count + (m * 7) % 11) % track.count;
+    const p = track.points[i];
+    const side = m % 2 ? 1 : -1;
+    const off = side * (road + 0.6 + ((m * 37) % 100) / 100 * (shoulder - road + 2.4));
+    motePos[m * 3] = p.x + track.rightX[i] * off;
+    motePos[m * 3 + 1] = p.y + 0.5 + ((m * 53) % 100) / 100 * 5.5;
+    motePos[m * 3 + 2] = p.z + track.rightZ[i] * off;
+    moteSeed[m] = ((m * 61) % 100) / 100;
+    moteSize[m] = 0.35 + ((m * 29) % 100) / 100 * 0.65;
+  }
+  const moteGeo = new THREE.BufferGeometry();
+  moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3));
+  moteGeo.setAttribute('aSeed', new THREE.BufferAttribute(moteSeed, 1));
+  moteGeo.setAttribute('aSize', new THREE.BufferAttribute(moteSize, 1));
+  const moteMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uColor: { value: accent.clone() } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute float aSeed;
+      attribute float aSize;
+      uniform float uTime;
+      varying float vTwinkle;
+      void main() {
+        vTwinkle = 0.45 + 0.55 * sin(uTime * (0.8 + aSeed * 1.7) + aSeed * 31.4);
+        vec3 p = position;
+        // Slow upward drift with a lazy sideways sway: spores in still air.
+        float t = uTime * (0.10 + aSeed * 0.16);
+        p.y += sin(t * 2.2 + aSeed * 12.0) * 1.5;
+        p.x += sin(t * 1.3 + aSeed * 7.0) * 0.9;
+        p.z += cos(t * 1.1 + aSeed * 5.0) * 0.9;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        float dist = -mv.z;
+        // Capped and distance-faded: a mote drifting past the lens must not become a blob.
+        gl_PointSize = clamp((aSize * 26.0) / max(1.0, dist), 1.0, 9.0);
+        vTwinkle *= smoothstep(2.0, 9.0, dist);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      varying float vTwinkle;
+      void main() {
+        vec2 d = gl_PointCoord - vec2(0.5);
+        float r = length(d) * 2.0;
+        if (r > 1.0) discard;
+        float core = pow(1.0 - r, 2.4);
+        gl_FragColor = vec4(uColor * (0.9 + vTwinkle), core * vTwinkle * 0.9);
+      }
+    `,
+  });
+  const motes = new THREE.Points(moteGeo, moteMat);
+  motes.frustumCulled = false;
+  group.add(motes);
 
   // Safety barriers: a sloped concrete base, bolted sponsor panels and a rounded steel cap
   const wall = track.wallHalfWidth, wh = track.wallHeight;
@@ -662,7 +801,11 @@ export function buildTrackVisuals(track: TrackData, layoutId: TrackLayoutId = 'r
   return {
     group,
     nitroPickups,
-    update(time: number) {
+    update(time: number, charge = 0) {
+      // Bioluminescent verge: wave phase + how hard the player is pushing.
+      livingEdgeMat.uniforms.uTime.value = time;
+      livingEdgeMat.uniforms.uCharge.value = charge;
+      moteMat.uniforms.uTime.value = time;
       // The corner boards blink softly, like race-control panels.
       boardMat.color.setScalar(0.86 + Math.sin(time * 5) * 0.14);
       lipMat.color.setHex(0xff9a2e).multiplyScalar(0.85 + Math.sin(time * 6) * 0.15);

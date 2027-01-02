@@ -8,21 +8,9 @@ import {
 
 type StageEntry = ReturnType<typeof stageProgress>[number];
 
-/** Generated pilot portraits (photoreal human, alien and robot champions), inlined into the single-file build. */
-const PORTRAITS: Record<string, string> = {
-  hero: marcusImg, robot: r0Img, jungle: vesperImg, volcano: magmaraImg,
-  ice: frostImg, desert: duneImg, ocean: neridaImg, cosmic: astraImg,
-};
 import { SPEC_LABELS, specsForRacer, type RacerSpecs } from '../game/campaign/worldData';
 import { GaragePreview } from './GaragePreview';
-import marcusImg from '../assets/pilots/marcus.jpg?inline';
-import r0Img from '../assets/pilots/r0z1k.jpg?inline';
-import vesperImg from '../assets/pilots/vesperbloom.jpg?inline';
-import magmaraImg from '../assets/pilots/magmara.jpg?inline';
-import frostImg from '../assets/pilots/frostmaw.jpg?inline';
-import duneImg from '../assets/pilots/duneka.jpg?inline';
-import neridaImg from '../assets/pilots/nerida.jpg?inline';
-import astraImg from '../assets/pilots/astravorn.jpg?inline';
+import { pilotPortrait } from '../game/campaign/pilotPortraits';
 import { renderRacerThumbnail } from '../game/garage/portraits';
 import { VEHICLE_CLASS } from '../game/vehicle/vehicleClass';
 
@@ -91,7 +79,7 @@ export function PilotArchive({ save, activeStage, onApply }: PilotArchiveProps) 
       {/* Top Featured Pilot Showcase + Full Dossier */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem', alignItems: 'stretch' }}>
         <div style={{ position: 'relative', minHeight: '220px', borderRadius: '18px', overflow: 'hidden', border: '1px solid rgba(255,255,255,0.16)', background: '#0e0722' }}>
-          {showModel ? <GaragePreview racer={entry.racer} save={save} locked={!entry.unlocked} label={entry.racer.name} /> : <img src={PORTRAITS[entry.racer.id] ?? thumbs[entry.racer.id]} alt={entry.racer.name} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: entry.unlocked ? 'none' : 'grayscale(0.85) brightness(0.55)' }} />}
+          {showModel ? <GaragePreview racer={entry.racer} save={save} locked={!entry.unlocked} label={entry.racer.name} /> : <img src={pilotPortrait(entry.racer.id) ?? thumbs[entry.racer.id]} alt={entry.racer.name} style={{ width: '100%', height: '100%', objectFit: 'cover', filter: entry.unlocked ? 'none' : 'grayscale(0.85) brightness(0.55)' }} />}
           <div style={{ position: 'absolute', left: '12px', top: '12px', padding: '3px 10px', borderRadius: '99px', fontSize: '10px', fontWeight: 900, letterSpacing: '0.12em', textTransform: 'uppercase', background: entry.unlocked ? 'rgba(45,226,230,0.2)' : 'rgba(255,190,60,0.22)', border: `1px solid ${entry.unlocked ? '#2de2e6' : '#ffd23f'}`, color: entry.unlocked ? '#9cf8ff' : '#ffe27a' }}>
             {entry.unlocked ? '✓ UNLOCKED' : '🔒 LOCKED PREVIEW'}
           </div>
@@ -157,7 +145,7 @@ export function PilotArchive({ save, activeStage, onApply }: PilotArchiveProps) 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(125px, 1fr))', gap: '8px' }}>
         {roster.map(({ racer, unlocked, selected }) => {
           const isActive = racer.id === entry.racer.id;
-          const thumb = PORTRAITS[racer.id] ?? thumbs[racer.id];
+          const thumb = pilotPortrait(racer.id) ?? thumbs[racer.id];
           return (
             <button
               key={racer.id}

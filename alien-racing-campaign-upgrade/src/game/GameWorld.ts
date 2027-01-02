@@ -5,7 +5,7 @@ import { buildTrackData, projectToTrack, TrackData, wrapIndex } from './track/tr
 import { TRACK_LAYOUTS, type TrackLayoutDef } from './track/trackLayout';
 import { buildTrackVisuals, TrackVisuals } from './track/trackMeshes';
 import { buildObstacles, ObstacleSet } from './track/obstacles';
-import { addSkyAndLighting, followSun, updateClouds, type WorldTheme } from './environment/environment';
+import { addSkyAndLighting, followSun, updateClouds, WORLD_THEMES, type WorldTheme } from './environment/environment';
 import { buildTerrain } from './environment/terrain';
 import { createCityTraffic, type CityTrafficSystem } from './environment/cityTraffic';
 import { buildStreet, buildStreetObstacles, type StreetHandle } from './city/streetKit';
@@ -665,7 +665,8 @@ export class GameWorld {
     // Rolling heightfield terrain the circuit is carved through; the road bank
     // strips, pillars and every scenery system sit on its heights.
     const terrain = buildTerrain(this.track, worldTheme, this.scene);
-    this.trackVisuals = buildTrackVisuals(this.track, this.raceDef.layout, terrain.heightAt);
+    // The verge glows in the world's own vivid colour, so each circuit has its own light.
+    this.trackVisuals = buildTrackVisuals(this.track, this.raceDef.layout, terrain.heightAt, WORLD_THEMES[worldTheme].lake);
     this.scene.add(this.trackVisuals.group);
     // The road receives shadows; karts, obstacles and scenery cast them.
     this.trackVisuals.group.traverse((o) => {
@@ -5035,7 +5036,12 @@ export class GameWorld {
       if (e.racer.voltActive) this.emitVoltTrail(e.racer.state);
     }
 
-    this.trackVisuals.update(this.clock);
+    // Charge fed to the living verge: how hard the player is currently pushing.
+    const push = Math.max(0, this.physics.state.forwardSpeed);
+    this.trackVisuals.update(
+      this.clock,
+      Math.min(1, push / 42) * (this.physics.state.nitroActive || this.physics.state.voltSurgeActive ? 1 : 0.72),
+    );
     followSun(this.scene, st.x, st.z);
     updateClouds(this.scene, dt);
     (this.scene as unknown as { __zoneUpdate?: (t: number, x: number, z: number) => void }).__zoneUpdate?.(this.clock, st.x, st.z);
